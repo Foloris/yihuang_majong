@@ -690,6 +690,46 @@
     } catch (_) {}
   }
 
+  function isAutoLandscapeRotated() {
+    return typeof window.matchMedia === 'function'
+      && window.matchMedia('(orientation: portrait) and (max-width: 760px)').matches;
+  }
+
+  function rectInStage(elRect, containerRect) {
+    if (!isAutoLandscapeRotated()) {
+      return {
+        left: elRect.left - containerRect.left,
+        top: elRect.top - containerRect.top,
+        right: elRect.right - containerRect.left,
+        bottom: elRect.bottom - containerRect.top,
+        width: elRect.width,
+        height: elRect.height,
+        stageW: containerRect.width,
+        stageH: containerRect.height
+      };
+    }
+    const left = elRect.top - containerRect.top;
+    const top = containerRect.right - elRect.right;
+    const width = elRect.height;
+    const height = elRect.width;
+    return {
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+      stageW: containerRect.height,
+      stageH: containerRect.width
+    };
+  }
+
+  function tryAutoLockLandscape() {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  }
+
   function enterLandscapeFullscreen() {
     const reqFs = !document.fullscreenElement && document.documentElement.requestFullscreen
       ? document.documentElement.requestFullscreen().catch(() => {})
@@ -1229,12 +1269,12 @@
     const targetEl = el.seatAvatars[targetRel];
     if (!fromEl || !targetEl || !tableRect.width) return;
 
-    const fr = fromEl.getBoundingClientRect();
-    const tr = targetEl.getBoundingClientRect();
-    const x1 = fr.left - tableRect.left + fr.width / 2;
-    const y1 = fr.top - tableRect.top + fr.height / 2;
-    const x2 = tr.left - tableRect.left + tr.width / 2;
-    const y2 = tr.top - tableRect.top + tr.height / 2;
+    const fr = rectInStage(fromEl.getBoundingClientRect(), tableRect);
+    const tr = rectInStage(targetEl.getBoundingClientRect(), tableRect);
+    const x1 = fr.left + fr.width / 2;
+    const y1 = fr.top + fr.height / 2;
+    const x2 = tr.left + tr.width / 2;
+    const y2 = tr.top + tr.height / 2;
 
     const proj = document.createElement('div');
     proj.className = 'fx-projectile';
@@ -1297,17 +1337,17 @@
 
     // 智能定位到头像旁且不超出牌桌边界
     const tableRect = el.mahjongTable.getBoundingClientRect();
-    const bRect = badge.getBoundingClientRect();
+    const bRect = rectInStage(badge.getBoundingClientRect(), tableRect);
     const mw = el.propMenu.offsetWidth || 200;
     const mh = el.propMenu.offsetHeight || 56;
-    let left = bRect.left - tableRect.left;
+    let left = bRect.left;
     let top = (relSeat === 2 || relSeat === 3)
-      ? (bRect.bottom - tableRect.top + 8)
-      : (bRect.top - tableRect.top - mh - 8);
-    if (left + mw > tableRect.width - 10) left = tableRect.width - mw - 10;
+      ? (bRect.bottom + 8)
+      : (bRect.top - mh - 8);
+    if (left + mw > bRect.stageW - 10) left = bRect.stageW - mw - 10;
     if (left < 10) left = 10;
-    if (top < 10) top = bRect.bottom - tableRect.top + 8;
-    if (top + mh > tableRect.height - 10) top = tableRect.height - mh - 10;
+    if (top < 10) top = bRect.bottom + 8;
+    if (top + mh > bRect.stageH - 10) top = bRect.stageH - mh - 10;
     el.propMenu.style.left = `${Math.round(left)}px`;
     el.propMenu.style.top = `${Math.round(top)}px`;
   }
@@ -2387,11 +2427,12 @@
       return;
     }
 
+    const stageRect = el.mahjongTable ? el.mahjongTable.getBoundingClientRect() : container.getBoundingClientRect();
     const prevRects = new Map();
     container.querySelectorAll('.hand-tile').forEach(node => {
       const uid = Number(node.dataset.tileUid);
       if (Number.isFinite(uid)) {
-        const r = node.getBoundingClientRect();
+        const r = rectInStage(node.getBoundingClientRect(), stageRect);
         prevRects.set(uid, { left: r.left, top: r.top, width: r.width, height: r.height });
       }
     });
@@ -2439,11 +2480,11 @@
         }
         const captureOrigin = () => {
           const fxRect = el.fxLayer.getBoundingClientRect();
-          const btnRect = btn.getBoundingClientRect();
+          const btnRect = rectInStage(btn.getBoundingClientRect(), fxRect);
           pendingDiscardOrigin = {
             tileUid: tile.uid,
-            x: btnRect.left - fxRect.left + btnRect.width / 2,
-            y: btnRect.top - fxRect.top + btnRect.height / 2,
+            x: btnRect.left + btnRect.width / 2,
+            y: btnRect.top + btnRect.height / 2,
             width: btnRect.width,
             height: btnRect.height
           };
@@ -2499,7 +2540,7 @@
       let insertSoundPlayed = false;
 
       renderedBtns.forEach(({ btn, tile, idx }) => {
-        const newRect = btn.getBoundingClientRect();
+        const newRect = rectInStage(btn.getBoundingClientRect(), stageRect);
         if (hasNewlyDrawn && idx === me.hand.length - 1) {
           btn.animate([
             { transform: 'translate3d(0, -28px, 0)', opacity: 0 },
@@ -2952,11 +2993,11 @@
           const lastBtn = el.hands[0].querySelector(`.hand-tile[data-tile-uid="${drawnTile.uid}"]`) || el.hands[0].querySelector('.hand-tile:last-child');
           if (lastBtn) {
             const fxRect = el.fxLayer.getBoundingClientRect();
-            const btnRect = lastBtn.getBoundingClientRect();
+            const btnRect = rectInStage(lastBtn.getBoundingClientRect(), fxRect);
             pendingDiscardOrigin = {
               tileUid: drawnTile.uid,
-              x: btnRect.left - fxRect.left + btnRect.width / 2,
-              y: btnRect.top - fxRect.top + btnRect.height / 2,
+              x: btnRect.left + btnRect.width / 2,
+              y: btnRect.top + btnRect.height / 2,
               width: btnRect.width,
               height: btnRect.height
             };
@@ -3184,7 +3225,7 @@
   }
 
   function getStagedOffset(relSeat) {
-    const compact = window.innerHeight <= 540 || window.innerWidth <= 680;
+    const compact = isAutoLandscapeRotated() || window.innerHeight <= 540 || window.innerWidth <= 680;
     const ox = compact ? 5 : 8;
     const oy = compact ? 6 : 10;
     if (relSeat === 1) return { dx: oy, dy: -ox };
@@ -3262,9 +3303,9 @@
     }
 
     const fxRect = el.fxLayer.getBoundingClientRect();
-    const tr = targetCell.getBoundingClientRect();
-    const tx = tr.left - fxRect.left + tr.width / 2;
-    const ty = tr.top - fxRect.top + tr.height / 2;
+    const tr = rectInStage(targetCell.getBoundingClientRect(), fxRect);
+    const tx = tr.left + tr.width / 2;
+    const ty = tr.top + tr.height / 2;
 
     let curX = anim.stagedX;
     let curY = anim.stagedY;
@@ -3340,9 +3381,9 @@
 
     const viewerSeat = state.viewerSeat || 0;
     const relSeat = (discardInfo.seat - viewerSeat + 4) % 4;
-    const tr = targetCell.getBoundingClientRect();
-    const tx = tr.left - fxRect.left + tr.width / 2;
-    const ty = tr.top - fxRect.top + tr.height / 2;
+    const tr = rectInStage(targetCell.getBoundingClientRect(), fxRect);
+    const tx = tr.left + tr.width / 2;
+    const ty = tr.top + tr.height / 2;
     const rvW = (relSeat === 1 || relSeat === 3) ? tr.height : tr.width;
     const rvH = (relSeat === 1 || relSeat === 3) ? tr.width : tr.height;
 
@@ -3362,9 +3403,9 @@
       pendingDiscardOrigin = null;
     } else {
       const handEl = el.hands[relSeat];
-      const hr = handEl ? handEl.getBoundingClientRect() : fxRect;
-      sx = hr.left - fxRect.left + hr.width / 2;
-      sy = hr.top - fxRect.top + hr.height / 2;
+      const hr = handEl ? rectInStage(handEl.getBoundingClientRect(), fxRect) : { left: 0, top: 0, width: tr.stageW, height: tr.stageH };
+      sx = hr.left + hr.width / 2;
+      sy = hr.top + hr.height / 2;
     }
 
     const { dx, dy } = getStagedOffset(relSeat);
@@ -4160,11 +4201,11 @@
       el.btnAssistHandle.setAttribute('aria-expanded', String(opening));
     });
     el.assistDrawer.addEventListener('pointerdown', e => {
-      assistSwipeStartX = e.clientX;
+      assistSwipeStartX = isAutoLandscapeRotated() ? e.clientY : e.clientX;
     });
     el.assistDrawer.addEventListener('pointerup', e => {
       if (assistSwipeStartX === null) return;
-      const dx = e.clientX - assistSwipeStartX;
+      const dx = (isAutoLandscapeRotated() ? e.clientY : e.clientX) - assistSwipeStartX;
       assistSwipeStartX = null;
       if (dx > 28) {
         el.assistDrawer.classList.add('is-open');
@@ -5602,6 +5643,12 @@
   loadPolicyModel();
   ensureBackendReady({ interactive: false });
   renderChatMessages();
+
+  // 移动端尝试静默锁定系统横屏（PWA/支持环境立即生效，普通浏览器由 CSS 自动横屏无缝兜底）
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    tryAutoLockLandscape();
+    window.addEventListener('pointerdown', tryAutoLockLandscape, { once: true, passive: true });
+  }
 
   let hasRoomParam = false;
   try {
