@@ -2035,10 +2035,16 @@
     const ori = ORIENT[relSeat];
     const visible = (discards || []).filter(d => !d.called);
 
-    for (let i = 0; i < visible.length; i += 6) {
+    // 雀魂 / 天凤标准 3 排牌河：前两排各 6 张，第 13 张起全部排在第 3 排并向外侧自然延展，永不出现第 4 排挤压手牌
+    const rows = [];
+    if (visible.length > 0) rows.push(visible.slice(0, 6));
+    if (visible.length > 6) rows.push(visible.slice(6, 12));
+    if (visible.length > 12) rows.push(visible.slice(12));
+
+    for (const rowEntries of rows) {
       const line = document.createElement('div');
       line.className = 'river-line';
-      for (const entry of visible.slice(i, i + 6)) {
+      for (const entry of rowEntries) {
         const t = entry.tile;
         const cell = document.createElement('div');
         cell.className = `rv-cell ${ori.normalBox}`;
