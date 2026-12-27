@@ -8,18 +8,18 @@
 
 :root {
   --topbar-h: 44px;
-  --hand-w: 50px;
-  --hand-h: 69px;
+  --hand-w: 48px;
+  --hand-h: 66px;
   --draw-gap: 10px;
   --opp-top-h: 56px;
   --opp-side-w: 54px;
-  --rv-w: 31px;
-  --rv-h: 42px;
+  --rv-w: 34px;
+  --rv-h: 43px;
   --rv-span: calc(var(--rv-w) * 6 + 5px);
   --meld-w: 36px;
   --meld-h: 50px;
-  --console-size: var(--rv-span);
-  --console-score-size: 19px;
+  --console-size: 196px;
+  --console-score-size: 20px;
   --console-core-round: 12px;
   --console-core-wall: 14px;
   --console-meta-size: 10px;
@@ -807,13 +807,13 @@ html, body {
   z-index: 2;
   grid-area: center;
   display: grid;
-  grid-template-rows: 1fr auto 1fr;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: 1fr var(--console-size) 1fr;
+  grid-template-columns: 1fr var(--console-size) 1fr;
   grid-template-areas:
     ". rtop ."
     "rleft console rright"
     ". rbot .";
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   justify-items: center;
   min-width: 0;
@@ -4200,25 +4200,25 @@ html, body {
 
 @media (max-height: 760px) and (min-height: 541px) {
   :root {
-    --hand-w: 45px;
-    --hand-h: 62px;
+    --hand-w: 44px;
+    --hand-h: 60px;
     --draw-gap: 8px;
     --opp-top-h: 48px;
     --opp-side-w: 46px;
-    --rv-w: 27px;
-    --rv-h: 36px;
+    --rv-w: 31px;
+    --rv-h: 39px;
     --rv-span: calc(var(--rv-w) * 6 + 5px);
     --meld-w: 31px;
     --meld-h: 43px;
-    --console-size: var(--rv-span);
-    --console-score-size: 16px;
+    --console-size: 178px;
+    --console-score-size: 17px;
     --console-core-round: 11px;
     --console-core-wall: 12px;
     --console-meta-size: 9.5px;
   }
 
   .mahjong-table {
-    grid-template-rows: 56px 1fr 76px;
+    grid-template-rows: 54px 1fr 72px;
     grid-template-columns: 60px 1fr 60px;
   }
 }
@@ -4352,20 +4352,20 @@ html, body {
 @media (orientation: landscape) and (max-height: 540px) {
   :root {
     --topbar-h: 28px;
-    --hand-w: clamp(36px, 4.9vw, 46px);
-    --hand-h: calc(var(--hand-w) * 1.38);
+    --hand-w: clamp(35px, 4.6vw, 44px);
+    --hand-h: calc(var(--hand-w) * 1.36);
     --draw-gap: 7px;
-    --opp-top-h: 28px;
-    --opp-side-w: clamp(24px, 7.2dvh, 32px);
-    --rv-w: clamp(16px, 2.05vw, 18px);
-    --rv-h: calc(var(--rv-w) * 1.34);
+    --opp-top-h: 26px;
+    --opp-side-w: clamp(24px, 7dvh, 30px);
+    --rv-w: clamp(20px, 2.6vw, 24px);
+    --rv-h: calc(var(--rv-w) * 1.18);
     --rv-span: calc(var(--rv-w) * 6 + 5px);
     --meld-w: clamp(24px, 3.2vw, 30px);
-    --meld-h: calc(var(--meld-w) * 1.38);
-    --console-size: var(--rv-span);
-    --console-score-size: 13px;
-    --console-core-round: 9px;
-    --console-core-wall: 10px;
+    --meld-h: calc(var(--meld-w) * 1.36);
+    --console-size: clamp(104px, 29dvh, 122px);
+    --console-score-size: 14px;
+    --console-core-round: 9.5px;
+    --console-core-wall: 10.5px;
     --console-meta-size: 8.5px;
   }
 
@@ -4383,7 +4383,7 @@ html, body {
   .mahjong-table {
     border-width: 2.5px;
     border-radius: 10px;
-    grid-template-rows: 30px 1fr 62px;
+    grid-template-rows: 28px 1fr 56px;
     grid-template-columns: 38px 1fr 38px;
   }
 
@@ -4551,23 +4551,23 @@ html, body {
 /* 稍高横屏手机（如 915x412 / 932x430）放大手牌与牌河，保持中控紧凑 */
 @media (orientation: landscape) and (min-height: 410px) and (max-height: 540px) {
   :root {
-    --hand-w: clamp(40px, 5vw, 48px);
-    --hand-h: calc(var(--hand-w) * 1.38);
+    --hand-w: clamp(38px, 4.8vw, 46px);
+    --hand-h: calc(var(--hand-w) * 1.36);
     --draw-gap: 8px;
-    --rv-w: 19px;
-    --rv-h: 25px;
+    --rv-w: 24px;
+    --rv-h: 28px;
     --rv-span: calc(var(--rv-w) * 6 + 5px);
     --meld-w: 28px;
-    --meld-h: 39px;
-    --console-size: var(--rv-span);
-    --console-score-size: 14px;
-    --console-core-round: 9.5px;
-    --console-core-wall: 10.5px;
+    --meld-h: 38px;
+    --console-size: 126px;
+    --console-score-size: 15px;
+    --console-core-round: 10px;
+    --console-core-wall: 11px;
     --console-meta-size: 9px;
   }
 
   .mahjong-table {
-    grid-template-rows: 34px 1fr 68px;
+    grid-template-rows: 32px 1fr 62px;
     grid-template-columns: 40px 1fr 40px;
   }
 }
@@ -4599,18 +4599,18 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 .mahjong-table.is-replay-mode {
   max-width: none;
   max-height: none;
-  --hand-w: min(4.6vw, 7.6dvh);
-  --hand-h: calc(1.38 * var(--hand-w));
-  --rv-w: min(2.35vw, 3.55dvh);
-  --rv-h: calc(1.34 * var(--rv-w));
+  --hand-w: min(4.5vw, 7.2dvh);
+  --hand-h: calc(1.36 * var(--hand-w));
+  --rv-w: min(2.9vw, 4.1dvh);
+  --rv-h: calc(1.24 * var(--rv-w));
   --rv-span: calc(var(--rv-w) * 6 + 5px);
-  --console-size: var(--rv-span);
-  --side: min(2.15vw, 3.35dvh);
+  --console-size: calc(var(--rv-span) * 0.92);
+  --side: min(2.2vw, 3.4dvh);
   --tab: clamp(44px, 3.6vw, 78px);
   --corner: clamp(40px, 3.6vw, 76px);
   --ctrl: clamp(14px, 1.15vw, 24px);
   grid-template-columns: 14% minmax(0, 1fr) 14%;
-  grid-template-rows: 9% minmax(0, 1fr) 24%;
+  grid-template-rows: 9% minmax(0, 1fr) 23%;
 }
 .mahjong-table.is-replay-mode .slot-name { display: none; }
 .mahjong-table.is-replay-mode .console-score { font-size: clamp(12px, 1.5vw, 18px); min-width: 28px; padding: 1px 4px; }
@@ -4669,35 +4669,36 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 .btn-skip { background: linear-gradient(#ffda7a,#eda52f); border-color: #ffedac; color: #392603; }
 
-@media (max-width: 1100px), (max-height: 600px) {
+@media (max-width: 960px), (max-height: 540px) {
   .mahjong-table.is-replay-mode {
     --tab: 36px;
     --corner: 30px;
     --ctrl: 11px;
-    --hand-w: min(4.8vw, 10.2dvh);
-    --rv-w: min(2.15vw, 3.7dvh);
-    --rv-h: calc(1.34 * var(--rv-w));
+    --hand-w: min(4.6vw, 9.6dvh);
+    --hand-h: calc(1.36 * var(--hand-w));
+    --rv-w: min(2.25vw, 4.35dvh);
+    --rv-h: calc(1.20 * var(--rv-w));
     --rv-span: calc(var(--rv-w) * 6 + 5px);
     --side: min(2.35vw, 3.45dvh);
-    --console-size: var(--rv-span);
-    grid-template-rows: 7.5% minmax(0,1fr) 29%;
+    --console-size: calc(var(--rv-span) * 0.85);
+    grid-template-rows: 7% minmax(0,1fr) 26.5%;
   }
-  .mahjong-table.is-replay-mode .badge-rel-0 { left: calc(17% - 66px); bottom: calc(var(--hand-h) + 5px); width: 62px; }
+  .mahjong-table.is-replay-mode .badge-rel-0 { left: calc(17% - 66px); bottom: calc(var(--hand-h) + 3px); width: 62px; }
   .mahjong-table.is-replay-mode .badge-rel-2 { right: 17%; }
   .mahjong-table.is-replay-mode .seat-bottom { padding-bottom: 2px; }
   .mahjong-table.is-replay-mode .seat-badge { padding: 3px; font-size: 10px; }
   .mahjong-table.is-replay-mode .badge-avatar-wrap { width: 26px; height: 26px; }
   .mahjong-table.is-replay-mode :is(.badge-rel-1, .badge-rel-3) { top: max(15%, 52px); width: 62px; }
   .replay-bar {
-    left: 17%; right: 9%; bottom: calc(var(--hand-h) + 3px);
-    font-size: clamp(11px, 1.45vw, 14px);
-    --key: min(3.8vw, 26px, 6.8dvh);
-    padding: 2px 6px 2px;
-    gap: 2px;
+    left: 17%; right: 9%; bottom: calc(var(--hand-h) + 2px);
+    font-size: clamp(10.5px, 1.4vw, 13.5px);
+    --key: min(3.6vw, 22px, 6dvh);
+    padding: 2px 6px 1px;
+    gap: 1px;
   }
   .rep-seg, .replay-main-strip { gap: 2px; }
-  .replay-scrub-strip { font-size: 10.5px; margin-top: 0; gap: 6px; }
-  .replay-scrub { height: 6px; }
+  .replay-scrub-strip { font-size: 10px; margin-top: 0; gap: 6px; line-height: 1.1; }
+  .replay-scrub { height: 4px; }
   .rep-opt-btn { height: 38px; font-size: 14px; }
   .rep-right-stack, .rep-toolbar-toggle { bottom: 6px; }
   .action-bar { right: 10%; bottom: calc(var(--hand-h) + 14px); }
