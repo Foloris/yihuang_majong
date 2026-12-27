@@ -446,7 +446,38 @@
   let replayTimer = null;
   let replaySpeed = 1;
   let replayModel = null;
+  let replayModelPromise = null;
   let replayAdviceOn = false;
+
+  function loadPolicyModel() {
+    if (replayModel) return Promise.resolve(replayModel);
+    if (replayModelPromise) return replayModelPromise;
+    replayModelPromise = (async () => {
+      try {
+        const res = await fetch('./training/v1.json');
+        if (!res.ok) throw Error('weights unavailable');
+        const data = await res.json();
+        if (data && data.version === 'yh-bc-v1' && window.YihuangPolicy && typeof window.YihuangPolicy.choose === 'function') {
+          replayModel = data;
+          if (localGame && !localGame.aiPolicy) {
+            localGame.aiPolicy = { choose: window.YihuangPolicy.choose, model: replayModel };
+          }
+          return replayModel;
+        }
+      } catch (_) {}
+      return null;
+    })().finally(() => {
+      replayModelPromise = null;
+    });
+    return replayModelPromise;
+  }
+
+  function getActiveAiPolicy() {
+    if (replayModel && window.YihuangPolicy && typeof window.YihuangPolicy.choose === 'function') {
+      return { choose: window.YihuangPolicy.choose, model: replayModel };
+    }
+    return null;
+  }
   let replayViewSeat = 0;
   let replayOpenHands = true;
   let replayRonHint = true;
@@ -3530,9 +3561,11 @@
     el.chatUnreadBadge.classList.add('hidden');
     renderChatMessages();
 
+    loadPolicyModel();
     localGame = new YH.Game({
       humanSeat: 0,
       names: [profile.nickname, '雀士·南', '雀士·西', '雀士·北'],
+      aiPolicy: getActiveAiPolicy(),
       onEvent: ev => {
         if (ev.type === 'call') {
           let label = ev.label || '';
@@ -5150,19 +5183,35 @@
     if (!replayAdviceOn) return;
     const seat = state.currentSeat;
     const rel = (seat - replayViewSeat + 4) % 4;
-    el.replayAdvice.textContent = 'AI · 等待摸牌';
     if (state.phase === 'ROUND_END') {
       el.replayAdvice.textContent = 'AI · 本局结束';
       return;
     }
-    if (!['draw', 'pon'].includes(step.kind) || (rel && !replayOpenHands)) return;
+    if (!['draw', 'pon'].includes(step.kind)) {
+      el.replayAdvice.textContent = 'AI · 等待摸牌';
+      return;
+    }
+    if (rel && !replayOpenHands) {
+      el.replayAdvice.textContent = 'AI · 已隐藏他家手牌';
+      return;
+    }
+    if (!replayModel || !window.YihuangPolicy) {
+      el.replayAdvice.textContent = 'AI · 模型加载中';
+      return;
+    }
     const action = window.YihuangPolicy.replayTurn(replayModel, state);
     if (!action) { el.replayAdvice.textContent = 'AI · 牌谱不完整'; return; }
     const verb = {tsumo: '自摸', ankan: '暗杠', kakan: '补杠', discard: '打'}[action.type];
     el.replayAdvice.textContent = 'AI · ' + verb + (action.type === 'tsumo' ? '' : YH.tileName(action.tileId));
-    const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
-    const node = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile')[pos];
-    if (node) node.classList.add('is-ai-choice');
+    const handNodes = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile');
+    if (action.type === 'discard') {
+      const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
+      if (handNodes[pos]) handNodes[pos].classList.add('is-ai-choice');
+    } else if (action.type === 'ankan' || action.type === 'kakan') {
+      state.players[seat].hand.forEach((t, idx) => {
+        if (t.id === action.tileId && handNodes[idx]) handNodes[idx].classList.add('is-ai-choice');
+      });
+    }
   }
 
   function renderReplayStep(idx) {
@@ -5349,6 +5398,7 @@
     replayRecord = null;
     replayRoundIdx = 0;
     el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
     el.mahjongTable.classList.remove('is-replay-mode', 'hide-rep-names');
     if (el.replayBar) el.replayBar.classList.add('hidden');
     if (el.btnRepExit) el.btnRepExit.classList.add('hidden');
@@ -5497,11 +5547,8 @@
       if (!replayModel) {
         el.btnRepMaka.disabled = true;
         try {
-          const res = await fetch('./training/v1.json');
-          if (!res.ok) throw Error('weights unavailable');
-          const data = await res.json();
-          if (data.version !== 'yh-bc-v1' || !window.YihuangPolicy) throw Error('wrong model');
-          replayModel = data;
+          const loaded = await loadPolicyModel();
+          if (!loaded) throw Error('weights unavailable');
         } catch {
           showToast('模型加载失败，请通过本地服务器打开游戏并检查 training/v1.json', 3200);
           return;
@@ -5546,6 +5593,7 @@
   applyProfileToUI();
   renderEmoteGrid();
   renderQuickPhrases();
+  loadPolicyModel();
   ensureBackendReady({ interactive: false });
   renderChatMessages();
 

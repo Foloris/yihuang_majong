@@ -530,7 +530,8 @@ html, body {
 }
 
 .wait-seat {
-  padding: 10px 12px;
+  height: 54px;
+  padding: 0 12px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(148, 120, 76, 0.24);
@@ -4531,7 +4532,7 @@ html, body {
   .waiting-card { padding: 12px 16px; gap: 10px; }
   .waiting-code { font-size: 26px; }
   .wait-seats { gap: 6px; }
-  .wait-seat { padding: 6px 10px; font-size: 12px; }
+  .wait-seat { height: 42px; padding: 0 10px; font-size: 12px; }
   .modal-card { padding: 12px 16px; gap: 10px; }
   .modal-title { font-size: 16px; }
   .score-summary-cell { padding: 6px; }

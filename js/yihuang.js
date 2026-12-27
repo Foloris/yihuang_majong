@@ -488,6 +488,7 @@ const YihuangMahjong = (() => {
       }
       this.names = options.names || ['你', '雀士·南', '雀士·西', '雀士·北'];
       this.onEvent = options.onEvent || (() => {});
+      this.aiPolicy = options.aiPolicy || null;
 
       this.players = [];
       for (let s = 0; s < 4; s++) {
@@ -1211,7 +1212,20 @@ const YihuangMahjong = (() => {
 
     /* ------------------------ AI 决策 ------------------------ */
 
+    chooseWithPolicy(seat, waiter) {
+      const pol = this.aiPolicy;
+      if (!pol || !pol.model || typeof pol.choose !== 'function') return null;
+      try {
+        const act = pol.choose(pol.model, this, seat, waiter || null);
+        if (act && typeof act.type === 'string') return act;
+      } catch (_) {}
+      return null;
+    }
+
     decideTurnAction(seat) {
+      const policyAct = this.chooseWithPolicy(seat, null);
+      if (policyAct) return policyAct;
+
       const actions = this.getAvailableTurnActions(seat);
       if (actions.canTsumo) return { type: 'tsumo' };
       const p = this.players[seat];
@@ -1253,6 +1267,9 @@ const YihuangMahjong = (() => {
     }
 
     decideCallAction(seat, waiter) {
+      const policyAct = this.chooseWithPolicy(seat, waiter);
+      if (policyAct) return policyAct;
+
       if (waiter.canRon) return { type: 'ron' };
       const p = this.players[seat];
       const tileId = this.pendingCall.tile.id;

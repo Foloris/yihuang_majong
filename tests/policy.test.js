@@ -47,3 +47,17 @@ test('模型四席轮换均可完局，同种子同席位重放结果相同', ()
     assert.deepEqual(run(), deltas);
   }
 });
+
+test('Game 接入 aiPolicy 后四家 AI 全程使用训练模型完局且严格零和', () => {
+  let policyCalls = 0;
+  const wrappedPolicy = {
+    model,
+    choose: (m, g, s, w) => { policyCalls++; return choose(m, g, s, w); }
+  };
+  const g = new Game({ humanSeats: [], aiPolicy: wrappedPolicy });
+  let steps = 0;
+  while (g.phase !== 'ROUND_END' && steps++ < 500) g.stepAI();
+  assert.equal(g.phase, 'ROUND_END');
+  assert.ok(policyCalls > 0);
+  assert.equal(g.players.reduce((sum, p) => sum + p.score, 0), 0);
+});

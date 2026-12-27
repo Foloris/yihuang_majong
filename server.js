@@ -11,6 +11,16 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 const Yihuang = require('./js/yihuang.js');
+let SERVER_AI_POLICY = null;
+try {
+  const YihuangPolicy = require('./training/policy.js');
+  const modelData = require('./training/v1.json');
+  if (YihuangPolicy && typeof YihuangPolicy.choose === 'function' && modelData && modelData.version === 'yh-bc-v1') {
+    SERVER_AI_POLICY = { choose: YihuangPolicy.choose, model: modelData };
+  }
+} catch (_) {
+  SERVER_AI_POLICY = null;
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -516,6 +526,7 @@ const server = http.createServer(async (req, res) => {
         room.game = new Yihuang.Game({
           humanSeats,
           names,
+          aiPolicy: SERVER_AI_POLICY,
           onEvent: ev => {
             if (ev.type === 'call') {
               let label = ev.label || '';
