@@ -326,7 +326,6 @@
     btnRepSpeed: document.getElementById('btnRepSpeed'),
     replayScrub: document.getElementById('replayScrub'),
     replayStepText: document.getElementById('replayStepText'),
-    replayActionLabel: document.getElementById('replayActionLabel'),
 
     commitModal: document.getElementById('commitModal'),
     btnCloseCommit: document.getElementById('btnCloseCommit'),
@@ -5142,28 +5141,67 @@
     }
   }
 
-  function computeAllRonDangerIds(players, currentSeat) {
-    const danger = new Set();
-    const curP = players[currentSeat];
-    if (!curP || !Array.isArray(curP.hand) || curP.hand.length % 3 !== 2) return danger;
+  function computeAllTenpaiWaitIds(players) {
+    const waitsSet = new Set();
+    if (!Array.isArray(players)) return waitsSet;
     for (let s = 0; s < 4; s++) {
-      if (s === currentSeat) continue;
       const p = players[s];
       if (!p || !Array.isArray(p.hand) || p.hand.length % 3 !== 1) continue;
       const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || []);
-      for (const wid of waits) danger.add(wid);
+      for (const wid of waits) waitsSet.add(wid);
     }
-    return danger;
+    return waitsSet;
   }
 
-  function markRonDangerTiles(container, handTiles, isDangerActive, dangerSet) {
-    if (!isDangerActive || !dangerSet || dangerSet.size === 0 || !container) return;
-    const nodes = container.querySelectorAll('.hand-tile, .opp-open-tile');
-    handTiles.forEach((t, idx) => {
-      if (dangerSet.has(t.id) && nodes[idx]) {
-        nodes[idx].classList.add('is-ron-danger');
+  function applyReplayRonDangerTint(ronTileIds) {
+    if (!el.mahjongTable) return;
+    el.mahjongTable.querySelectorAll('.is-ron-danger').forEach(node => node.classList.remove('is-ron-danger'));
+    if (!ronTileIds || ronTileIds.size === 0) return;
+    el.mahjongTable
+      .querySelectorAll('.hand-tile[data-tile-id], .opp-open-tile[data-tile-id], .rv-tile[data-tile-id], .meld-tile[data-tile-id]')
+      .forEach(node => {
+        const tid = Number(node.dataset.tileId);
+        if (ronTileIds.has(tid)) node.classList.add('is-ron-danger');
+      });
+  }
+
+  function isViewTurnStep(step, seat) {
+    return !!step && step.seat === seat && (step.kind === 'draw' || step.kind === 'pon');
+  }
+
+  function findAdjacentViewTurn(steps, curIdx, seat, delta) {
+    if (!Array.isArray(steps) || !steps.length) return -1;
+    if (delta > 0) {
+      for (let i = curIdx + 1; i < steps.length; i++) {
+        if (isViewTurnStep(steps[i], seat)) return i;
       }
-    });
+      return -1;
+    }
+    for (let i = curIdx - 1; i >= 0; i--) {
+      if (isViewTurnStep(steps[i], seat)) return i;
+    }
+    return -1;
+  }
+
+  function isReplayUnitStep(step, idx, maxIdx) {
+    if (!step) return false;
+    if (idx === 0 || idx === maxIdx) return true;
+    return step.kind === 'draw' || step.kind === 'discard' || step.kind === 'pon' || step.kind === 'kan';
+  }
+
+  function findAdjacentUnitStep(steps, curIdx, delta) {
+    if (!Array.isArray(steps) || !steps.length) return -1;
+    const maxIdx = steps.length - 1;
+    if (delta > 0) {
+      for (let i = curIdx + 1; i <= maxIdx; i++) {
+        if (isReplayUnitStep(steps[i], i, maxIdx)) return i;
+      }
+      return -1;
+    }
+    for (let i = curIdx - 1; i >= 0; i--) {
+      if (isReplayUnitStep(steps[i], i, maxIdx)) return i;
+    }
+    return -1;
   }
 
   function renderOpenOpponentHand(container, handTiles, relSeat, afterPon) {
@@ -5319,21 +5357,14 @@
     // 回放中底部手牌不可点击出牌
     renderOwnHand(Object.assign({}, fakeState, { auto: true }));
 
-    const dangerSet = (replayRonHint && fakeState.phase !== 'ROUND_END')
-      ? computeAllRonDangerIds(fakeState.players, fakeState.currentSeat)
-      : new Set();
-
     const latestDiscardUid = fakeState.lastDiscardInfo ? fakeState.lastDiscardInfo.tile.uid : null;
     for (let rel = 0; rel < 4; rel++) {
       const abs = (replayViewSeat + rel) % 4;
       const p = fakeState.players[abs];
       if (!p) continue;
-      if (rel === 0) {
-        markRonDangerTiles(el.hands[0], p.hand, abs === fakeState.currentSeat && replayRonHint, dangerSet);
-      } else {
+      if (rel !== 0) {
         if (replayOpenHands) {
           renderOpenOpponentHand(el.hands[rel], p.hand, rel, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
-          markRonDangerTiles(el.hands[rel], p.hand, abs === fakeState.currentSeat && replayRonHint, dangerSet);
         } else {
           renderOpponentHand(el.hands[rel], p.handCount, rel, `${fakeState.roundLabel}_rep_${replayStepIdx}`, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
         }
@@ -5345,6 +5376,11 @@
       }
       renderRiver(el.rivers[rel], p.discards || [], rel, latestDiscardUid);
     }
+
+    const ronSet = (replayRonHint && fakeState.phase !== 'ROUND_END')
+      ? computeAllTenpaiWaitIds(fakeState.players)
+      : new Set();
+    applyReplayRonDangerTint(ronSet);
 
     renderReplayTenpaiBoxes(fakeState);
     renderReplayAdvice(fakeState, step);
@@ -5358,14 +5394,13 @@
       el.replayScrub.value = String(replayStepIdx);
     }
     if (el.replayStepText) el.replayStepText.textContent = `${replayStepIdx}/${maxIdx}`;
-    if (el.replayActionLabel) el.replayActionLabel.textContent = step.label || '';
     if (el.replayJunBadge) el.replayJunBadge.textContent = `${getStepJun(step)}巡`;
     el.btnRepPrevRound.disabled = replayRoundIdx === 0;
     el.btnRepNextRound.disabled = replayRoundIdx === replayMatch.rounds.length - 1;
-    el.btnRepPrevJun.disabled = getStepJun(step) === 0;
-    el.btnRepNextJun.disabled = getStepJun(step) >= getStepJun(replayRecord.steps[maxIdx]);
-    el.btnRepPrev.disabled = replayStepIdx === 0;
-    el.btnRepNext.disabled = replayStepIdx === maxIdx;
+    el.btnRepPrevJun.disabled = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, -1) < 0;
+    el.btnRepNextJun.disabled = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, 1) < 0;
+    el.btnRepPrev.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, -1) < 0;
+    el.btnRepNext.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, 1) < 0;
     syncReplayControlsUI();
   }
 
@@ -5383,10 +5418,14 @@
   function jumpReplayJun(delta) {
     if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
     stopReplayPlayback();
-    const curJun = getStepJun(replayRecord.steps[replayStepIdx]);
-    const maxJun = getStepJun(replayRecord.steps[replayRecord.steps.length - 1]);
-    const targetJun = Math.max(0, Math.min(maxJun, curJun + delta));
-    const targetIdx = replayRecord.steps.findIndex(s => getStepJun(s) >= targetJun);
+    const targetIdx = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, delta);
+    if (targetIdx >= 0) renderReplayStep(targetIdx);
+  }
+
+  function stepReplayUnit(delta) {
+    if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
+    stopReplayPlayback();
+    const targetIdx = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, delta);
     if (targetIdx >= 0) renderReplayStep(targetIdx);
   }
 
@@ -5460,6 +5499,7 @@
     replayRecord = null;
     replayRoundIdx = 0;
     el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    applyReplayRonDangerTint(null);
     if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
     el.mahjongTable.classList.remove('is-replay-mode', 'hide-rep-names');
     if (el.replayBar) el.replayBar.classList.add('hidden');
@@ -5632,8 +5672,8 @@
   if (el.repRoundSelect) el.repRoundSelect.addEventListener('change', () => selectReplayRound(Number(el.repRoundSelect.value) || 0));
   if (el.btnRepPrevJun) el.btnRepPrevJun.addEventListener('click', () => jumpReplayJun(-1));
   if (el.btnRepNextJun) el.btnRepNextJun.addEventListener('click', () => jumpReplayJun(1));
-  if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => { stopReplayPlayback(); renderReplayStep(replayStepIdx - 1); });
-  if (el.btnRepNext) el.btnRepNext.addEventListener('click', () => { stopReplayPlayback(); renderReplayStep(replayStepIdx + 1); });
+  if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => stepReplayUnit(-1));
+  if (el.btnRepNext) el.btnRepNext.addEventListener('click', () => stepReplayUnit(1));
   if (el.btnRepPlay) el.btnRepPlay.addEventListener('click', () => { if (replayPlaying) stopReplayPlayback(); else startReplayPlayback(); });
   if (el.replayScrub) el.replayScrub.addEventListener('input', () => { stopReplayPlayback(); renderReplayStep(Number(el.replayScrub.value) || 0); });
   if (el.btnRepSpeed) {

@@ -80,7 +80,10 @@ const MIME = {
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
-  '.m4a': 'audio/mp4'
+  '.m4a': 'audio/mp4',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf'
 };
 
 /** @type {Map<string, object>} */
@@ -643,7 +646,7 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(fullPath).toLowerCase();
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': (ext === '.svg' || ext === '.png' || ext === '.jpg' || ext === '.webp') ? 'public, max-age=86400' : 'no-cache'
+        'Cache-Control': (ext === '.svg' || ext === '.png' || ext === '.jpg' || ext === '.webp' || ext === '.woff' || ext === '.woff2' || ext === '.ttf') ? 'public, max-age=86400' : 'no-cache'
       });
       res.end(data);
     });

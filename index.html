@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228d">
+  <link rel="stylesheet" href="./css/style.css?v=20261228g">
 </head>
 <body>
   <div id="appShell">
@@ -480,17 +480,17 @@
             <span class="rep-divider" aria-hidden="true"></span>
 
             <div class="rep-seg">
-              <button id="btnRepPrevJun" class="rep-nav-btn" type="button" title="上一巡" aria-label="上一巡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5L2 12l10 7zM22 5l-10 7 10 7z"/></svg></button>
+              <button id="btnRepPrevJun" class="rep-nav-btn" type="button" title="当前视角上一出牌时刻" aria-label="当前视角上一出牌时刻"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5L2 12l10 7zM22 5l-10 7 10 7z"/></svg></button>
               <span id="replayJunBadge" class="rep-jun-badge">0巡</span>
-              <button id="btnRepNextJun" class="rep-nav-btn" type="button" title="下一巡" aria-label="下一巡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l10 7-10 7zM12 5l10 7-10 7z"/></svg></button>
+              <button id="btnRepNextJun" class="rep-nav-btn" type="button" title="当前视角下一出牌时刻" aria-label="当前视角下一出牌时刻"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l10 7-10 7zM12 5l10 7-10 7z"/></svg></button>
             </div>
 
             <span class="rep-divider" aria-hidden="true"></span>
 
             <div class="rep-seg">
-              <button id="btnRepPrev" class="rep-nav-btn" type="button" title="上一步" aria-label="上一步"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3l2.8 2.8L10.6 12l6.2 6.2L14 21l-9-9z"/></svg></button>
+              <button id="btnRepPrev" class="rep-nav-btn" type="button" title="上一步（摸/出牌）" aria-label="上一步（摸/出牌）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3l2.8 2.8L10.6 12l6.2 6.2L14 21l-9-9z"/></svg></button>
               <button id="btnRepPlay" class="rep-play-btn" type="button" title="播放" aria-label="播放" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
-              <button id="btnRepNext" class="rep-nav-btn" type="button" title="下一步" aria-label="下一步"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3L7.2 5.8l6.2 6.2-6.2 6.2L10 21l9-9z"/></svg></button>
+              <button id="btnRepNext" class="rep-nav-btn" type="button" title="下一步（摸/出牌）" aria-label="下一步（摸/出牌）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3L7.2 5.8l6.2 6.2-6.2 6.2L10 21l9-9z"/></svg></button>
               <button id="btnRepSpeed" class="rep-speed-btn" type="button" title="切换播放倍速">1x</button>
             </div>
           </div>
@@ -499,7 +499,6 @@
             <input id="replayScrub" class="replay-scrub" type="range" min="0" max="0" value="0" aria-label="回放进度">
             <span id="replayStepText" class="replay-step-text">0/0</span>
             <span id="replayAdvice" class="rep-advice hidden" role="status"></span>
-            <span id="replayActionLabel" class="replay-action-label">开局配牌</span>
           </div>
         </div>
 
@@ -887,6 +886,6 @@
   <script src="./js/yihuang.js?v=20261228b"></script>
   <script src="./js/sound.js?v=20261228b"></script>
   <script src="./training/policy.js?v=20261228b"></script>
-  <script src="./js/ui.js?v=20261228d"></script>
+  <script src="./js/ui.js?v=20261228g"></script>
 </body>
 </html>
