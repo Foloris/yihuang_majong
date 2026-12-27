@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="bg1" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </radialGradient>
+    <linearGradient id="catFur" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fffdf9"/>
+      <stop offset="100%" stop-color="#f1e6d2"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg1)"/>
+  <circle cx="64" cy="70" r="40" fill="url(#catFur)" stroke="#92400e" stroke-width="4"/>
+  <!-- 耳朵 -->
+  <path d="M30 48 L24 20 L50 36 Z" fill="url(#catFur)" stroke="#92400e" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M32 42 L29 27 L44 36 Z" fill="#fda4af"/>
+  <path d="M98 48 L104 20 L78 36 Z" fill="url(#catFur)" stroke="#92400e" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M96 42 L99 27 L84 36 Z" fill="#fda4af"/>
+  <!-- 红项圈与金铃铛 -->
+  <path d="M36 96 Q64 110 92 96" fill="none" stroke="#dc2626" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="64" cy="105" r="8" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+  <line x1="59" y1="106" x2="69" y2="106" stroke="#92400e" stroke-width="2"/>
+  <!-- 额头金币纹 -->
+  <circle cx="64" cy="46" r="6" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
+  <!-- 眼睛 -->
+  <circle cx="48" cy="68" r="6.5" fill="#1e293b"/>
+  <circle cx="46" cy="66" r="2.3" fill="#fff"/>
+  <circle cx="80" cy="68" r="6.5" fill="#1e293b"/>
+  <circle cx="78" cy="66" r="2.3" fill="#fff"/>
+  <!-- 腮红 -->
+  <ellipse cx="38" cy="77" rx="7" ry="4.5" fill="#fda4af" opacity="0.75"/>
+  <ellipse cx="90" cy="77" rx="7" ry="4.5" fill="#fda4af" opacity="0.75"/>
+  <!-- 鼻嘴 -->
+  <ellipse cx="64" cy="74" rx="3.5" ry="2.5" fill="#f43f5e"/>
+  <path d="M56 80 Q60 85 64 80 Q68 85 72 80" fill="none" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
+  <!-- 胡须 -->
+  <path d="M24 72 L36 74 M23 80 L36 79 M104 72 L92 74 M105 80 L92 79" stroke="#92400e" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

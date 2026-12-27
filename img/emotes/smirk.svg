@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="smFace" cx="40%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#fff4ad"/>
+      <stop offset="58%" stop-color="#ffd43b"/>
+      <stop offset="100%" stop-color="#ec9909"/>
+    </radialGradient>
+    <style>
+      .sm-pupil { animation: smSlide 1.4s ease-in-out infinite alternate; }
+      .sm-brow { animation: smBrow 1.2s ease-in-out infinite alternate; }
+      @keyframes smSlide {
+        0% { transform: translateX(0px); }
+        100% { transform: translateX(-8px); }
+      }
+      @keyframes smBrow {
+        0% { transform: translateY(0px); }
+        100% { transform: translateY(-3px); }
+      }
+    </style>
+  </defs>
+  <circle cx="48" cy="48" r="38" fill="url(#smFace)" stroke="#7c4a03" stroke-width="3"/>
+  <ellipse cx="36" cy="23" rx="14" ry="6" fill="#fff" opacity="0.45" transform="rotate(-16 36 23)"/>
+  <!-- 大腮红 -->
+  <ellipse cx="23" cy="54" rx="8.5" ry="5" fill="#f43f5e" opacity="0.58"/>
+  <ellipse cx="73" cy="54" rx="8.5" ry="5" fill="#f43f5e" opacity="0.58"/>
+  <!-- 挑眉 -->
+  <path class="sm-brow" d="M22 30 Q32 23 42 29" fill="none" stroke="#5c3302" stroke-width="3.6" stroke-linecap="round"/>
+  <path class="sm-brow" d="M54 29 Q64 23 74 30" fill="none" stroke="#5c3302" stroke-width="3.6" stroke-linecap="round"/>
+  <!-- 滑稽斜眼 -->
+  <path d="M20 42 Q32 34 44 42 Q32 50 20 42 Z" fill="#fffdf7" stroke="#5c3302" stroke-width="2.5"/>
+  <path d="M52 42 Q64 34 76 42 Q64 50 52 42 Z" fill="#fffdf7" stroke="#5c3302" stroke-width="2.5"/>
+  <circle class="sm-pupil" cx="38" cy="42" r="4.5" fill="#1e293b"/>
+  <circle class="sm-pupil" cx="70" cy="42" r="4.5" fill="#1e293b"/>
+  <!-- 魔性歪嘴笑 -->
+  <path d="M28 63 Q48 79 69 61" fill="none" stroke="#5c3302" stroke-width="4" stroke-linecap="round"/>
+</svg>

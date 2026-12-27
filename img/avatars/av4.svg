@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="bg4" cx="50%" cy="35%" r="72%">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </radialGradient>
+    <linearGradient id="koi4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg4)"/>
+  <!-- 水波装饰 -->
+  <path d="M12 96 Q32 88 52 96 T92 96 T128 96" fill="none" stroke="#e0f2fe" stroke-width="3" opacity="0.5"/>
+  <!-- 鱼鳍 -->
+  <ellipse cx="26" cy="72" rx="14" ry="8" transform="rotate(-24 26 72)" fill="#fff7ed" stroke="#9a3412" stroke-width="3"/>
+  <ellipse cx="102" cy="72" rx="14" ry="8" transform="rotate(24 102 72)" fill="#fff7ed" stroke="#9a3412" stroke-width="3"/>
+  <!-- 身体 -->
+  <circle cx="64" cy="68" r="38" fill="#fffaf0" stroke="#9a3412" stroke-width="4"/>
+  <!-- 锦鲤红斑 -->
+  <path d="M36 44 Q52 28 74 36 Q66 56 44 58 Z" fill="url(#koi4)"/>
+  <circle cx="88" cy="52" r="10" fill="url(#koi4)"/>
+  <!-- 头上小皇冠 -->
+  <path d="M50 32 L54 20 L64 28 L74 20 L78 32 Z" fill="#fbbf24" stroke="#92400e" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- 眼睛 -->
+  <circle cx="48" cy="70" r="6.5" fill="#0f172a"/>
+  <circle cx="46" cy="68" r="2.2" fill="#fff"/>
+  <circle cx="80" cy="70" r="6.5" fill="#0f172a"/>
+  <circle cx="78" cy="68" r="2.2" fill="#fff"/>
+  <!-- 腮红 -->
+  <ellipse cx="38" cy="79" rx="6.5" ry="4" fill="#fb7185" opacity="0.68"/>
+  <ellipse cx="90" cy="79" rx="6.5" ry="4" fill="#fb7185" opacity="0.68"/>
+  <!-- 圆嘴 -->
+  <ellipse cx="64" cy="80" rx="5.5" ry="4.5" fill="#f97316" stroke="#9a3412" stroke-width="2.5"/>
+</svg>

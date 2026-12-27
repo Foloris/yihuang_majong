@@ -1,0 +1,5579 @@
+'use strict';
+
+/* =========================================================================
+ * 宜黄麻将独立前端控制器
+ *  - 个人中心（昵称 / 6 款 Q 版头像 + 自定义上传 / 桌布配色 / 快捷语音播报）
+ *  - 雀魂风格 3D 立体三方暗手摆放 + 四方位精确交换宽高碰/杠副露 + 牌河牌头朝中
+ *  - 正方形自动麻将机计分表盘（大号高对比 LED 分数）
+ *  - 右下角统一对话大厅（8 条预制快捷语音 + 自定义对话）+ 实时麦克风（WebRTC 语音）
+ * ========================================================================= */
+
+(() => {
+  const YH = (typeof YihuangMahjong !== 'undefined' ? YihuangMahjong : window.YihuangMahjong);
+  if (!YH) {
+    throw new Error('未加载 YihuangMahjong 引擎 (js/yihuang.js)');
+  }
+  const AudioAPI = window.YihuangAudio || null;
+  const FairAPI = (typeof YihuangFair !== 'undefined' ? YihuangFair : window.YihuangFair) || null;
+  const LEGACY_REPLAY_STORAGE_KEY = 'yihuang_replays_v1';
+  const MATCH_REPLAY_STORAGE_KEY = 'yihuang_match_replays_v2';
+  const MAX_MATCH_REPLAYS = 15;
+
+  function resolveApiBaseUrl() {
+    try {
+      const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+      if (isLocalHost) {
+        const override = new URLSearchParams(location.search).get('api');
+        if (override && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(override.trim())) {
+          return override.trim().replace(/\/+$/, '');
+        }
+      }
+    } catch (_) {}
+    const cfg = (window.YIHUANG_CONFIG && typeof window.YIHUANG_CONFIG.API_BASE_URL === 'string')
+      ? window.YIHUANG_CONFIG.API_BASE_URL.trim()
+      : '';
+    return cfg.replace(/\/+$/, '');
+  }
+
+  const API_BASE_URL = resolveApiBaseUrl();
+  function apiUrl(path) {
+    return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
+  }
+
+  const SUIT_PREFIX = ['Man', 'Pin', 'Sou'];
+  const HONOR_FILES = ['Ton', 'Nan', 'Shaa', 'Pei', 'Haku', 'Hatsu', 'Chun'];
+  const WINDS = ['东', '南', '西', '北'];
+  const AI_AFTER_DRAW_MS = 650;
+  const AI_CALL_MS = 610;
+  const PROFILE_STORAGE_KEY = 'yihuang_profile_v1';
+  const CUSTOM_MAT_STORAGE_KEY = 'yihuang_custom_mat_v1';
+  const CLIENT_ID_KEY = 'yihuang_client_id_v1';
+  const ACTIVE_ROOM_KEY = 'yihuang_active_room_v1';
+  const VALID_MATS = ['indigo', 'jade', 'crimson', 'bamboo', 'gilded', 'seigaiha', 'custom'];
+  const VALID_MAT_FITS = ['cover', 'contain', 'tile'];
+  const VALID_MAT_POS = ['center', 'top', 'bottom'];
+
+  const PRESET_AVATARS = [
+    { src: './img/avatars/av1.svg', label: '招财猫' },
+    { src: './img/avatars/av2.svg', label: '发财雀' },
+    { src: './img/avatars/av3.svg', label: '红中崽' },
+    { src: './img/avatars/av4.svg', label: '锦鲤娘' },
+    { src: './img/avatars/av5.svg', label: '白团子' },
+    { src: './img/avatars/av6.svg', label: '玉狐' }
+  ];
+
+  const AI_DEFAULT_AVATARS = [
+    './img/avatars/av2.svg',
+    './img/avatars/av3.svg',
+    './img/avatars/av4.svg',
+    './img/avatars/av5.svg'
+  ];
+
+  const QUICK_PHRASES = [
+    { id: 'hurry',      text: '快点吧，我等的花儿都谢了。', speakText: '快点吧，我等的花儿都谢了！', audioBases: ['quick_1', 'hurry'],             role: 'female', pitch: 1.24, rate: 1.18, sfx: 'hurry' },
+    { id: 'nice',       text: '你的牌打的也忒好了。',       speakText: '你的牌打的也忒好了！',       audioBases: ['quick_2', 'nice'],              role: 'female', pitch: 1.28, rate: 1.12, sfx: 'nice' },
+    { id: 'battle',     text: '不要走，决战到天亮！',       speakText: '不要走，决战到天亮！',       audioBases: ['quick_3', 'battle'],            role: 'male',   pitch: 1.04, rate: 1.16, sfx: 'battle' },
+    { id: 'badhand',    text: '这什么牌啊，这么烂。',       speakText: '这什么牌啊，这么烂！',       audioBases: ['quick_4', 'badhand'],           role: 'male',   pitch: 0.88, rate: 1.02, sfx: 'badhand' },
+    { id: 'cappuccino',  text: '给阿姨倒一杯卡布奇诺',       speakText: '给阿姨倒一杯卡布奇诺！',     audioBases: ['cappuccino', 'lbw', 'quick_5'],           role: 'male',   pitch: 1.12, rate: 1.18, sfx: 'cappuccino' },
+    { id: 'instantkill', text: '十三张牌你能秒我？',         speakText: '十三张牌，你能秒我？',       audioBases: ['miaowo', 'lbw2', 'quick_6', '13tiles'],   role: 'male',   pitch: 1.18, rate: 1.2,  sfx: 'battle' }
+  ];
+
+  const AI_REPLIES = [
+    '别催别催，在思考啦！',
+    '这把看我逆转！',
+    '手气一般，慢慢打~',
+    '好牌还在后头呢！'
+  ];
+
+  const EMOTES = [
+    { id: 'laugh',   label: '大笑' },
+    { id: 'incense', label: '三柱香' },
+    { id: 'cry',     label: '大哭' },
+    { id: 'angry',   label: '发怒' },
+    { id: 'sweat',   label: '流汗' },
+    { id: 'smirk',   label: '滑稽' },
+    { id: 'cool',    label: '稳赢' },
+    { id: 'clap',    label: '鼓掌' }
+  ];
+
+  const PROP_SVGS = {
+    egg: `<svg viewBox="0 0 48 48"><ellipse cx="24" cy="26" rx="14" ry="18" fill="#fff3d1" stroke="#b45309" stroke-width="2.5"/><ellipse cx="19" cy="18" rx="4" ry="7" fill="#fff" opacity="0.7" transform="rotate(-14 19 18)"/></svg>`,
+    flower: `<svg viewBox="0 0 48 48"><path d="M24 27 L24 44" stroke="#16a34a" stroke-width="4" stroke-linecap="round"/><path d="M24 36 Q15 32 13 27 Q19 29 24 33 Z" fill="#22c55e"/><path d="M24 34 Q33 30 35 25 Q29 27 24 31 Z" fill="#16a34a"/><circle cx="24" cy="14" r="7" fill="#f43f5e"/><circle cx="15" cy="20" r="6.5" fill="#fb7185"/><circle cx="33" cy="20" r="6.5" fill="#fb7185"/><circle cx="18" cy="27" r="6" fill="#e11d48"/><circle cx="30" cy="27" r="6" fill="#e11d48"/><circle cx="24" cy="20" r="5.5" fill="#fde047"/></svg>`,
+    bomb: `<svg viewBox="0 0 48 48"><path d="M29 14 Q34 8 40 10" fill="none" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M40 5 L42 9 L46 10 L42 12 L40 16 L38 12 L34 10 L38 9 Z" fill="#fde047"/><circle cx="22" cy="28" r="15" fill="#1e293b" stroke="#0f172a" stroke-width="2.5"/><rect x="19" y="10" width="9" height="6" rx="2" fill="#475569" transform="rotate(24 23 13)"/><ellipse cx="16" cy="22" rx="4.5" ry="3" fill="#94a3b8" opacity="0.6" transform="rotate(-32 16 22)"/></svg>`,
+    cheers: `<svg viewBox="0 0 48 48"><rect x="10" y="17" width="24" height="22" rx="5" fill="#fef3c7" stroke="#92400e" stroke-width="2.5"/><path d="M34 21 Q42 21 42 28 Q42 35 34 35" fill="none" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><rect x="13" y="21" width="18" height="15" rx="3" fill="#10b981" opacity="0.8"/><path d="M18 12 Q16 8 19 5 M25 12 Q23 8 26 5" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round"/></svg>`
+  };
+
+  const PROPS = [
+    { id: 'egg',    label: '扔鸡蛋' },
+    { id: 'flower', label: '赠鲜花' },
+    { id: 'bomb',   label: '丢炸弹' },
+    { id: 'cheers', label: '敬好茶' }
+  ];
+
+  const ORIENT = {
+    0: { normalBox: 'box-upright', normalRot: 'rot-0',   sideBox: 'box-flat',    sideRot: 'rot-270' },
+    1: { normalBox: 'box-flat',    normalRot: 'rot-270', sideBox: 'box-upright', sideRot: 'rot-180' },
+    2: { normalBox: 'box-upright', normalRot: 'rot-180', sideBox: 'box-flat',    sideRot: 'rot-90'  },
+    3: { normalBox: 'box-flat',    normalRot: 'rot-90',  sideBox: 'box-upright', sideRot: 'rot-0'   }
+  };
+
+  function tileSvgSrc(id) {
+    if (id >= 0 && id < 27) {
+      return `./img/tiles/${SUIT_PREFIX[Math.floor(id / 9)]}${(id % 9) + 1}.svg`;
+    }
+    return `./img/tiles/${HONOR_FILES[id - 27] || 'Front'}.svg`;
+  }
+
+  function getOrCreateClientId() {
+    try {
+      let cid = localStorage.getItem(CLIENT_ID_KEY);
+      if (!cid || cid.length < 8) {
+        cid = 'yh_' + Math.random().toString(36).slice(2) + '_' + Date.now().toString(36);
+        localStorage.setItem(CLIENT_ID_KEY, cid);
+      }
+      return cid;
+    } catch (_) {
+      return 'yh_' + Math.random().toString(36).slice(2);
+    }
+  }
+
+  function isFinePointerDesktop() {
+    return typeof window.matchMedia === 'function' &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  }
+
+  /* ------------------------ DOM 引用 ------------------------ */
+
+  const el = {
+    modeBadge: document.getElementById('modeBadge'),
+    btnProfile: document.getElementById('btnProfile'),
+    topAvatar: document.getElementById('topAvatar'),
+    topNickname: document.getElementById('topNickname'),
+    btnWallCommit: document.getElementById('btnWallCommit'),
+    btnBgmToggle: document.getElementById('btnBgmToggle'),
+    btnRules: document.getElementById('btnRules'),
+    btnFullscreen: document.getElementById('btnFullscreen'),
+    btnBackHall: document.getElementById('btnBackHall'),
+    rotateHint: document.getElementById('rotateHint'),
+    btnRotateLandscape: document.getElementById('btnRotateLandscape'),
+    btnDismissRotate: document.getElementById('btnDismissRotate'),
+
+    hallView: document.getElementById('hallView'),
+    waitingView: document.getElementById('waitingView'),
+    tableView: document.getElementById('tableView'),
+
+    hallProfileBar: document.getElementById('hallProfileBar'),
+    hallAvatar: document.getElementById('hallAvatar'),
+    hallNickname: document.getElementById('hallNickname'),
+    btnPlayAI: document.getElementById('btnPlayAI'),
+    btnCreateRoom: document.getElementById('btnCreateRoom'),
+    btnOpenJoin: document.getElementById('btnOpenJoin'),
+    serverWakeBanner: document.getElementById('serverWakeBanner'),
+    serverWakeText: document.getElementById('serverWakeText'),
+    btnHallReplays: document.getElementById('btnHallReplays'),
+
+    waitRoomCode: document.getElementById('waitRoomCode'),
+    btnCopyCode: document.getElementById('btnCopyCode'),
+    btnCopyLink: document.getElementById('btnCopyLink'),
+    waitingStatus: document.getElementById('waitingStatus'),
+    btnReadyRoom: document.getElementById('btnReadyRoom'),
+    btnStartRoom: document.getElementById('btnStartRoom'),
+    btnLeaveRoom: document.getElementById('btnLeaveRoom'),
+    waitSeats: [0, 1, 2, 3].map(i => document.getElementById('waitSeat' + i)),
+
+    mahjongTable: document.getElementById('mahjongTable'),
+    tableMatBg: document.getElementById('tableMatBg'),
+    tableMatAmbient: document.getElementById('tableMatAmbient'),
+    tableMatLayer: document.getElementById('tableMatLayer'),
+    tableMatVeil: document.getElementById('tableMatVeil'),
+    hands: [0, 1, 2, 3].map(i => document.getElementById('hand' + i)),
+    melds: [0, 1, 2, 3].map(i => document.getElementById('melds' + i)),
+    rivers: [0, 1, 2, 3].map(i => document.getElementById('river' + i)),
+    leds: [0, 1, 2, 3].map(i => document.getElementById('led' + i)),
+    winds: [0, 1, 2, 3].map(i => document.getElementById('wind' + i)),
+    names: [0, 1, 2, 3].map(i => document.getElementById('name' + i)),
+    scores: [0, 1, 2, 3].map(i => document.getElementById('score' + i)),
+    seatBadges: [0, 1, 2, 3].map(i => document.getElementById('seatBadge' + i)),
+    seatAvatars: [0, 1, 2, 3].map(i => document.getElementById('seatAvatar' + i)),
+    seatEmotes: [0, 1, 2, 3].map(i => document.getElementById('seatEmote' + i)),
+    seatBadgeNames: [0, 1, 2, 3].map(i => document.getElementById('seatBadgeName' + i)),
+    seatBadgeTenpais: [0, 1, 2, 3].map(i => document.getElementById('seatBadgeTenpai' + i)),
+    seatBadgeScores: [0, 1, 2, 3].map(i => document.getElementById('seatBadgeScore' + i)),
+    seatBadgeDeltaHosts: [0, 1, 2, 3].map(i => document.getElementById('seatBadgeDeltaHost' + i)),
+    seatBubbles: [0, 1, 2, 3].map(i => document.getElementById('seatBubble' + i)),
+    assistDrawer: document.getElementById('assistDrawer'),
+    btnAssistHandle: document.getElementById('btnAssistHandle'),
+    assistActiveDot: document.getElementById('assistActiveDot'),
+    chkAutoWin: document.getElementById('chkAutoWin'),
+    chkNoCall: document.getElementById('chkNoCall'),
+    chkAutoTsumogiri: document.getElementById('chkAutoTsumogiri'),
+    furitenBadge: document.getElementById('furitenBadge'),
+    propMenu: document.getElementById('propMenu'),
+    fxLayer: document.getElementById('fxLayer'),
+    roundLabel: document.getElementById('roundLabel'),
+    wallRemain: document.getElementById('wallRemain'),
+    waitBar: document.getElementById('waitBar'),
+    btnTenpaiInfo: document.getElementById('btnTenpaiInfo'),
+    actionBar: document.getElementById('actionBar'),
+    callSplash: document.getElementById('callSplash'),
+    callSplashText: document.getElementById('callSplashText'),
+    turnClock: document.getElementById('turnClock'),
+    turnClockNum: document.getElementById('turnClockNum'),
+    tableBanner: document.getElementById('tableBanner'),
+
+    btnMic: document.getElementById('btnMic'),
+    btnChatToggle: document.getElementById('btnChatToggle'),
+    chatUnreadBadge: document.getElementById('chatUnreadBadge'),
+    chatPanel: document.getElementById('chatPanel'),
+    btnVoiceAudioToggle: document.getElementById('btnVoiceAudioToggle'),
+    btnCloseChat: document.getElementById('btnCloseChat'),
+    tabEmote: document.getElementById('tabEmote'),
+    tabQuick: document.getElementById('tabQuick'),
+    tabChat: document.getElementById('tabChat'),
+    paneEmote: document.getElementById('paneEmote'),
+    paneQuick: document.getElementById('paneQuick'),
+    paneChat: document.getElementById('paneChat'),
+    chatMessages: document.getElementById('chatMessages'),
+    chatForm: document.getElementById('chatForm'),
+    chatInput: document.getElementById('chatInput'),
+    remoteAudioContainer: document.getElementById('remoteAudioContainer'),
+
+    profileModal: document.getElementById('profileModal'),
+    btnCloseProfile: document.getElementById('btnCloseProfile'),
+    btnCancelProfile: document.getElementById('btnCancelProfile'),
+    btnSaveProfile: document.getElementById('btnSaveProfile'),
+    profilePreviewTrigger: document.getElementById('profilePreviewTrigger'),
+    profilePreviewImg: document.getElementById('profilePreviewImg'),
+    btnUploadAvatar: document.getElementById('btnUploadAvatar'),
+    avatarFileInput: document.getElementById('avatarFileInput'),
+    profileNickInput: document.getElementById('profileNickInput'),
+    profileTtsToggle: document.getElementById('profileTtsToggle'),
+    profileBgmToggle: document.getElementById('profileBgmToggle'),
+    profileSfxToggle: document.getElementById('profileSfxToggle'),
+    profileBgmVolRange: document.getElementById('profileBgmVolRange'),
+    profileBgmVolVal: document.getElementById('profileBgmVolVal'),
+    profileSfxVolRange: document.getElementById('profileSfxVolRange'),
+    profileSfxVolVal: document.getElementById('profileSfxVolVal'),
+    discardModeGroup: document.getElementById('discardModeGroup'),
+    avatarPresetGrid: document.getElementById('avatarPresetGrid'),
+    matStyleGrid: document.getElementById('matStyleGrid'),
+    swatchCustomPreview: document.getElementById('swatchCustomPreview'),
+    customMatControls: document.getElementById('customMatControls'),
+    matPreviewBox: document.getElementById('matPreviewBox'),
+    matPreviewAmbient: document.getElementById('matPreviewAmbient'),
+    matPreviewImg: document.getElementById('matPreviewImg'),
+    matPreviewVeil: document.getElementById('matPreviewVeil'),
+    btnUploadMat: document.getElementById('btnUploadMat'),
+    btnClearCustomMat: document.getElementById('btnClearCustomMat'),
+    matFileInput: document.getElementById('matFileInput'),
+    matFitGroup: document.getElementById('matFitGroup'),
+    matPosGroup: document.getElementById('matPosGroup'),
+    matDimRange: document.getElementById('matDimRange'),
+    matDimVal: document.getElementById('matDimVal'),
+    matBlurRange: document.getElementById('matBlurRange'),
+    matBlurVal: document.getElementById('matBlurVal'),
+
+    joinModal: document.getElementById('joinModal'),
+    joinCodeInput: document.getElementById('joinCodeInput'),
+    joinError: document.getElementById('joinError'),
+    btnCancelJoin: document.getElementById('btnCancelJoin'),
+    btnConfirmJoin: document.getElementById('btnConfirmJoin'),
+
+    roundModal: document.getElementById('roundModal'),
+    roundModalTitle: document.getElementById('roundModalTitle'),
+    roundModalSub: document.getElementById('roundModalSub'),
+    roundModalBody: document.getElementById('roundModalBody'),
+    btnRoundWall: document.getElementById('btnRoundWall'),
+    btnModalHall: document.getElementById('btnModalHall'),
+    roundVoice: document.getElementById('roundVoice'),
+    roundMic: document.getElementById('roundMic'),
+    roundMute: document.getElementById('roundMute'),
+    btnNextRound: document.getElementById('btnNextRound'),
+
+    matchSummaryModal: document.getElementById('matchSummaryModal'),
+    matchSummarySub: document.getElementById('matchSummarySub'),
+    matchSummaryBody: document.getElementById('matchSummaryBody'),
+    btnCopySummary: document.getElementById('btnCopySummary'),
+    btnCloseSummary: document.getElementById('btnCloseSummary'),
+
+    rulesModal: document.getElementById('rulesModal'),
+    btnCloseRules: document.getElementById('btnCloseRules'),
+
+    commDock: document.getElementById('commDock'),
+    btnRepExit: document.getElementById('btnRepExit'),
+    repWrenchDrawer: document.getElementById('repWrenchDrawer'),
+    btnRepWrenchTab: document.getElementById('btnRepWrenchTab'),
+    btnRepOptOpenHands: document.getElementById('btnRepOptOpenHands'),
+    btnRepOptRonHint: document.getElementById('btnRepOptRonHint'),
+    btnRepOptAnim: document.getElementById('btnRepOptAnim'),
+    btnRepOptNames: document.getElementById('btnRepOptNames'),
+    btnRepToolbarToggle: document.getElementById('btnRepToolbarToggle'),
+    repRightStack: document.getElementById('repRightStack'),
+    btnRepTenpaiToggle: document.getElementById('btnRepTenpaiToggle'),
+    replayAdvice: document.getElementById('replayAdvice'),
+    btnRepMaka: document.getElementById('btnRepMaka'),
+    replayBar: document.getElementById('replayBar'),
+    btnRepWall: document.getElementById('btnRepWall'),
+    btnRepPrevRound: document.getElementById('btnRepPrevRound'),
+    repRoundSelect: document.getElementById('repRoundSelect'),
+    btnRepNextRound: document.getElementById('btnRepNextRound'),
+    btnRepPrevJun: document.getElementById('btnRepPrevJun'),
+    replayJunBadge: document.getElementById('replayJunBadge'),
+    btnRepNextJun: document.getElementById('btnRepNextJun'),
+    btnRepPrev: document.getElementById('btnRepPrev'),
+    btnRepPlay: document.getElementById('btnRepPlay'),
+    btnRepNext: document.getElementById('btnRepNext'),
+    btnRepSpeed: document.getElementById('btnRepSpeed'),
+    replayScrub: document.getElementById('replayScrub'),
+    replayStepText: document.getElementById('replayStepText'),
+    replayActionLabel: document.getElementById('replayActionLabel'),
+
+    commitModal: document.getElementById('commitModal'),
+    btnCloseCommit: document.getElementById('btnCloseCommit'),
+    commitModalHash: document.getElementById('commitModalHash'),
+    btnCopyCommit: document.getElementById('btnCopyCommit'),
+
+    wallVerifyModal: document.getElementById('wallVerifyModal'),
+    wallVerifyBadge: document.getElementById('wallVerifyBadge'),
+    btnCloseWallVerify: document.getElementById('btnCloseWallVerify'),
+    wallGridContainer: document.getElementById('wallGridContainer'),
+    wvCommitVal: document.getElementById('wvCommitVal'),
+    wvWallCodeVal: document.getElementById('wvWallCodeVal'),
+    wvSaltVal: document.getElementById('wvSaltVal'),
+    wvSeedVal: document.getElementById('wvSeedVal'),
+    btnCopyWvCommit: document.getElementById('btnCopyWvCommit'),
+    btnCopyWvWallCode: document.getElementById('btnCopyWvWallCode'),
+    btnCopyWvSalt: document.getElementById('btnCopyWvSalt'),
+    btnCopyWvSeed: document.getElementById('btnCopyWvSeed'),
+    verifyExpectedHashInput: document.getElementById('verifyExpectedHashInput'),
+    btnReVerifyWall: document.getElementById('btnReVerifyWall'),
+    wallVerifyResults: document.getElementById('wallVerifyResults'),
+    btnExportReplayJson: document.getElementById('btnExportReplayJson'),
+    btnWallToReplay: document.getElementById('btnWallToReplay'),
+    btnWallVerifyOk: document.getElementById('btnWallVerifyOk'),
+
+    replayHubModal: document.getElementById('replayHubModal'),
+    btnCloseReplayHub: document.getElementById('btnCloseReplayHub'),
+    tabReplayList: document.getElementById('tabReplayList'),
+    tabManualVerify: document.getElementById('tabManualVerify'),
+    paneReplayList: document.getElementById('paneReplayList'),
+    paneManualVerify: document.getElementById('paneManualVerify'),
+    btnImportReplayFile: document.getElementById('btnImportReplayFile'),
+    btnTogglePasteImport: document.getElementById('btnTogglePasteImport'),
+    replayFileInput: document.getElementById('replayFileInput'),
+    pasteImportBox: document.getElementById('pasteImportBox'),
+    pasteImportInput: document.getElementById('pasteImportInput'),
+    btnConfirmPasteImport: document.getElementById('btnConfirmPasteImport'),
+    replayListContainer: document.getElementById('replayListContainer'),
+    mvWallCodeInput: document.getElementById('mvWallCodeInput'),
+    mvSaltInput: document.getElementById('mvSaltInput'),
+    mvCommitInput: document.getElementById('mvCommitInput'),
+    btnRunManualVerify: document.getElementById('btnRunManualVerify'),
+    manualVerifyResults: document.getElementById('manualVerifyResults'),
+
+    toastTip: document.getElementById('toastTip')
+  };
+
+  /* ------------------------ 全局状态 ------------------------ */
+
+  let appMode = 'hall'; // 'hall' | 'local' | 'online'
+  let localGame = null;
+  let localAiTimer = null;
+  let bannerTimer = null;
+  let splashTimer = null;
+  let roundModalDelayTimer = null;
+  let pendingRoundModalKey = null;
+  let lastSeenSplashSeq = 0;
+  let lastSplashMeta = { text: '', ts: 0 };
+  let matchHistoryPushed = false;
+  let turnClockTimer = null;
+  let turnClockKey = null;
+  let turnClockRemain = 20;
+  let cachedZhVoice = null;
+  let toastTimer = null;
+  const bubbleTimers = [null, null, null, null];
+  const emoteTimers = [null, null, null, null];
+  let lastInteractLocalTs = 0;
+
+  let onlineRoomId = null;
+  let sessionId = null;
+  let streamReady = false;
+  let entering = false;
+  let leaving = false;
+  let micRequest = 0;
+  let micPending = false;
+  let voiceRevision = 0;
+  const peerRetries = new Map();
+  let onlineClientId = getOrCreateClientId();
+  let onlineSeat = 0;
+  let onlineIsHost = false;
+  let onlineEventSource = null;
+  let onlineLastState = null;
+  let onlineLastMeta = null;
+
+  let selectedTileUid = null;
+  let hoveredTileId = null;
+  let lastShownRoundKey = null;
+  let lastMatchSnapshot = null;
+  let pendingDiscardOrigin = null;
+  let lastAnimatedDiscardUid = null;
+  const activeDiscardAnims = new Map();
+  let latestRawState = null;
+  let gatedDrawDiscardUid = null;
+  let lastSettledDiscardUid = null;
+  let lastOwnHandSig = null;
+  let prevOwnHandSnapshot = null;
+  let lastOppHandSigs = [null, null, null, null];
+  let prevOppHandCounts = [null, null, null, null];
+  let lastRenderedRoundLabel = null;
+  let lastCallPromptKey = null;
+  let prevBadgeScores = [null, null, null, null];
+  const scoreMergeTimers = [null, null, null, null];
+  let lastMeldSigs = [null, null, null, null];
+  let prevMeldSnap = [null, null, null, null];
+  const assistState = { autoWin: false, noCall: false, autoTsumogiri: false };
+  let autoAssistTimer = null;
+  let lastAutoAssistKey = null;
+  let assistSwipeStartX = null;
+
+  // 回放与校验状态
+  let inReplayMode = false;
+  let replayMatch = null;
+  let replayRoundIdx = 0;
+  let replayRecord = null;
+  let replayStepIdx = 0;
+  let replayPlaying = false;
+  let replayTimer = null;
+  let replaySpeed = 1;
+  let replayModel = null;
+  let replayAdviceOn = false;
+  let replayViewSeat = 0;
+  let replayOpenHands = true;
+  let replayRonHint = true;
+  let replayAnim = true;
+  let replayShowNames = true;
+  let replayToolbarOn = true;
+  let replayTenpaiOn = true;
+  let replayReturnCtx = null;
+  let wallModalRecord = null;
+  let lastActiveCommit = '';
+  let lastSavedReplayId = null;
+  const expandedMatchIds = new Set();
+
+  // 听牌提示状态
+  let latestTableState = null;
+  let currentTenpaiWaits = [];
+  let tenpaiPinned = false;
+  let tenpaiHovering = false;
+
+  // 对话大厅状态
+  let chatHistory = [];
+  let chatUnread = 0;
+  let voiceAudioMuted = false;
+  let availableAudioFiles = [];
+  let activeQuickAudio = null;
+
+  // 麦克风 & WebRTC 语音状态
+  let micStream = null;
+  let micActive = false;
+  let micAudioCtx = null;
+  let micAnalyserTimer = null;
+  const peerConnections = new Map(); // remoteClientId -> RTCPeerConnection
+  const remoteAudioEls = new Map(); // remoteClientId -> HTMLAudioElement
+
+  // 个人资料与自定义桌布
+  let customMatDataUrl = loadCustomMat();
+  let draftCustomMat = customMatDataUrl;
+  const profile = loadProfile();
+  let draftProfile = Object.assign({}, profile);
+
+  function loadCustomMat() {
+    try {
+      const raw = localStorage.getItem(CUSTOM_MAT_STORAGE_KEY);
+      return raw && raw.startsWith('data:image/') ? raw : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function loadProfile() {
+    const defDiscardMode = isFinePointerDesktop() ? 'single' : 'double';
+    const def = {
+      nickname: '雀士',
+      avatar: './img/avatars/av1.svg',
+      matStyle: 'indigo',
+      matFit: 'cover',
+      matPos: 'center',
+      matDim: 18,
+      matBlur: 0,
+      ttsEnabled: true,
+      bgmEnabled: true,
+      sfxEnabled: true,
+      bgmVolume: 70,
+      sfxVolume: 85,
+      discardMode: defDiscardMode
+    };
+    try {
+      const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        let matStyle = VALID_MATS.includes(parsed.matStyle) ? parsed.matStyle : 'indigo';
+        if (matStyle === 'custom' && !customMatDataUrl) matStyle = 'indigo';
+        const matFit = VALID_MAT_FITS.includes(parsed.matFit) ? parsed.matFit : 'cover';
+        const matPos = VALID_MAT_POS.includes(parsed.matPos) ? parsed.matPos : 'center';
+        const matDim = Number.isFinite(Number(parsed.matDim)) ? Math.min(75, Math.max(0, Number(parsed.matDim))) : 18;
+        const matBlur = Number.isFinite(Number(parsed.matBlur)) ? Math.min(8, Math.max(0, Number(parsed.matBlur))) : 0;
+        const bgmVolume = Number.isFinite(Number(parsed.bgmVolume)) ? Math.min(100, Math.max(0, Math.round(Number(parsed.bgmVolume)))) : 70;
+        const sfxVolume = Number.isFinite(Number(parsed.sfxVolume)) ? Math.min(100, Math.max(0, Math.round(Number(parsed.sfxVolume)))) : 85;
+        const discardMode = (parsed.discardMode === 'single' || parsed.discardMode === 'double') ? parsed.discardMode : defDiscardMode;
+        return {
+          nickname: String(parsed.nickname || '雀士').trim().slice(0, 12) || '雀士',
+          avatar: String(parsed.avatar || def.avatar),
+          matStyle,
+          matFit,
+          matPos,
+          matDim,
+          matBlur,
+          ttsEnabled: parsed.ttsEnabled !== false,
+          bgmEnabled: parsed.bgmEnabled !== false,
+          sfxEnabled: parsed.sfxEnabled !== false,
+          bgmVolume,
+          sfxVolume,
+          discardMode
+        };
+      }
+    } catch (_) {}
+    return def;
+  }
+
+  function saveProfileToStorage() {
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    } catch (_) {}
+  }
+
+  function getMatPosCss(pos) {
+    if (pos === 'top') return 'center top';
+    if (pos === 'bottom') return 'center bottom';
+    return 'center center';
+  }
+
+  function applyTableMat(cfg, customUrl) {
+    const effective = (cfg.matStyle === 'custom' && customUrl) ? 'custom' : (VALID_MATS.includes(cfg.matStyle) && cfg.matStyle !== 'custom' ? cfg.matStyle : 'indigo');
+    el.mahjongTable.dataset.mat = effective;
+    el.mahjongTable.dataset.matFit = cfg.matFit || 'cover';
+
+    if (effective === 'custom' && customUrl) {
+      const bgCss = `url("${customUrl}")`;
+      el.tableMatLayer.style.backgroundImage = bgCss;
+      el.tableMatAmbient.style.backgroundImage = bgCss;
+      el.tableMatLayer.style.setProperty('--mat-size', cfg.matFit === 'tile' ? '320px auto' : cfg.matFit);
+      el.tableMatLayer.style.setProperty('--mat-repeat', cfg.matFit === 'tile' ? 'repeat' : 'no-repeat');
+      el.tableMatLayer.style.setProperty('--mat-pos', getMatPosCss(cfg.matPos));
+      el.tableMatLayer.style.setProperty('--mat-blur', `${cfg.matBlur || 0}px`);
+      el.tableMatVeil.style.setProperty('--mat-dim', ((cfg.matDim || 0) / 100).toFixed(2));
+    } else {
+      el.tableMatLayer.style.backgroundImage = '';
+      el.tableMatAmbient.style.backgroundImage = '';
+      el.tableMatLayer.style.removeProperty('--mat-size');
+      el.tableMatLayer.style.removeProperty('--mat-repeat');
+      el.tableMatLayer.style.removeProperty('--mat-pos');
+      el.tableMatLayer.style.removeProperty('--mat-blur');
+      el.tableMatVeil.style.setProperty('--mat-dim', '0.02');
+    }
+  }
+
+  function syncBgmButton() {
+    if (!el.btnBgmToggle) return;
+    const on = !!profile.bgmEnabled;
+    el.btnBgmToggle.textContent = on ? '♪ 音乐' : '♪ 已关';
+    el.btnBgmToggle.setAttribute('aria-pressed', String(on));
+    el.btnBgmToggle.classList.toggle('is-off', !on);
+  }
+
+  function applyProfileToUI() {
+    el.topAvatar.src = profile.avatar;
+    el.topNickname.textContent = profile.nickname;
+    el.hallAvatar.src = profile.avatar;
+    el.hallNickname.textContent = profile.nickname;
+    applyTableMat(profile, customMatDataUrl);
+    if (AudioAPI) {
+      AudioAPI.setBgmEnabled(profile.bgmEnabled);
+      AudioAPI.setSfxEnabled(profile.sfxEnabled);
+      if (typeof AudioAPI.setBgmVolume === 'function') AudioAPI.setBgmVolume(profile.bgmVolume / 100);
+      if (typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(profile.sfxVolume / 100);
+    }
+    syncBgmButton();
+
+    if (appMode === 'local' && localGame) {
+      localGame.players[0].name = profile.nickname;
+      renderLocalState();
+    }
+  }
+
+  /* ------------------------ 通用提示与视图切换 ------------------------ */
+
+  function showToast(msg, duration = 2200) {
+    el.toastTip.textContent = msg;
+    el.toastTip.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toastTip.classList.add('hidden'), duration);
+  }
+
+  function showBanner(msg, duration = 1300) {
+    if (!msg) return;
+    el.tableBanner.textContent = msg;
+    el.tableBanner.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.tableBanner.classList.add('hidden'), duration);
+  }
+
+  function isMatchInProgress() {
+    if (appMode === 'local' && localGame && localGame.phase !== 'ROUND_END') return true;
+    if (appMode === 'online' && onlineRoomId && onlineLastState && onlineLastState.phase !== 'ROUND_END') return true;
+    return false;
+  }
+
+  function syncBackHallButton() {
+    if (!el.btnBackHall) return;
+    if (appMode === 'online' && isMatchInProgress()) {
+      const auto = onlineLastState.auto;
+      el.btnBackHall.classList.remove('is-locked');
+      el.btnBackHall.setAttribute('aria-disabled', 'false');
+      el.btnBackHall.textContent = auto ? '接管' : '托管';
+      el.btnBackHall.title = auto ? '恢复自己操作' : '本局由 AI 代打，可随时接管';
+      return;
+    }
+    const locked = isMatchInProgress();
+    el.btnBackHall.classList.toggle('is-locked', locked);
+    el.btnBackHall.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    el.btnBackHall.textContent = locked ? '对局中' : '返回大厅';
+    el.btnBackHall.title = locked ? '对局进行中，本局结算后可退出' : '返回大厅';
+  }
+
+  function pushMatchHistoryGuard() {
+    if (matchHistoryPushed) return;
+    try {
+      history.pushState({ yihuangMatch: true }, '');
+      matchHistoryPushed = true;
+    } catch (_) {}
+  }
+
+  function enterLandscapeFullscreen() {
+    const reqFs = !document.fullscreenElement && document.documentElement.requestFullscreen
+      ? document.documentElement.requestFullscreen().catch(() => {})
+      : Promise.resolve();
+    reqFs.finally(() => {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        screen.orientation.lock('landscape').catch(() => {
+          showToast('已请求横屏全屏；若系统锁定竖屏请旋转手机', 2600);
+        });
+      } else {
+        showToast('已请求全屏；若未横屏请解锁并旋转手机', 2600);
+      }
+    });
+  }
+
+  function setActiveView(viewName) {
+    el.hallView.classList.toggle('hidden', viewName !== 'hall');
+    el.waitingView.classList.toggle('hidden', viewName !== 'waiting');
+    el.tableView.classList.toggle('hidden', viewName !== 'table');
+    el.btnBackHall.classList.toggle('hidden', viewName === 'hall');
+
+    if (viewName === 'hall') {
+      stopTurnClock();
+      el.modeBadge.classList.add('hidden');
+      el.chatPanel.classList.add('hidden');
+      if (el.btnWallCommit) el.btnWallCommit.classList.add('hidden');
+    } else if (viewName === 'table' && inReplayMode) {
+      el.modeBadge.textContent = '牌局回放';
+      el.modeBadge.classList.remove('hidden');
+      if (el.btnWallCommit) el.btnWallCommit.classList.add('hidden');
+    } else if (viewName === 'table' && appMode === 'local') {
+      el.modeBadge.textContent = '人机对战';
+      el.modeBadge.classList.remove('hidden');
+    } else if (onlineRoomId) {
+      el.modeBadge.textContent = `房间 ${onlineRoomId}`;
+      el.modeBadge.classList.remove('hidden');
+    }
+    if (AudioAPI) AudioAPI.setScene(viewName);
+    syncBackHallButton();
+  }
+
+  function clearLocalTimer() {
+    if (localAiTimer) {
+      clearTimeout(localAiTimer);
+      localAiTimer = null;
+    }
+  }
+
+  function closeOnlineStream() {
+    if (onlineEventSource) {
+      onlineEventSource.close();
+      onlineEventSource = null;
+    }
+  }
+
+  /* ------------------------ 个人中心弹窗 ------------------------ */
+
+  function renderPresetAvatars() {
+    el.avatarPresetGrid.innerHTML = '';
+    for (const item of PRESET_AVATARS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'avatar-choice' + (draftProfile.avatar === item.src ? ' active' : '');
+      btn.title = item.label;
+      const img = document.createElement('img');
+      img.src = item.src;
+      img.alt = item.label;
+      btn.appendChild(img);
+      btn.addEventListener('click', () => {
+        draftProfile.avatar = item.src;
+        el.profilePreviewImg.src = item.src;
+        el.avatarPresetGrid.querySelectorAll('.avatar-choice').forEach(node => {
+          node.classList.toggle('active', node === btn);
+        });
+      });
+      el.avatarPresetGrid.appendChild(btn);
+    }
+  }
+
+  function syncCustomMatPanel() {
+    const hasImg = !!draftCustomMat;
+    if (el.swatchCustomPreview) {
+      el.swatchCustomPreview.classList.toggle('has-image', hasImg);
+      el.swatchCustomPreview.style.backgroundImage = hasImg ? `url("${draftCustomMat}")` : '';
+      el.swatchCustomPreview.textContent = hasImg ? '' : '＋';
+    }
+    const showControls = draftProfile.matStyle === 'custom';
+    if (el.customMatControls) {
+      el.customMatControls.classList.toggle('hidden', !showControls);
+    }
+    if (el.btnClearCustomMat) {
+      el.btnClearCustomMat.classList.toggle('hidden', !hasImg);
+    }
+    if (el.matPreviewBox) {
+      el.matPreviewBox.classList.toggle('has-image', hasImg);
+      el.matPreviewBox.dataset.fit = draftProfile.matFit || 'cover';
+    }
+    if (el.matPreviewImg && el.matPreviewAmbient && el.matPreviewVeil) {
+      if (hasImg) {
+        const bgCss = `url("${draftCustomMat}")`;
+        el.matPreviewImg.style.backgroundImage = bgCss;
+        el.matPreviewAmbient.style.backgroundImage = bgCss;
+        el.matPreviewImg.style.backgroundSize = draftProfile.matFit === 'tile' ? '92px auto' : draftProfile.matFit;
+        el.matPreviewImg.style.backgroundRepeat = draftProfile.matFit === 'tile' ? 'repeat' : 'no-repeat';
+        el.matPreviewImg.style.backgroundPosition = getMatPosCss(draftProfile.matPos);
+        el.matPreviewImg.style.filter = `blur(${(draftProfile.matBlur || 0) * 0.65}px)`;
+        el.matPreviewVeil.style.background = `rgba(4, 12, 22, ${((draftProfile.matDim || 0) / 100).toFixed(2)})`;
+      } else {
+        el.matPreviewImg.style.backgroundImage = '';
+        el.matPreviewAmbient.style.backgroundImage = '';
+        el.matPreviewVeil.style.background = 'rgba(4, 12, 22, 0.2)';
+      }
+    }
+    if (el.matFitGroup) {
+      el.matFitGroup.querySelectorAll('.mat-pill').forEach(b => {
+        b.classList.toggle('active', b.dataset.fit === draftProfile.matFit);
+      });
+    }
+    if (el.matPosGroup) {
+      el.matPosGroup.querySelectorAll('.mat-pill').forEach(b => {
+        b.classList.toggle('active', b.dataset.pos === draftProfile.matPos);
+      });
+    }
+    if (el.matDimRange && el.matDimVal) {
+      el.matDimRange.value = String(draftProfile.matDim);
+      el.matDimVal.textContent = `${draftProfile.matDim}%`;
+    }
+    if (el.matBlurRange && el.matBlurVal) {
+      el.matBlurRange.value = String(draftProfile.matBlur);
+      el.matBlurVal.textContent = `${draftProfile.matBlur}px`;
+    }
+  }
+
+  function syncMatSwatches() {
+    el.matStyleGrid.querySelectorAll('.mat-swatch').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mat === draftProfile.matStyle);
+    });
+    syncCustomMatPanel();
+  }
+
+  function syncDiscardModePills() {
+    if (!el.discardModeGroup) return;
+    el.discardModeGroup.querySelectorAll('.mat-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === draftProfile.discardMode);
+    });
+  }
+
+  function openProfileModal() {
+    draftProfile = Object.assign({}, profile);
+    draftCustomMat = customMatDataUrl;
+    el.profilePreviewImg.src = draftProfile.avatar;
+    el.profileNickInput.value = draftProfile.nickname;
+    el.profileTtsToggle.checked = !!draftProfile.ttsEnabled;
+    if (el.profileBgmToggle) el.profileBgmToggle.checked = !!draftProfile.bgmEnabled;
+    if (el.profileSfxToggle) el.profileSfxToggle.checked = !!draftProfile.sfxEnabled;
+    if (el.profileBgmVolRange && el.profileBgmVolVal) {
+      el.profileBgmVolRange.value = String(draftProfile.bgmVolume);
+      el.profileBgmVolVal.textContent = `${draftProfile.bgmVolume}%`;
+    }
+    if (el.profileSfxVolRange && el.profileSfxVolVal) {
+      el.profileSfxVolRange.value = String(draftProfile.sfxVolume);
+      el.profileSfxVolVal.textContent = `${draftProfile.sfxVolume}%`;
+    }
+    syncDiscardModePills();
+    renderPresetAvatars();
+    syncMatSwatches();
+    el.profileModal.classList.remove('hidden');
+  }
+
+  function closeProfileModalCancel() {
+    if (AudioAPI) {
+      if (typeof AudioAPI.setBgmVolume === 'function') AudioAPI.setBgmVolume(profile.bgmVolume / 100);
+      if (typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(profile.sfxVolume / 100);
+    }
+    el.profileModal.classList.add('hidden');
+  }
+
+  function compressMatImage(img, maxEdge, quality) {
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    const scale = Math.min(1, maxEdge / Math.max(w, h));
+    w = Math.max(1, Math.round(w * scale));
+    h = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  function handleMatUpload(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('请选择图片文件');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        let dataUrl = compressMatImage(img, 1600, 0.84);
+        if (dataUrl.length > 1500000) {
+          dataUrl = compressMatImage(img, 1200, 0.72);
+        }
+        draftCustomMat = dataUrl;
+        draftProfile.matStyle = 'custom';
+        syncMatSwatches();
+        showToast('桌布图片已加载，点击保存设置生效');
+      };
+      img.onerror = () => showToast('桌布图片读取失败');
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleAvatarUpload(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('请选择图片文件');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        draftProfile.avatar = dataUrl;
+        el.profilePreviewImg.src = dataUrl;
+        el.avatarPresetGrid.querySelectorAll('.avatar-choice').forEach(n => n.classList.remove('active'));
+      };
+      img.onerror = () => showToast('图片读取失败');
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function saveProfileModal() {
+    const nick = (el.profileNickInput.value || '').trim().slice(0, 12) || '雀士';
+    let saveStorageWarn = false;
+    try {
+      if (draftCustomMat) {
+        localStorage.setItem(CUSTOM_MAT_STORAGE_KEY, draftCustomMat);
+      } else {
+        localStorage.removeItem(CUSTOM_MAT_STORAGE_KEY);
+      }
+      customMatDataUrl = draftCustomMat;
+    } catch (_) {
+      saveStorageWarn = true;
+      showToast('图片过大，浏览器存储空间不足，已仅在本次生效', 3000);
+      customMatDataUrl = draftCustomMat;
+    }
+    profile.nickname = nick;
+    profile.avatar = draftProfile.avatar;
+    profile.matStyle = (draftProfile.matStyle === 'custom' && !customMatDataUrl) ? 'indigo' : draftProfile.matStyle;
+    profile.matFit = draftProfile.matFit;
+    profile.matPos = draftProfile.matPos;
+    profile.matDim = draftProfile.matDim;
+    profile.matBlur = draftProfile.matBlur;
+    profile.ttsEnabled = !!el.profileTtsToggle.checked;
+    if (el.profileBgmToggle) profile.bgmEnabled = !!el.profileBgmToggle.checked;
+    if (el.profileSfxToggle) profile.sfxEnabled = !!el.profileSfxToggle.checked;
+    profile.bgmVolume = Number.isFinite(Number(draftProfile.bgmVolume)) ? draftProfile.bgmVolume : profile.bgmVolume;
+    profile.sfxVolume = Number.isFinite(Number(draftProfile.sfxVolume)) ? draftProfile.sfxVolume : profile.sfxVolume;
+    profile.discardMode = (draftProfile.discardMode === 'double' || draftProfile.discardMode === 'single') ? draftProfile.discardMode : profile.discardMode;
+    saveProfileToStorage();
+    applyProfileToUI();
+    el.profileModal.classList.add('hidden');
+    if (!saveStorageWarn) showToast('个人资料已保存');
+
+    if (appMode === 'online' && onlineRoomId) {
+      try {
+        await apiPost('/api/room/profile', {
+          roomId: onlineRoomId,
+          clientId: onlineClientId,
+          name: profile.nickname,
+          avatar: profile.avatar
+        });
+      } catch (err) {
+        showToast(err.message || '同步资料失败');
+      }
+    }
+  }
+
+  /* ------------------------ 对话大厅 & 快捷语音 & 气泡 ------------------------ */
+
+  function findQuickAudioUrl(item) {
+    if (!item || !Array.isArray(item.audioBases) || !availableAudioFiles.length) return null;
+    for (const file of availableAudioFiles) {
+      const stem = String(file).replace(/\.[^.]+$/, '').toLowerCase();
+      if (item.audioBases.includes(stem)) {
+        return `./audio/${encodeURIComponent(file)}`;
+      }
+    }
+    return null;
+  }
+
+  async function loadAvailableAudioFiles() {
+    try {
+      const resp = await fetch(apiUrl('/api/audio-files'), { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && Array.isArray(data.files)) {
+        availableAudioFiles = data.files;
+        if (AudioAPI) AudioAPI.setAvailableFiles(availableAudioFiles);
+        renderQuickPhrases();
+      }
+    } catch (_) {}
+  }
+
+  function renderQuickPhrases() {
+    el.paneQuick.innerHTML = '';
+    QUICK_PHRASES.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-phrase-btn';
+      btn.textContent = item.text;
+      btn.addEventListener('click', () => sendChatMessage(item.text, idx));
+      el.paneQuick.appendChild(btn);
+    });
+  }
+
+  /* ------------------------ 动态表情（替换头像）与互动特效 ------------------------ */
+
+  function renderEmoteGrid() {
+    el.paneEmote.innerHTML = '';
+    for (const em of EMOTES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emote-pick-btn';
+      btn.dataset.emoteId = em.id;
+      const img = document.createElement('img');
+      img.src = `./img/emotes/${em.id}.svg`;
+      img.alt = em.label;
+      img.draggable = false;
+      btn.title = em.label;
+      btn.setAttribute('aria-label', em.label);
+      btn.appendChild(img);
+      btn.addEventListener('click', () => sendEmote(em.id));
+      el.paneEmote.appendChild(btn);
+    }
+  }
+
+  function playSeatEmote(absSeat, emoteId) {
+    const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+    const rel = (absSeat - viewerSeat + 4) % 4;
+    const badge = el.seatBadges[rel];
+    const emImg = el.seatEmotes[rel];
+    if (!badge || !emImg) return;
+
+    emImg.src = `./img/emotes/${emoteId}.svg?t=${Date.now()}`;
+    emImg.classList.remove('hidden');
+    badge.classList.add('showing-emote');
+    clearTimeout(emoteTimers[rel]);
+    emoteTimers[rel] = setTimeout(() => {
+      badge.classList.remove('showing-emote');
+      emImg.classList.add('hidden');
+      emImg.removeAttribute('src');
+    }, 4200);
+  }
+
+  function receiveEmoteMessage(msg) {
+    // 表情直接替换头像播放，不弹出名字提示、不刷屏对话记录
+    if (msg && msg.emoteId) {
+      playSeatEmote(msg.seat, msg.emoteId);
+    }
+  }
+
+  async function sendEmote(emoteId) {
+    const em = EMOTES.find(x => x.id === emoteId);
+    if (!em) return;
+
+    if (appMode === 'online' && onlineRoomId) {
+      try {
+        await apiPost('/api/room/emote', { roomId: onlineRoomId, clientId: onlineClientId, emoteId });
+      } catch (err) {
+        showToast(err.message || '发送表情失败');
+      }
+      return;
+    }
+
+    receiveEmoteMessage({
+      seat: 0,
+      name: profile.nickname,
+      avatar: profile.avatar,
+      emoteId,
+      text: `[${em.label}]`,
+      ts: Date.now()
+    });
+
+    if (appMode === 'local' && localGame && Math.random() < 0.35) {
+      const replySeat = 1 + Math.floor(Math.random() * 3);
+      const replyEm = EMOTES[Math.floor(Math.random() * EMOTES.length)];
+      setTimeout(() => {
+        if (appMode !== 'local' || !localGame) return;
+        receiveEmoteMessage({
+          seat: replySeat,
+          name: localGame.players[replySeat].name,
+          avatar: AI_DEFAULT_AVATARS[(replySeat - 1) % AI_DEFAULT_AVATARS.length],
+          emoteId: replyEm.id,
+          text: `[${replyEm.label}]`,
+          ts: Date.now()
+        });
+      }, 1100);
+    }
+  }
+
+  function playPropSfx(propId) {
+    if (voiceAudioMuted) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (propId === 'bomb') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.32);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        osc.start(now); osc.stop(now + 0.36);
+      } else if (propId === 'egg') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.start(now); osc.stop(now + 0.18);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(propId === 'flower' ? 660 : 520, now);
+        osc.frequency.exponentialRampToValueAtTime(propId === 'flower' ? 990 : 780, now + 0.22);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.start(now); osc.stop(now + 0.28);
+      }
+      setTimeout(() => ctx.close().catch(() => {}), 500);
+    } catch (_) {}
+  }
+
+  function spawnImpactFx(x, y, propId, targetBadge) {
+    const impact = document.createElement('div');
+    impact.className = 'fx-impact';
+    impact.style.left = `${x}px`;
+    impact.style.top = `${y}px`;
+    el.fxLayer.appendChild(impact);
+
+    playPropSfx(propId);
+
+    if (targetBadge) {
+      const cls = (propId === 'egg' || propId === 'bomb') ? 'hit-shake' : 'hit-glow';
+      targetBadge.classList.remove('hit-shake', 'hit-glow');
+      void targetBadge.offsetWidth;
+      targetBadge.classList.add(cls);
+      setTimeout(() => targetBadge.classList.remove(cls), 950);
+    }
+
+    if (propId === 'egg') {
+      const splat = document.createElement('div');
+      splat.className = 'fx-egg-splat';
+      splat.innerHTML = `<svg viewBox="0 0 80 80"><path d="M40 12 C52 10 64 20 62 32 C72 38 70 54 58 56 C54 68 42 74 36 62 C22 66 12 52 18 40 C10 28 22 14 34 18 Z" fill="#fffdf7" stroke="#d6d3d1" stroke-width="1.5"/><circle cx="40" cy="40" r="15" fill="#fbbf24" stroke="#d97706" stroke-width="2"/><ellipse cx="35" cy="34" rx="5" ry="3.5" fill="#fef08a" opacity="0.85"/></svg>`;
+      impact.appendChild(splat);
+    } else if (propId === 'bomb') {
+      const ring = document.createElement('div');
+      ring.className = 'fx-blast-ring';
+      const flash = document.createElement('div');
+      flash.className = 'fx-blast-flash';
+      flash.innerHTML = `<svg viewBox="0 0 80 80"><polygon points="40,4 49,26 73,20 57,38 76,56 51,54 44,76 34,55 10,64 24,42 6,24 30,28" fill="#fb923c" stroke="#ef4444" stroke-width="3"/><polygon points="40,18 46,32 61,28 51,40 62,52 46,49 41,63 34,50 19,55 28,42 18,30 33,33" fill="#fef08a"/></svg>`;
+      impact.appendChild(ring);
+      impact.appendChild(flash);
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI * 2 * i) / 8;
+        const dist = 36 + Math.random() * 24;
+        const p = document.createElement('div');
+        p.className = 'fx-particle';
+        p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 14)}px`);
+        p.style.setProperty('--rot', `${Math.round(Math.random() * 220)}deg`);
+        p.style.setProperty('--dur', '0.85s');
+        p.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="${i % 2 === 0 ? '#64748b' : '#475569'}" opacity="0.82"/></svg>`;
+        impact.appendChild(p);
+      }
+    } else if (propId === 'flower') {
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.2;
+        const dist = 34 + Math.random() * 32;
+        const p = document.createElement('div');
+        p.className = 'fx-particle';
+        p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 10)}px`);
+        p.style.setProperty('--rot', `${Math.round(Math.random() * 300)}deg`);
+        p.style.setProperty('--dur', '1.15s');
+        p.innerHTML = i % 3 === 0
+          ? `<svg viewBox="0 0 24 24"><path d="M12 20 C12 20 4 14.5 4 9 C4 6.2 6.2 4 8.8 4 C10.4 4 11.5 4.8 12 6 C12.5 4.8 13.6 4 15.2 4 C17.8 4 20 6.2 20 9 C20 14.5 12 20 12 20 Z" fill="#fb7185"/></svg>`
+          : `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="7" ry="4.5" fill="${i % 2 === 0 ? '#f43f5e' : '#fda4af'}"/></svg>`;
+        impact.appendChild(p);
+      }
+    } else {
+      const ring = document.createElement('div');
+      ring.className = 'fx-blast-ring';
+      ring.style.borderColor = '#fde047';
+      ring.style.boxShadow = '0 0 20px #f59e0b';
+      impact.appendChild(ring);
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI * 2 * i) / 6;
+        const p = document.createElement('div');
+        p.className = 'fx-particle';
+        p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * 40)}px`);
+        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * 40 - 18)}px`);
+        p.style.setProperty('--dur', '0.95s');
+        p.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 2 L14.5 9 L22 12 L14.5 15 L12 22 L9.5 15 L2 12 L9.5 9 Z" fill="#fde047"/></svg>`;
+        impact.appendChild(p);
+      }
+    }
+
+    setTimeout(() => impact.remove(), 1700);
+  }
+
+  function playInteractionFx(fromAbsSeat, targetAbsSeat, propId) {
+    const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+    const fromRel = (fromAbsSeat - viewerSeat + 4) % 4;
+    const targetRel = (targetAbsSeat - viewerSeat + 4) % 4;
+    const tableRect = el.mahjongTable.getBoundingClientRect();
+    const fromEl = el.seatAvatars[fromRel];
+    const targetEl = el.seatAvatars[targetRel];
+    if (!fromEl || !targetEl || !tableRect.width) return;
+
+    const fr = fromEl.getBoundingClientRect();
+    const tr = targetEl.getBoundingClientRect();
+    const x1 = fr.left - tableRect.left + fr.width / 2;
+    const y1 = fr.top - tableRect.top + fr.height / 2;
+    const x2 = tr.left - tableRect.left + tr.width / 2;
+    const y2 = tr.top - tableRect.top + tr.height / 2;
+
+    const proj = document.createElement('div');
+    proj.className = 'fx-projectile';
+    proj.innerHTML = PROP_SVGS[propId] || PROP_SVGS.flower;
+    el.fxLayer.appendChild(proj);
+
+    const startTs = performance.now();
+    const dur = 480;
+    const arcHeight = Math.min(110, Math.max(50, Math.hypot(x2 - x1, y2 - y1) * 0.22));
+
+    function step(now) {
+      const t = Math.min(1, (now - startTs) / dur);
+      const ease = 1 - Math.pow(1 - t, 1.35);
+      const x = x1 + (x2 - x1) * ease;
+      const y = y1 + (y2 - y1) * ease - Math.sin(Math.PI * t) * arcHeight;
+      const rot = (propId === 'flower' || propId === 'cheers') ? t * 360 : t * 720;
+      proj.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) rotate(${rot}deg)`;
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        proj.remove();
+        spawnImpactFx(x2, y2, propId, el.seatBadges[targetRel]);
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function closePropMenu() {
+    el.propMenu.classList.add('hidden');
+  }
+
+  function openPropMenu(relSeat) {
+    const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+    const targetAbsSeat = (viewerSeat + relSeat) % 4;
+    const badge = el.seatBadges[relSeat];
+    if (!badge) return;
+
+    const state = appMode === 'online' ? onlineLastState : buildLocalState();
+    const targetPlayer = state && state.players ? state.players[targetAbsSeat] : null;
+
+    el.propMenu.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'prop-grid';
+    for (const pr of PROPS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'prop-btn';
+      btn.title = pr.label;
+      btn.setAttribute('aria-label', pr.label);
+      btn.innerHTML = PROP_SVGS[pr.id];
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        closePropMenu();
+        sendInteraction(targetAbsSeat, pr.id);
+      });
+      grid.appendChild(btn);
+    }
+    el.propMenu.appendChild(grid);
+    el.propMenu.classList.remove('hidden');
+
+    // 智能定位到头像旁且不超出牌桌边界
+    const tableRect = el.mahjongTable.getBoundingClientRect();
+    const bRect = badge.getBoundingClientRect();
+    const mw = el.propMenu.offsetWidth || 200;
+    const mh = el.propMenu.offsetHeight || 56;
+    let left = bRect.left - tableRect.left;
+    let top = (relSeat === 2 || relSeat === 3)
+      ? (bRect.bottom - tableRect.top + 8)
+      : (bRect.top - tableRect.top - mh - 8);
+    if (left + mw > tableRect.width - 10) left = tableRect.width - mw - 10;
+    if (left < 10) left = 10;
+    if (top < 10) top = bRect.bottom - tableRect.top + 8;
+    if (top + mh > tableRect.height - 10) top = tableRect.height - mh - 10;
+    el.propMenu.style.left = `${Math.round(left)}px`;
+    el.propMenu.style.top = `${Math.round(top)}px`;
+  }
+
+  async function sendInteraction(targetAbsSeat, propId) {
+    const now = Date.now();
+    if (now - lastInteractLocalTs < 700) return;
+    lastInteractLocalTs = now;
+
+    if (appMode === 'online' && onlineRoomId) {
+      try {
+        await apiPost('/api/room/interact', {
+          roomId: onlineRoomId,
+          clientId: onlineClientId,
+          targetSeat: targetAbsSeat,
+          propId
+        });
+      } catch (err) {
+        showToast(err.message || '互动失败');
+      }
+      return;
+    }
+
+    playInteractionFx(0, targetAbsSeat, propId);
+
+    // 本地人机趣味回礼 / 回敬
+    if (appMode === 'local' && localGame && Math.random() < 0.42) {
+      setTimeout(() => {
+        if (appMode !== 'local' || !localGame) return;
+        const replyEm = (propId === 'flower' || propId === 'cheers') ? 'clap' : (propId === 'bomb' ? 'angry' : 'cry');
+        receiveEmoteMessage({
+          seat: targetAbsSeat,
+          name: localGame.players[targetAbsSeat].name,
+          avatar: AI_DEFAULT_AVATARS[(targetAbsSeat - 1) % AI_DEFAULT_AVATARS.length],
+          emoteId: replyEm,
+          text: `[${EMOTES.find(x => x.id === replyEm).label}]`,
+          ts: Date.now()
+        });
+      }, 1050);
+    }
+  }
+
+  function renderChatMessages() {
+    el.chatMessages.innerHTML = '';
+    if (!chatHistory.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-empty';
+      empty.textContent = '暂无对话记录';
+      el.chatMessages.appendChild(empty);
+      return;
+    }
+    for (const msg of chatHistory) {
+      const row = document.createElement('div');
+      row.className = 'chat-msg';
+      const av = document.createElement('img');
+      av.className = 'chat-msg-avatar';
+      av.src = msg.avatar || './img/avatars/av1.svg';
+      av.alt = '';
+      const body = document.createElement('div');
+      body.className = 'chat-msg-body';
+      const nm = document.createElement('div');
+      nm.className = 'chat-msg-name';
+      nm.textContent = msg.name || '雀士';
+      const txt = document.createElement('div');
+      txt.className = 'chat-msg-text';
+      if (msg.emoteId) {
+        const em = document.createElement('img');
+        em.className = 'chat-msg-emote';
+        em.src = `./img/emotes/${msg.emoteId}.svg`;
+        em.alt = msg.text;
+        txt.appendChild(em);
+        const sp = document.createElement('span');
+        sp.textContent = msg.text;
+        txt.appendChild(sp);
+      } else {
+        txt.textContent = msg.text;
+      }
+      body.appendChild(nm);
+      body.appendChild(txt);
+      row.appendChild(av);
+      row.appendChild(body);
+      el.chatMessages.appendChild(row);
+    }
+    el.paneChat.scrollTop = el.paneChat.scrollHeight;
+  }
+
+  function getZhVoiceByRole(role) {
+    if (typeof window.speechSynthesis === 'undefined') return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const zhVoices = voices.filter(v => /^zh(-|_)?/i.test(v.lang || ''));
+    if (!zhVoices.length) return getPreferredZhVoice();
+    const re = role === 'male'
+      ? /yunxi|yunyang|yunjian|kangkang|male|男/i
+      : /xiaoxiao|xiaoyi|huihui|tingting|meijia|female|女/i;
+    return zhVoices.find(v => re.test(v.name || '')) || getPreferredZhVoice();
+  }
+
+  function playQuickPhraseSfx(sfxKind) {
+    if (voiceAudioMuted) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      const playTone = (freq, startOffset, dur, type = 'triangle', vol = 0.09, endFreq = null) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        const t = now + startOffset;
+        osc.frequency.setValueAtTime(freq, t);
+        if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(vol, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      };
+
+      if (sfxKind === 'hurry') {
+        playTone(880, 0, 0.11, 'triangle', 0.1);
+        playTone(1174.66, 0.09, 0.14, 'triangle', 0.1);
+      } else if (sfxKind === 'nice') {
+        playTone(659.25, 0, 0.14, 'sine', 0.09);
+        playTone(880, 0.07, 0.14, 'sine', 0.09);
+        playTone(1046.5, 0.14, 0.22, 'sine', 0.1);
+      } else if (sfxKind === 'battle') {
+        playTone(220, 0, 0.18, 'sawtooth', 0.08, 130);
+        playTone(440, 0.04, 0.16, 'triangle', 0.1);
+        playTone(659.25, 0.11, 0.24, 'triangle', 0.1);
+      } else if (sfxKind === 'badhand') {
+        playTone(392, 0, 0.16, 'triangle', 0.09, 311.13);
+        playTone(311.13, 0.15, 0.22, 'triangle', 0.09, 233.08);
+      } else {
+        // cappuccino hype chord
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          playTone(f, i * 0.035, 0.3, 'triangle', 0.09);
+        });
+      }
+
+      setTimeout(() => ctx.close().catch(() => {}), 800);
+    } catch (_) {}
+  }
+
+  function speakQuickPhrase(quickIndex, fallbackText) {
+    if (voiceAudioMuted) return;
+    const item = (Number.isInteger(quickIndex) && QUICK_PHRASES[quickIndex])
+      ? QUICK_PHRASES[quickIndex]
+      : QUICK_PHRASES.find(p => p.text === fallbackText) || null;
+
+    const audioUrl = findQuickAudioUrl(item);
+    if (audioUrl) {
+      if (activeQuickAudio) {
+        try { activeQuickAudio.pause(); activeQuickAudio.currentTime = 0; } catch (_) {}
+        activeQuickAudio = null;
+      }
+      if (typeof window.speechSynthesis !== 'undefined') {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      const audio = new Audio(audioUrl);
+      activeQuickAudio = audio;
+      audio.addEventListener('ended', () => {
+        if (activeQuickAudio === audio) activeQuickAudio = null;
+      });
+      audio.play().catch(() => {});
+      return;
+    }
+
+    if (!profile.ttsEnabled) return;
+    if (activeQuickAudio) {
+      try { activeQuickAudio.pause(); activeQuickAudio.currentTime = 0; } catch (_) {}
+      activeQuickAudio = null;
+    }
+    playQuickPhraseSfx(item ? item.sfx : 'nice');
+    if (typeof window.speechSynthesis === 'undefined') return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(item ? item.speakText : fallbackText);
+      utter.lang = 'zh-CN';
+      utter.pitch = item ? item.pitch : 1.08;
+      utter.rate = item ? item.rate : 1.1;
+      utter.volume = 1;
+      const v = item ? getZhVoiceByRole(item.role) : getPreferredZhVoice();
+      if (v) utter.voice = v;
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
+  function showSeatBubble(absSeat, text) {
+    const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+    const rel = (absSeat - viewerSeat + 4) % 4;
+    const bubble = el.seatBubbles[rel];
+    if (!bubble) return;
+    bubble.textContent = text;
+    bubble.classList.remove('hidden');
+    clearTimeout(bubbleTimers[rel]);
+    bubbleTimers[rel] = setTimeout(() => bubble.classList.add('hidden'), 3800);
+  }
+
+  function receiveChatMessage(msg, shouldSpeak = true) {
+    chatHistory.push(msg);
+    if (chatHistory.length > 50) chatHistory.shift();
+    renderChatMessages();
+    showSeatBubble(msg.seat, msg.text);
+
+    if (shouldSpeak && msg.quickIndex !== null && msg.quickIndex !== undefined) {
+      speakQuickPhrase(msg.quickIndex, msg.text);
+    }
+
+    if (el.chatPanel.classList.contains('hidden')) {
+      chatUnread++;
+      el.chatUnreadBadge.textContent = chatUnread > 9 ? '9+' : String(chatUnread);
+      el.chatUnreadBadge.classList.remove('hidden');
+    }
+  }
+
+  async function sendChatMessage(rawText, quickIndex = null) {
+    const text = String(rawText || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+    if (!text) return;
+
+    if (appMode === 'online' && onlineRoomId) {
+      try {
+        await apiPost('/api/room/chat', {
+          roomId: onlineRoomId,
+          clientId: onlineClientId,
+          text,
+          quickIndex
+        });
+      } catch (err) {
+        showToast(err.message || '发送失败');
+      }
+      return;
+    }
+
+    // 本地人机模式：立即展示气泡 + 记录 + 偶尔 AI 回话
+    receiveChatMessage({
+      seat: 0,
+      name: profile.nickname,
+      avatar: profile.avatar,
+      text,
+      quickIndex,
+      ts: Date.now()
+    }, true);
+
+    if (appMode === 'local' && localGame && Math.random() < 0.45) {
+      const replySeat = 1 + Math.floor(Math.random() * 3);
+      const replyText = AI_REPLIES[Math.floor(Math.random() * AI_REPLIES.length)];
+      setTimeout(() => {
+        if (appMode !== 'local' || !localGame) return;
+        receiveChatMessage({
+          seat: replySeat,
+          name: localGame.players[replySeat].name,
+          avatar: AI_DEFAULT_AVATARS[(replySeat - 1) % AI_DEFAULT_AVATARS.length],
+          text: replyText,
+          quickIndex: null,
+          ts: Date.now()
+        }, false);
+      }, 1200);
+    }
+  }
+
+  function switchChatTab(tab) {
+    el.tabEmote.classList.toggle('active', tab === 'emote');
+    el.tabQuick.classList.toggle('active', tab === 'quick');
+    el.tabChat.classList.toggle('active', tab === 'chat');
+    el.paneEmote.classList.toggle('hidden', tab !== 'emote');
+    el.paneQuick.classList.toggle('hidden', tab !== 'quick');
+    el.paneChat.classList.toggle('hidden', tab !== 'chat');
+    if (tab === 'chat') {
+      el.paneChat.scrollTop = el.paneChat.scrollHeight;
+    }
+  }
+
+  /* ------------------------ 局内麦克风 & WebRTC 语音 ------------------------ */
+
+  function syncVoiceButtons() {
+    el.roundMic.textContent = micPending ? '取消开麦' : micActive ? '关闭麦克风' : '开启麦克风';
+    el.roundMic.setAttribute('aria-pressed', String(micActive));
+    el.roundMute.textContent = voiceAudioMuted ? '恢复声音' : '静音';
+    el.roundMute.setAttribute('aria-pressed', String(voiceAudioMuted));
+    el.btnMic.title = el.roundMic.textContent;
+  }
+
+  function closePeer(id) {
+    clearTimeout(peerRetries.get(id));
+    peerRetries.delete(id);
+    const pc = peerConnections.get(id);
+    peerConnections.delete(id);
+    if (pc) pc.close();
+    const audio = remoteAudioEls.get(id);
+    if (audio) {
+      audio.srcObject = null;
+      audio.remove();
+      remoteAudioEls.delete(id);
+    }
+  }
+
+  function closeAllPeers() {
+    for (const id of new Set([...peerConnections.keys(), ...peerRetries.keys()])) closePeer(id);
+  }
+
+  function stopVoiceSession(notifyServer = true) {
+    micRequest++;
+    micPending = false;
+    micActive = false;
+    el.btnMic.classList.remove('active', 'speaking');
+    el.btnMic.title = '开启麦克风';
+    el.seatBadges[0].classList.remove('mic-on', 'speaking');
+
+    if (micAnalyserTimer) {
+      clearInterval(micAnalyserTimer);
+      micAnalyserTimer = null;
+    }
+    if (micAudioCtx) {
+      micAudioCtx.close().catch(() => {});
+      micAudioCtx = null;
+    }
+    if (micStream) {
+      micStream.getTracks().forEach(t => t.stop());
+      micStream = null;
+    }
+    closeAllPeers();
+    syncVoiceButtons();
+    if (notifyServer && streamReady) publishMic();
+  }
+
+  function publishMic() {
+    if (!streamReady || !onlineRoomId) return;
+    const revision = ++voiceRevision;
+    apiPost('/api/room/voice-state', { micOn: micActive, revision }).catch(() => {
+      if (revision !== voiceRevision || !streamReady) return;
+      showToast('语音状态同步失败，正在重试');
+      setTimeout(() => { if (revision === voiceRevision) publishMic(); }, 2000);
+    });
+  }
+
+  function setupMicLevelMonitor(stream) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      micAudioCtx = new AudioCtx();
+      const src = micAudioCtx.createMediaStreamSource(stream);
+      const analyser = micAudioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      micAnalyserTimer = setInterval(() => {
+        if (!micActive) return;
+        analyser.getByteFrequencyData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i];
+        const avg = sum / buf.length;
+        const speaking = avg > 18;
+        el.btnMic.classList.toggle('speaking', speaking);
+        el.seatBadges[0].classList.toggle('speaking', speaking);
+      }, 110);
+    } catch (_) {}
+  }
+
+  function createPeerConnection(remoteClientId) {
+    let pc = peerConnections.get(remoteClientId);
+    if (pc) return pc;
+    pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    });
+    pc.pendingIce = [];
+    peerConnections.set(remoteClientId, pc);
+
+    if (micStream) {
+      for (const track of micStream.getTracks()) {
+        pc.addTrack(track, micStream);
+      }
+    }
+
+    pc.onicecandidate = ev => {
+      if (ev.candidate && streamReady && peerConnections.get(remoteClientId) === pc) {
+        apiPost('/api/room/voice-signal', {
+          roomId: onlineRoomId,
+          clientId: onlineClientId,
+          targetClientId: remoteClientId,
+          signal: { candidate: ev.candidate }
+        }).catch(() => {});
+      }
+    };
+
+    pc.ontrack = ev => {
+      if (peerConnections.get(remoteClientId) !== pc) return;
+      let audio = remoteAudioEls.get(remoteClientId);
+      if (!audio) {
+        audio = document.createElement('audio');
+        audio.autoplay = true;
+        audio.playsInline = true;
+        el.remoteAudioContainer.appendChild(audio);
+        remoteAudioEls.set(remoteClientId, audio);
+      }
+      audio.srcObject = ev.streams[0];
+      audio.muted = voiceAudioMuted;
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') retryPeer(remoteClientId, pc);
+    };
+    return pc;
+  }
+
+  function remoteMic(id) {
+    return streamReady && micActive && onlineLastMeta?.seats.some(s => s?.clientId === id && s.micOn);
+  }
+
+  function retryPeer(id, pc) {
+    if (peerConnections.get(id) !== pc) return;
+    closePeer(id);
+    if (!remoteMic(id)) return;
+    peerRetries.set(id, setTimeout(() => {
+      peerRetries.delete(id);
+      if (!remoteMic(id)) return;
+      if (onlineClientId < id) syncPeers();
+      else apiPost('/api/room/voice-signal', { targetClientId: id, signal: { restart: true } }).catch(() => {});
+    }, 1500));
+  }
+
+  // 只允许一端发起。普通牌局更新不会重复协商。
+  function syncPeers() {
+    for (const id of peerConnections.keys()) if (!remoteMic(id)) closePeer(id);
+    if (!micActive || !onlineLastMeta?.seats[onlineSeat]?.micOn) return;
+    for (const s of onlineLastMeta.seats) {
+      if (!s || !s.micOn || onlineClientId >= s.clientId) continue;
+      const id = s.clientId;
+      if (peerConnections.has(id) || peerRetries.has(id)) continue;
+      initiatePeerOffer(id).catch(() => showToast('暂时无法建立语音连接'));
+    }
+  }
+
+  async function initiatePeerOffer(id) {
+    if (!remoteMic(id)) return;
+    const pc = createPeerConnection(id);
+    try {
+      await pc.setLocalDescription(await pc.createOffer());
+      if (peerConnections.get(id) !== pc) return;
+      await apiPost('/api/room/voice-signal', { targetClientId: id, signal: { sdp: pc.localDescription } });
+    } catch (_) { retryPeer(id, pc); }
+  }
+
+  async function handleIncomingVoiceSignal(data) {
+    const { fromClientId: id, signal } = data || {};
+    if (!signal || !remoteMic(id)) return;
+    if (signal.restart && onlineClientId < id) {
+      closePeer(id);
+      syncPeers();
+      return;
+    }
+    if (signal.sdp?.type === 'offer' && peerConnections.get(id)?.remoteDescription) closePeer(id);
+    const pc = createPeerConnection(id);
+    try {
+      if (signal.sdp) {
+        await pc.setRemoteDescription(signal.sdp);
+        for (const c of pc.pendingIce.splice(0)) await pc.addIceCandidate(c);
+        if (signal.sdp.type === 'offer') {
+          await pc.setLocalDescription(await pc.createAnswer());
+          if (peerConnections.get(id) !== pc) return;
+          await apiPost('/api/room/voice-signal', { targetClientId: id, signal: { sdp: pc.localDescription } });
+        }
+      } else if (signal.candidate) {
+        if (pc.remoteDescription) await pc.addIceCandidate(signal.candidate);
+        else pc.pendingIce.push(signal.candidate);
+      }
+    } catch (_) { retryPeer(id, pc); }
+  }
+
+  async function toggleMicrophone() {
+    if (micActive || micPending) {
+      stopVoiceSession();
+      showToast('麦克风已关闭');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showToast('当前环境不支持麦克风，请使用 HTTPS 或本机访问');
+      return;
+    }
+    const request = ++micRequest;
+    micPending = true;
+    syncVoiceButtons();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (request !== micRequest || appMode === 'hall' || leaving) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      micStream = stream;
+      micActive = true;
+      micPending = false;
+      for (const track of stream.getTracks()) {
+        track.onended = () => { if (stream === micStream) stopVoiceSession(); };
+      }
+      el.btnMic.classList.add('active');
+      el.seatBadges[0].classList.add('mic-on');
+      syncVoiceButtons();
+      setupMicLevelMonitor(stream);
+      showToast('麦克风已开启');
+      publishMic();
+    } catch (_) {
+      if (request !== micRequest) return;
+      stopVoiceSession(false);
+      showToast('未能获取麦克风权限');
+    }
+  }
+
+  /* ------------------------ 相同牌高亮与听牌预览 ------------------------ */
+
+  function applySameTileHighlight(tileId) {
+    hoveredTileId = tileId;
+    el.mahjongTable.querySelectorAll('.same-highlight').forEach(node => node.classList.remove('same-highlight'));
+    if (tileId === null || tileId === undefined) return;
+    el.mahjongTable.querySelectorAll(`[data-tile-id="${tileId}"]`).forEach(node => node.classList.add('same-highlight'));
+  }
+
+  function renderWaitBarContent(state, waits) {
+    if (!state || !waits || !waits.length) {
+      el.waitBar.classList.add('hidden');
+      return;
+    }
+
+    const me = state.players[state.viewerSeat];
+    const seen = new Int8Array(34);
+    if (me && Array.isArray(me.hand)) {
+      for (const t of me.hand) seen[t.id]++;
+    }
+    for (const p of state.players) {
+      for (const m of (p.melds || [])) {
+        if (m.open) { for (const mt of m.tiles) seen[mt.id]++; }
+      }
+      for (const d of (p.discards || [])) {
+        if (!d.called) seen[d.tile.id]++;
+      }
+    }
+
+    el.waitBar.innerHTML = '';
+
+    let totalRemain = 0;
+    const items = waits.map(wid => {
+      const rem = Math.max(0, 4 - seen[wid]);
+      totalRemain += rem;
+      return { wid, rem };
+    });
+
+    // 左侧：听牌标题 + 总余枚
+    const leftBox = document.createElement('div');
+    leftBox.className = 'wait-left';
+    const lbl = document.createElement('span');
+    lbl.className = 'wait-bar-label';
+    lbl.textContent = '听牌';
+    const tot = document.createElement('span');
+    tot.className = 'wait-bar-total';
+    tot.textContent = `共${totalRemain}枚`;
+    leftBox.appendChild(lbl);
+    leftBox.appendChild(tot);
+    el.waitBar.appendChild(leftBox);
+
+    // 右侧：待牌列表（枚数在牌正下方）
+    const listBox = document.createElement('div');
+    listBox.className = 'wait-list';
+    for (const { wid, rem } of items) {
+      const item = document.createElement('div');
+      item.className = 'wait-item';
+
+      const tileBox = document.createElement('div');
+      tileBox.className = 'wait-item-tile';
+      const img = document.createElement('img');
+      img.src = tileSvgSrc(wid);
+      img.alt = YH.tileName(wid);
+      tileBox.appendChild(img);
+
+      const cnt = document.createElement('span');
+      cnt.className = 'wait-item-cnt' + (rem === 0 ? ' is-zero' : '');
+      cnt.textContent = `${rem}枚`;
+
+      item.appendChild(tileBox);
+      item.appendChild(cnt);
+      listBox.appendChild(item);
+    }
+    el.waitBar.appendChild(listBox);
+    el.waitBar.classList.remove('hidden');
+  }
+
+  function updateWaitPreview(state, candidateTileUid) {
+    if (!state || state.phase !== 'TURN' || state.currentSeat !== state.viewerSeat) {
+      if (!tenpaiPinned && !tenpaiHovering) el.waitBar.classList.add('hidden');
+      return;
+    }
+    const me = state.players[state.viewerSeat];
+    if (!me || !Array.isArray(me.hand) || me.hand.length % 3 !== 2 || candidateTileUid === null || candidateTileUid === undefined) {
+      if (!tenpaiPinned && !tenpaiHovering) el.waitBar.classList.add('hidden');
+      return;
+    }
+    const remIds = [];
+    let skipped = false;
+    for (const t of me.hand) {
+      if (!skipped && t.uid === candidateTileUid) { skipped = true; continue; }
+      remIds.push(t.id);
+    }
+    if (!skipped) { el.waitBar.classList.add('hidden'); return; }
+    const waits = YH.getWaitingTiles(remIds, me.melds || []);
+    if (!waits.length) { el.waitBar.classList.add('hidden'); return; }
+
+    renderWaitBarContent(state, waits);
+  }
+
+  function syncTenpaiIndicator(state) {
+    latestTableState = state;
+    const me = state && state.players ? state.players[state.viewerSeat] : null;
+    if (state && state.phase !== 'ROUND_END' && me && Array.isArray(me.hand) && me.hand.length % 3 === 1) {
+      currentTenpaiWaits = YH.getWaitingTiles(me.hand.map(t => t.id), me.melds || []);
+    } else {
+      currentTenpaiWaits = [];
+    }
+
+    const isTenpai = currentTenpaiWaits.length > 0;
+    el.btnTenpaiInfo.classList.toggle('hidden', !isTenpai);
+
+    if (!isTenpai) {
+      tenpaiPinned = false;
+      tenpaiHovering = false;
+      el.btnTenpaiInfo.classList.remove('pinned');
+      if (!state || state.phase !== 'TURN' || state.currentSeat !== state.viewerSeat) {
+        el.waitBar.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (tenpaiPinned || tenpaiHovering) {
+      renderWaitBarContent(state, currentTenpaiWaits);
+    }
+  }
+
+  /* ------------------------ 精确四方位副露渲染 ------------------------ */
+
+  function createMeldCell(tile, boxClass, rotClass, opts = {}) {
+    const cell = document.createElement('div');
+    cell.className = `meld-cell ${boxClass}`;
+    const inner = document.createElement('div');
+    inner.className = `meld-tile ${rotClass}`;
+    if (opts.back) {
+      inner.classList.add('tile-back');
+    } else {
+      inner.dataset.tileId = String(tile.id);
+      if (opts.called) inner.classList.add('is-called');
+      const img = document.createElement('img');
+      img.src = tileSvgSrc(tile.id);
+      img.alt = YH.tileName(tile.id);
+      img.draggable = false;
+      inner.appendChild(img);
+    }
+    cell.appendChild(inner);
+    return cell;
+  }
+
+  function buildMeldGroupEl(meld, ownerAbsSeat, viewerSeat) {
+    const relSeat = (ownerAbsSeat - viewerSeat + 4) % 4;
+    const ori = ORIENT[relSeat];
+    const group = document.createElement('div');
+    group.className = `meld-group meld-rel-${relSeat}`;
+
+    if (!meld.open) {
+      meld.tiles.forEach((t, idx) => {
+        group.appendChild(createMeldCell(t, ori.normalBox, ori.normalRot, { back: idx === 0 || idx === 3 }));
+      });
+      return group;
+    }
+
+    const tiles = meld.tiles || [];
+    let calledIdxInArr = -1;
+    if (meld.calledTile) {
+      calledIdxInArr = tiles.findIndex(t => t === meld.calledTile || t.uid === meld.calledTile.uid);
+    }
+    if (calledIdxInArr < 0) calledIdxInArr = 0;
+
+    const calledTile = tiles[calledIdxInArr];
+    const others = tiles.filter((_, i) => i !== calledIdxInArr);
+
+    const isKakan = meld.kanType === 'kakan' && others.length >= 3;
+    const isDaiminkan = meld.kanType === 'daiminkan' && others.length >= 3;
+    let addedTile = null;
+    if (isKakan) addedTile = others.pop();
+
+    const totalSlots = isDaiminkan ? 4 : 3;
+    const relFrom = (meld.fromSeat !== null && meld.fromSeat !== undefined)
+      ? (meld.fromSeat - ownerAbsSeat + 4) % 4
+      : 3;
+
+    let calledSlot = 0;
+    if (relFrom === 2) calledSlot = 1;
+    else if (relFrom === 1) calledSlot = totalSlots - 1;
+
+    let otherCursor = 0;
+    for (let slot = 0; slot < totalSlots; slot++) {
+      if (slot === calledSlot) {
+        if (isKakan && addedTile) {
+          const stack = document.createElement('div');
+          stack.className = 'meld-kakan-stack';
+          stack.appendChild(createMeldCell(calledTile, ori.sideBox, ori.sideRot, { called: true }));
+          stack.appendChild(createMeldCell(addedTile, ori.sideBox, ori.sideRot, { called: true }));
+          group.appendChild(stack);
+        } else {
+          group.appendChild(createMeldCell(calledTile, ori.sideBox, ori.sideRot, { called: true }));
+        }
+      } else {
+        const ot = others[otherCursor++];
+        if (ot) group.appendChild(createMeldCell(ot, ori.normalBox, ori.normalRot));
+      }
+    }
+    return group;
+  }
+
+  /* ------------------------ 牌河渲染（牌头朝中心） ------------------------ */
+
+  function renderRiver(container, discards, relSeat, latestDiscardUid) {
+    container.innerHTML = '';
+    const ori = ORIENT[relSeat];
+    const visible = (discards || []).filter(d => !d.called);
+
+    for (let i = 0; i < visible.length; i += 6) {
+      const line = document.createElement('div');
+      line.className = 'river-line';
+      for (const entry of visible.slice(i, i + 6)) {
+        const t = entry.tile;
+        const cell = document.createElement('div');
+        cell.className = `rv-cell ${ori.normalBox}`;
+        cell.dataset.tileUid = String(t.uid);
+        if (latestDiscardUid !== null && t.uid === latestDiscardUid) {
+          cell.classList.add('rv-latest');
+        }
+        if (activeDiscardAnims.has(t.uid)) {
+          cell.classList.add('rv-anim-hidden');
+        }
+        const inner = document.createElement('div');
+        inner.className = `rv-tile ${ori.normalRot}`;
+        inner.dataset.tileId = String(t.id);
+        const img = document.createElement('img');
+        img.src = tileSvgSrc(t.id);
+        img.alt = YH.tileName(t.id);
+        img.draggable = false;
+        inner.appendChild(img);
+        cell.appendChild(inner);
+        line.appendChild(cell);
+      }
+      container.appendChild(line);
+    }
+  }
+
+  /* ------------------------ 三方连续笔直 3D 立体牌墙（零锯齿 / 零缝隙） ------------------------ */
+
+  function buildTopWallSvg(count, afterPon) {
+    if (count <= 0) return '';
+    const tileW = 33;
+    const hasDrawGap = !afterPon && count % 3 === 2 && count >= 2;
+    const baseCount = hasDrawGap ? count - 1 : count;
+    const gap = 9;
+    const padX = 3;
+    const slotSpan = tileW + gap;
+    // 左右对称预留摸牌位，确保基础牌墙居中且摸/切牌纹丝不动
+    const totalW = padX * 2 + baseCount * tileW + slotSpan * 2;
+
+    const parts = [
+      `<svg class="opp-wall-svg opp-wall-top" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} 52" aria-hidden="true">`,
+      `<defs>`,
+      `<linearGradient id="stIv" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#fffefb"/><stop offset="100%" stop-color="#e8dec6"/></linearGradient>`,
+      `<linearGradient id="stBlTop" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#6bc7fc"/><stop offset="100%" stop-color="#2987cb"/></linearGradient>`,
+      `<linearGradient id="stBlFace" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#339be2"/><stop offset="56%" stop-color="#175d95"/><stop offset="100%" stop-color="#0b355a"/></linearGradient>`,
+      `<linearGradient id="stSh" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#000" stop-opacity="0.48"/><stop offset="100%" stop-color="#000" stop-opacity="0.06"/></linearGradient>`,
+      `</defs>`
+    ];
+
+    const baseStartX = padX + slotSpan;
+    const segs = [];
+    if (hasDrawGap) segs.push({ a: padX, b: padX + tileW, count: 1, isDraw: true });
+    if (baseCount > 0) segs.push({ a: baseStartX, b: baseStartX + baseCount * tileW, count: baseCount, isDraw: false });
+
+    for (const s of segs) {
+      if (s.isDraw) parts.push(`<g class="opp-drawn-tile">`);
+      parts.push(`<polygon points="${s.a + 1},43 ${s.b - 1},43 ${s.b + 2},51 ${s.a - 2},51" fill="url(#stSh)"/>`);
+      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="7" fill="url(#stIv)"/>`);
+      parts.push(`<rect x="${s.a}" y="10" width="${s.b - s.a}" height="5" fill="url(#stBlTop)"/>`);
+      parts.push(`<rect x="${s.a}" y="15" width="${s.b - s.a}" height="29" fill="url(#stBlFace)"/>`);
+      parts.push(`<rect x="${s.a}" y="41.5" width="${s.b - s.a}" height="2.6" fill="#08233c" opacity="0.72"/>`);
+      parts.push(`<line x1="${s.a + 0.5}" y1="4" x2="${s.b - 0.5}" y2="4" stroke="#ffffff" stroke-width="0.9" stroke-opacity="0.86"/>`);
+      for (let k = 0; k < s.count; k++) {
+        const x0 = s.a + k * tileW;
+        const x1 = x0 + tileW;
+        parts.push(`<rect x="${x0 + 3.2}" y="18.2" width="${tileW - 6.4}" height="21" rx="2" fill="none" stroke="#9fd9ff" stroke-width="0.85" stroke-opacity="0.3"/>`);
+        if (k < s.count - 1) {
+          parts.push(`<line x1="${x1}" y1="3" x2="${x1}" y2="10" stroke="#9d9078" stroke-width="0.9"/>`);
+          parts.push(`<line x1="${x1}" y1="10" x2="${x1}" y2="15" stroke="#12507f" stroke-width="0.9"/>`);
+          parts.push(`<line x1="${x1}" y1="15" x2="${x1}" y2="44" stroke="#08233d" stroke-width="1"/>`);
+          parts.push(`<line x1="${x1 + 0.9}" y1="15.6" x2="${x1 + 0.9}" y2="41.2" stroke="#8ad1ff" stroke-width="0.65" stroke-opacity="0.32"/>`);
+        }
+      }
+      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="41" rx="1.8" fill="none" stroke="#0a2845" stroke-width="1.05"/>`);
+      parts.push(`<line x1="${s.a}" y1="10" x2="${s.b}" y2="10" stroke="#1a639a" stroke-width="0.85"/>`);
+      parts.push(`<line x1="${s.a}" y1="15" x2="${s.b}" y2="15" stroke="#0b3458" stroke-width="0.95"/>`);
+      if (s.isDraw) parts.push(`</g>`);
+    }
+
+    parts.push(`</svg>`);
+    return parts.join('');
+  }
+
+  function buildSideWallSvg(count, isRight, afterPon) {
+    if (count <= 0) return '';
+    const pitch = 26;
+    const hasDrawGap = !afterPon && count % 3 === 2 && count >= 2;
+    const baseCount = hasDrawGap ? count - 1 : count;
+    const gap = 10;
+    const slotSpan = pitch + gap;
+    // 左右对称预留上下摸牌位，确保上家/下家基础牌墙高度范围严格对称且摸/切牌纹丝不动
+    const totalH = 6 + baseCount * pitch + slotSpan * 2 + 20;
+    const pfx = isRight ? 'sr' : 'sl';
+
+    // 5 条严格笔直的纵线坐标（绝无锯齿/凸起，比例自然修长）
+    const X_OUT = 4;    // 象牙外缘
+    const X_MID = 19;   // 顶面象牙/蓝背分界
+    const X_TOP = 27;   // 顶面内棱（蓝背上沿）
+    const X_BACK = 43;  // 朝向牌桌中心的蓝色背面底棱
+    const X_SH = 56;    // 桌面投影外缘
+    const DX = 16;      // 3D 挤压 dx
+    const DY = 12;      // 3D 挤压 dy
+
+    const parts = [
+      `<svg class="opp-wall-svg ${isRight ? 'opp-wall-right' : 'opp-wall-left'}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 62 ${totalH}" aria-hidden="true">`,
+      `<defs>`,
+      `<linearGradient id="${pfx}IvTop" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#fffefb"/><stop offset="100%" stop-color="#ebe1ca"/></linearGradient>`,
+      `<linearGradient id="${pfx}BlTop" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#6cc8fc"/><stop offset="100%" stop-color="#2a87cb"/></linearGradient>`,
+      `<linearGradient id="${pfx}BlBack" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#359de4"/><stop offset="56%" stop-color="#175f98"/><stop offset="100%" stop-color="#0b3860"/></linearGradient>`,
+      `<linearGradient id="${pfx}IvCap" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#dfd5be"/><stop offset="100%" stop-color="#b0a182"/></linearGradient>`,
+      `<linearGradient id="${pfx}BlCap" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#165285"/><stop offset="100%" stop-color="#092c4e"/></linearGradient>`,
+      `<linearGradient id="${pfx}Sh" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#000" stop-opacity="0.46"/><stop offset="100%" stop-color="#000" stop-opacity="0.06"/></linearGradient>`,
+      `</defs>`
+    ];
+
+    if (isRight) {
+      parts.push(`<g transform="translate(62,0) scale(-1,1)">`);
+    } else {
+      parts.push(`<g>`);
+    }
+
+    // 上下对称：左右基础牌墙均严格从 y0 = 4 + slotSpan 开始；右家摸牌位在顶部，左家摸牌位在底部
+    const baseY0 = 4 + slotSpan;
+    const segs = [];
+    if (isRight) {
+      if (hasDrawGap) segs.push({ start: 0, len: 1, y0: 4, isDraw: true });
+      if (baseCount > 0) segs.push({ start: hasDrawGap ? 1 : 0, len: baseCount, y0: baseY0, isDraw: false });
+    } else {
+      if (baseCount > 0) segs.push({ start: 0, len: baseCount, y0: baseY0, isDraw: false });
+      if (hasDrawGap) segs.push({ start: baseCount, len: 1, y0: baseY0 + baseCount * pitch + gap, isDraw: true });
+    }
+
+    for (const s of segs) {
+      if (s.isDraw) parts.push(`<g class="opp-drawn-tile">`);
+      const yA = s.y0;
+      const yB = s.y0 + s.len * pitch;
+
+      // 连续软投影
+      parts.push(`<polygon points="${X_BACK},${yA + DY} ${X_SH},${yA + DY + 4} ${X_SH},${yB + DY + 5} ${X_BACK - 12},${yB + DY + 4} ${X_OUT + DX},${yB + DY} ${X_BACK},${yB + DY}" fill="url(#${pfx}Sh)"/>`);
+
+      // 面3：底端朝向观察者的 3D 厚度切面（每段尾张完整露出）
+      parts.push(`<polygon points="${X_OUT},${yB} ${X_MID},${yB} ${X_MID + DX},${yB + DY} ${X_OUT + DX},${yB + DY}" fill="url(#${pfx}IvCap)" stroke="#7c7059" stroke-width="0.9" stroke-linejoin="round"/>`);
+      parts.push(`<polygon points="${X_MID},${yB} ${X_TOP},${yB} ${X_TOP + DX},${yB + DY} ${X_MID + DX},${yB + DY}" fill="url(#${pfx}BlCap)" stroke="#08243f" stroke-width="0.9" stroke-linejoin="round"/>`);
+
+      // 面2：连续笔直、朝向牌桌中心的蓝色牌背立面
+      parts.push(`<polygon points="${X_TOP},${yA} ${X_BACK},${yA + DY} ${X_BACK},${yB + DY} ${X_TOP},${yB}" fill="url(#${pfx}BlBack)"/>`);
+
+      // 面1：连续笔直的双层顶面（外侧象牙白 + 内侧天蓝夹层）
+      parts.push(`<rect x="${X_OUT}" y="${yA}" width="${X_MID - X_OUT}" height="${yB - yA}" fill="url(#${pfx}IvTop)"/>`);
+      parts.push(`<rect x="${X_MID}" y="${yA}" width="${X_TOP - X_MID}" height="${yB - yA}" fill="url(#${pfx}BlTop)"/>`);
+
+      // 段内逐牌分界线（全部平行，绝不改变外缘直线度）
+      for (let k = 1; k < s.len; k++) {
+        const yy = yA + k * pitch;
+        parts.push(`<line x1="${X_OUT}" y1="${yy}" x2="${X_MID}" y2="${yy}" stroke="#9a8d75" stroke-width="0.85"/>`);
+        parts.push(`<line x1="${X_OUT + 0.8}" y1="${yy + 0.9}" x2="${X_MID - 0.8}" y2="${yy + 0.9}" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.75"/>`);
+        parts.push(`<line x1="${X_MID}" y1="${yy}" x2="${X_TOP}" y2="${yy}" stroke="#12507f" stroke-width="0.85"/>`);
+        parts.push(`<line x1="${X_TOP}" y1="${yy}" x2="${X_BACK}" y2="${yy + DY}" stroke="#082540" stroke-width="0.95"/>`);
+        parts.push(`<line x1="${X_TOP + 1}" y1="${yy + 1.4}" x2="${X_BACK - 1}" y2="${yy + DY + 0.2}" stroke="#9ad7ff" stroke-width="0.6" stroke-opacity="0.35"/>`);
+      }
+
+      // 顶部首棱高光
+      parts.push(`<line x1="${X_OUT}" y1="${yA}" x2="${X_TOP}" y2="${yA}" stroke="#8a7e66" stroke-width="0.9"/>`);
+      parts.push(`<line x1="${X_TOP}" y1="${yA}" x2="${X_BACK}" y2="${yA + DY}" stroke="#9edbff" stroke-width="0.85" stroke-opacity="0.6"/>`);
+
+      // 4 条绝对笔直的纵棱描边
+      parts.push(`<line x1="${X_OUT}" y1="${yA}" x2="${X_OUT}" y2="${yB}" stroke="#8b7f68" stroke-width="0.95"/>`);
+      parts.push(`<line x1="${X_MID}" y1="${yA}" x2="${X_MID}" y2="${yB}" stroke="#16588a" stroke-width="0.8"/>`);
+      parts.push(`<line x1="${X_TOP}" y1="${yA}" x2="${X_TOP}" y2="${yB}" stroke="#0c3a61" stroke-width="0.95"/>`);
+      parts.push(`<line x1="${X_BACK}" y1="${yA + DY}" x2="${X_BACK}" y2="${yB + DY}" stroke="#082540" stroke-width="1"/>`);
+      if (s.isDraw) parts.push(`</g>`);
+    }
+
+    parts.push(`</g></svg>`);
+    return parts.join('');
+  }
+
+  function renderOpponentHand(container, count, relSeat, roundLabel, afterPon) {
+    const sig = `${roundLabel || ''}|${count}|${afterPon}`;
+    if (lastOppHandSigs[relSeat] === sig && container.children.length > 0) return;
+    const prevCount = prevOppHandCounts[relSeat];
+    lastOppHandSigs[relSeat] = sig;
+    prevOppHandCounts[relSeat] = count;
+
+    if (relSeat === 2) {
+      container.innerHTML = buildTopWallSvg(count, afterPon);
+    } else if (relSeat === 3) {
+      container.innerHTML = buildSideWallSvg(count, false, afterPon);
+    } else {
+      container.innerHTML = buildSideWallSvg(count, true, afterPon);
+    }
+
+    if (!afterPon && prevCount !== null && count % 3 === 2 && prevCount % 3 !== 2) {
+      if (AudioAPI) AudioAPI.playTileDraw(true);
+      const drawnEl = container.querySelector('.opp-drawn-tile');
+      if (drawnEl && typeof drawnEl.animate === 'function') {
+        drawnEl.animate([
+          { transform: 'translateY(-14px)', opacity: 0 },
+          { transform: 'translateY(0px)', opacity: 1 }
+        ], {
+          duration: 240,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'none'
+        });
+      }
+    }
+  }
+
+  /* ------------------------ 正方形表盘与四方头像框渲染 ------------------------ */
+
+  function setScoreElText(node, sc) {
+    if (!node) return;
+    node.textContent = sc > 0 ? `+${sc}` : String(sc);
+    node.classList.remove('score-pos', 'score-neg', 'score-zero');
+    node.classList.add(sc > 0 ? 'score-pos' : (sc < 0 ? 'score-neg' : 'score-zero'));
+  }
+
+  function triggerScoreMergeEffect(rel, prevScore, newScore) {
+    const scoreNode = el.seatBadgeScores[rel];
+    const host = el.seatBadgeDeltaHosts[rel];
+    if (!scoreNode || !host) {
+      setScoreElText(scoreNode, newScore);
+      return;
+    }
+    const diff = newScore - prevScore;
+    if (diff === 0) {
+      setScoreElText(scoreNode, newScore);
+      return;
+    }
+    if (scoreMergeTimers[rel]) {
+      clearTimeout(scoreMergeTimers[rel]);
+      scoreMergeTimers[rel] = null;
+    }
+
+    const floater = document.createElement('span');
+    floater.className = 'badge-score-delta ' + (diff > 0 ? 'is-pos' : 'is-neg');
+    floater.textContent = diff > 0 ? `+${diff}` : String(diff);
+    host.appendChild(floater);
+
+    if (typeof floater.animate === 'function') {
+      const anim = floater.animate([
+        { offset: 0,    transform: 'translate(-50%, -30px) scale(0.82)', opacity: 0 },
+        { offset: 0.16, transform: 'translate(-50%, -28px) scale(1.14)', opacity: 1 },
+        { offset: 0.54, transform: 'translate(-50%, -26px) scale(1)',    opacity: 1 },
+        { offset: 1,    transform: 'translate(-50%, 4px) scale(0.66)',   opacity: 0 }
+      ], {
+        duration: 1150,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'forwards'
+      });
+      const rm = () => floater.remove();
+      anim.finished.then(rm, rm);
+    } else {
+      setTimeout(() => floater.remove(), 1150);
+    }
+
+    scoreMergeTimers[rel] = setTimeout(() => {
+      scoreMergeTimers[rel] = null;
+      setScoreElText(scoreNode, newScore);
+      if (typeof scoreNode.animate === 'function') {
+        scoreNode.animate([
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.26)' },
+          { transform: 'scale(1)' }
+        ], {
+          duration: 240,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'none'
+        });
+      }
+    }, 620);
+  }
+
+  function renderConsoleAndBadges(state) {
+    const viewerSeat = state.viewerSeat;
+    el.roundLabel.textContent = state.roundLabel || '第 1 局';
+    el.wallRemain.textContent = `余 ${state.wallRemain}`;
+
+    for (let rel = 0; rel < 4; rel++) {
+      const abs = (viewerSeat + rel) % 4;
+      const p = state.players[abs];
+      if (!p) continue;
+
+      const isDealer = abs === state.dealerSeat;
+      el.winds[rel].textContent = isDealer ? '庄' : WINDS[(abs - state.dealerSeat + 4) % 4];
+      el.winds[rel].classList.toggle('is-dealer', isDealer);
+      el.names[rel].textContent = p.name;
+
+      const sc = Number(p.score) || 0;
+      setScoreElText(el.scores[rel], sc);
+
+      const prevSc = prevBadgeScores[abs];
+      if (prevSc !== null && sc !== prevSc && state.phase !== 'ROUND_END') {
+        triggerScoreMergeEffect(rel, prevSc, sc);
+      } else if (state.phase === 'ROUND_END') {
+        if (scoreMergeTimers[rel]) {
+          clearTimeout(scoreMergeTimers[rel]);
+          scoreMergeTimers[rel] = null;
+        }
+        setScoreElText(el.seatBadgeScores[rel], sc);
+      } else if (!scoreMergeTimers[rel]) {
+        setScoreElText(el.seatBadgeScores[rel], sc);
+      }
+      prevBadgeScores[abs] = sc;
+
+      el.leds[rel].classList.toggle('active', state.phase === 'TURN' && state.currentSeat === abs);
+
+      // 对角头像框同步
+      const av = p.avatar || (abs === viewerSeat ? profile.avatar : AI_DEFAULT_AVATARS[abs % AI_DEFAULT_AVATARS.length]);
+      el.seatAvatars[rel].src = av;
+      const status = p.clientId && !p.connected ? '离线' : p.auto ? '托管' : '';
+      el.seatBadgeNames[rel].textContent = status ? status + ' · ' + p.name : p.name;
+      if (rel !== 0) {
+        el.seatBadges[rel].classList.toggle('mic-on', !!p.micOn);
+      }
+    }
+  }
+
+  /* ------------------------ 自己手牌渲染 ------------------------ */
+
+  function renderOwnHand(state) {
+    const container = el.hands[0];
+    const viewerSeat = state.viewerSeat;
+    const me = state.players[viewerSeat];
+    if (!me || !Array.isArray(me.hand)) {
+      container.innerHTML = '';
+      lastOwnHandSig = null;
+      return;
+    }
+
+    const myTurnCanDiscard = !state.auto && state.phase === 'TURN' && state.currentSeat === viewerSeat && me.hand.length % 3 === 2;
+    const hasDraw = !state.mustDiscardAfterPon && me.hand.length % 3 === 2;
+    const newUids = me.hand.map(t => t.uid);
+    const handSig = `${state.roundLabel || ''}|${myTurnCanDiscard ? 1 : 0}|${hasDraw}|${newUids.join(',')}`;
+
+    // 手牌序列与可切状态未变化时，跳过重建以保护进行中的摸牌/插牌动画
+    if (handSig === lastOwnHandSig && container.children.length > 0) {
+      container.querySelectorAll('.hand-tile').forEach(node => {
+        node.classList.toggle('selected', selectedTileUid !== null && node.dataset.tileUid === String(selectedTileUid));
+      });
+      return;
+    }
+
+    const prevRects = new Map();
+    container.querySelectorAll('.hand-tile').forEach(node => {
+      const uid = Number(node.dataset.tileUid);
+      if (Number.isFinite(uid)) {
+        const r = node.getBoundingClientRect();
+        prevRects.set(uid, { left: r.left, top: r.top, width: r.width, height: r.height });
+      }
+    });
+
+    container.innerHTML = '';
+    const finePointer = isFinePointerDesktop();
+    const renderedBtns = [];
+
+    me.hand.forEach((tile, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hand-tile';
+      btn.dataset.tileId = String(tile.id);
+      btn.dataset.tileUid = String(tile.uid);
+      btn.setAttribute('aria-label', YH.tileName(tile.id));
+
+      if (hasDraw && idx === me.hand.length - 1) btn.classList.add('drawn-gap');
+      if (selectedTileUid === tile.uid) btn.classList.add('selected');
+
+      const img = document.createElement('img');
+      img.src = tileSvgSrc(tile.id);
+      img.alt = YH.tileName(tile.id);
+      img.draggable = false;
+      btn.appendChild(img);
+
+      btn.addEventListener('pointerenter', () => {
+        applySameTileHighlight(tile.id);
+        const cur = latestTableState || state;
+        const curMe = cur && cur.players ? cur.players[cur.viewerSeat] : null;
+        const canDiscardNow = cur && !cur.auto && cur.phase === 'TURN' && cur.currentSeat === cur.viewerSeat && curMe && Array.isArray(curMe.hand) && curMe.hand.length % 3 === 2;
+        if (finePointer && canDiscardNow) updateWaitPreview(cur, tile.uid);
+      });
+      btn.addEventListener('pointerleave', () => {
+        applySameTileHighlight(null);
+        if (finePointer) updateWaitPreview(latestTableState || state, selectedTileUid);
+      });
+
+      btn.addEventListener('click', () => {
+        const cur = latestTableState || state;
+        const curMe = cur && cur.players ? cur.players[cur.viewerSeat] : null;
+        const canDiscardNow = cur && !cur.auto && cur.phase === 'TURN' && cur.currentSeat === cur.viewerSeat && curMe && Array.isArray(curMe.hand) && curMe.hand.length % 3 === 2;
+        if (!canDiscardNow) {
+          applySameTileHighlight(hoveredTileId === tile.id ? null : tile.id);
+          return;
+        }
+        const captureOrigin = () => {
+          const fxRect = el.fxLayer.getBoundingClientRect();
+          const btnRect = btn.getBoundingClientRect();
+          pendingDiscardOrigin = {
+            tileUid: tile.uid,
+            x: btnRect.left - fxRect.left + btnRect.width / 2,
+            y: btnRect.top - fxRect.top + btnRect.height / 2,
+            width: btnRect.width,
+            height: btnRect.height
+          };
+        };
+        const requireDoubleClick = profile.discardMode === 'double';
+        if (!requireDoubleClick) {
+          captureOrigin();
+          selectedTileUid = null;
+          updateWaitPreview(null, null);
+          sendAction({ type: 'discard', tileUid: tile.uid });
+        } else {
+          if (selectedTileUid === tile.uid) {
+            captureOrigin();
+            selectedTileUid = null;
+            updateWaitPreview(null, null);
+            sendAction({ type: 'discard', tileUid: tile.uid });
+          } else {
+            selectedTileUid = tile.uid;
+            el.hands[0].querySelectorAll('.hand-tile').forEach(node => {
+              node.classList.toggle('selected', node.dataset.tileUid === String(tile.uid));
+            });
+            applySameTileHighlight(tile.id);
+            updateWaitPreview(cur, tile.uid);
+            if (AudioAPI) AudioAPI.playTileSelect();
+          }
+        }
+      });
+
+      container.appendChild(btn);
+      renderedBtns.push({ btn, tile, idx });
+    });
+
+    // 未摸牌状态预留摸牌位，确保摸牌/切牌后左侧手牌完全不动
+    if (me.hand.length % 3 !== 2) {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'hand-draw-placeholder';
+      placeholder.setAttribute('aria-hidden', 'true');
+      container.appendChild(placeholder);
+    }
+
+    lastOwnHandSig = handSig;
+
+    // 摸牌下落 & 手切插牌弧线 / 邻牌平滑让位动画（FLIP + WAAPI）
+    if (prevOwnHandSnapshot && prevOwnHandSnapshot.roundLabel === state.roundLabel && typeof HTMLElement.prototype.animate === 'function') {
+      const prevUids = prevOwnHandSnapshot.uids;
+      const prevUidSet = prevOwnHandSnapshot.uidSet;
+      const prevDrawnUid = prevOwnHandSnapshot.drawnUid;
+      const newUidSet = new Set(newUids);
+      const lastTile = me.hand.length > 0 ? me.hand[me.hand.length - 1] : null;
+      const hasNewlyDrawn = hasDraw && lastTile && !prevUidSet.has(lastTile.uid) && prevUids.length > 0;
+      const isHandCutInsert = prevDrawnUid !== null && me.hand.length === prevUids.length - 1 && newUidSet.has(prevDrawnUid);
+      if (hasNewlyDrawn && AudioAPI) AudioAPI.playTileDraw(false);
+      let insertSoundPlayed = false;
+
+      renderedBtns.forEach(({ btn, tile, idx }) => {
+        const newRect = btn.getBoundingClientRect();
+        if (hasNewlyDrawn && idx === me.hand.length - 1) {
+          btn.animate([
+            { transform: 'translate3d(0, -28px, 0)', opacity: 0 },
+            { transform: 'translate3d(0, 0, 0)', opacity: 1 }
+          ], {
+            duration: 260,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'none'
+          });
+          return;
+        }
+
+        const prevRect = prevRects.get(tile.uid);
+        if (!prevRect) return;
+        const dx = prevRect.left - newRect.left;
+
+        if (isHandCutInsert && tile.uid === prevDrawnUid) {
+          if (Math.abs(dx) > 1 && !insertSoundPlayed && AudioAPI) {
+            insertSoundPlayed = true;
+            AudioAPI.playTileInsert();
+          }
+          if (Math.abs(dx) > newRect.width * 0.8) {
+            const liftY = -Math.round(newRect.height * 0.85);
+            btn.style.zIndex = '15';
+            const anim = btn.animate([
+              { offset: 0,    transform: `translate3d(${dx}px, 0px, 0)`,        easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              { offset: 0.2,  transform: `translate3d(${dx}px, ${liftY}px, 0)`, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+              { offset: 0.74, transform: `translate3d(0px, ${liftY}px, 0)`,     easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              { offset: 1,    transform: 'translate3d(0px, 0px, 0)' }
+            ], {
+              duration: 600,
+              fill: 'none'
+            });
+            const clearZ = () => { btn.style.zIndex = ''; };
+            anim.finished.then(clearZ, clearZ);
+          } else if (Math.abs(dx) > 1) {
+            btn.animate([
+              { offset: 0,    transform: `translate3d(${dx}px, 0px, 0)`,   easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              { offset: 0.28, transform: `translate3d(${dx}px, -16px, 0)`, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+              { offset: 0.72, transform: 'translate3d(0px, -16px, 0)',     easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+              { offset: 1,    transform: 'translate3d(0px, 0px, 0)' }
+            ], {
+              duration: 390,
+              fill: 'none'
+            });
+          }
+          return;
+        }
+
+        if (Math.abs(dx) > 1) {
+          btn.animate([
+            { transform: `translate3d(${dx}px, 0px, 0)` },
+            { transform: 'translate3d(0px, 0px, 0)' }
+          ], {
+            duration: 420,
+            easing: 'cubic-bezier(0.25, 0.85, 0.3, 1)',
+            fill: 'none'
+          });
+        }
+      });
+    }
+
+    prevOwnHandSnapshot = {
+      roundLabel: state.roundLabel,
+      uids: newUids,
+      uidSet: new Set(newUids),
+      drawnUid: (hasDraw && me.hand.length > 0) ? me.hand[me.hand.length - 1].uid : null
+    };
+  }
+
+  /* ------------------------ 附露 / 跳过操作按钮栏 ------------------------ */
+
+  function renderActionBar(state) {
+    el.actionBar.innerHTML = '';
+    const buttons = [];
+
+    if (state.phase === 'TURN' && state.currentSeat === state.viewerSeat && state.turnActions) {
+      const ta = state.turnActions;
+      if (ta.canTsumo) buttons.push({ label: '自摸', cls: 'btn-call', action: { type: 'tsumo' } });
+      const totalKan = (ta.ankanOptions || []).length + (ta.kakanOptions || []).length;
+      for (const id of (ta.ankanOptions || [])) buttons.push({ label: totalKan > 1 ? `杠 ${YH.tileName(id)}` : '杠', cls: 'btn-call', action: { type: 'ankan', tileId: id } });
+      for (const id of (ta.kakanOptions || [])) buttons.push({ label: totalKan > 1 ? `杠 ${YH.tileName(id)}` : '杠', cls: 'btn-call', action: { type: 'kakan', tileId: id } });
+    } else if (state.phase === 'CALL_WAIT' && state.callOptions) {
+      const co = state.callOptions;
+      if (co.canRon) buttons.push({ label: '胡', cls: 'btn-call', action: { type: 'call', callType: 'ron' } });
+      if (co.canDaiminkan) buttons.push({ label: '杠', cls: 'btn-call', action: { type: 'call', callType: 'kan' } });
+      if (co.canPon) buttons.push({ label: '碰', cls: 'btn-call', action: { type: 'call', callType: 'pon' } });
+      if (buttons.length > 0) buttons.push({ label: '跳过', cls: 'btn-skip', action: { type: 'call', callType: 'skip' } });
+    }
+
+    if (!buttons.length) {
+      el.actionBar.classList.add('hidden');
+      return;
+    }
+
+    if (state.phase === 'CALL_WAIT' && state.callOptions && AudioAPI) {
+      const promptKey = `${state.roundLabel || ''}_${state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : state.decisionId}`;
+      if (promptKey !== lastCallPromptKey) {
+        lastCallPromptKey = promptKey;
+        AudioAPI.playCallPrompt();
+      }
+    }
+
+    for (const b of buttons) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = b.cls;
+      btn.dataset.action = b.action.callType || b.action.type;
+      btn.textContent = b.label;
+      btn.addEventListener('click', () => sendAction(b.action));
+      el.actionBar.appendChild(btn);
+    }
+    el.actionBar.classList.remove('hidden');
+  }
+
+  /* ------------------------ 单局结算弹窗 ------------------------ */
+
+  function createModalMiniTile(id, isWinTile = false) {
+    const span = document.createElement('span');
+    span.className = 'modal-mini-tile' + (isWinTile ? ' is-win-tile' : '');
+    const img = document.createElement('img');
+    img.src = tileSvgSrc(id);
+    img.alt = YH.tileName(id);
+    span.appendChild(img);
+    return span;
+  }
+
+  function renderRoundModal(state) {
+    const res = state.lastRoundResult;
+    if (!res) return;
+
+    const roundKey = `${state.roundLabel}_${res.type}_${res.nextDealerSeat}`;
+    el.roundVoice.classList.toggle('hidden', appMode !== 'online');
+    syncVoiceButtons();
+    lastShownRoundKey = roundKey;
+
+    el.roundModalTitle.textContent = res.type === 'win'
+      ? (res.isTsumo ? '自摸' : (res.isChankan ? '抢杠胡' : (res.winners.length > 1 ? `一炮 ${res.winners.length} 响` : '胡')))
+      : (res.title || '荒牌流局');
+    el.roundModalSub.textContent = res.roundLabel || state.roundLabel;
+    el.roundModalBody.innerHTML = '';
+
+    if (res.type === 'win') {
+      for (const w of res.winners) {
+        const p = state.players[w.seat];
+        const block = document.createElement('div');
+        block.className = 'winner-block';
+        const head = document.createElement('div');
+        head.className = 'winner-header';
+        const nm = document.createElement('span');
+        nm.className = 'winner-name';
+        nm.textContent = `${p ? p.name : '玩家'}${res.isTsumo ? ' 自摸' : ' 胡'}`;
+        const pat = document.createElement('span');
+        pat.className = 'winner-pattern';
+        const note = w.result.multiplierNote ? ` · ${w.result.multiplierNote}` : '';
+        const scoreLabel = w.result.isChiihou && w.delta && w.delta[w.seat] === 20
+          ? '庄家付 10，另两家各付 5，共 20 分'
+          : res.isTsumo ? `每家 ${w.result.unitPoints} 分` : `${w.result.unitPoints} 分`;
+        pat.textContent = `${w.result.name}（${scoreLabel}${note}）`;
+        head.appendChild(nm);
+        head.appendChild(pat);
+        block.appendChild(head);
+
+        if (p && Array.isArray(p.hand)) {
+          const row = document.createElement('div');
+          row.className = 'winner-tiles-row';
+          const displayHand = res.isTsumo ? p.hand.slice(0, Math.max(0, p.hand.length - 1)) : p.hand.slice();
+          displayHand.forEach(t => row.appendChild(createModalMiniTile(t.id)));
+          if (w.winTile) row.appendChild(createModalMiniTile(w.winTile.id, true));
+          for (const m of (p.melds || [])) {
+            const mg = document.createElement('span');
+            mg.className = 'modal-meld-gap';
+            (m.tiles || []).forEach(mt => mg.appendChild(createModalMiniTile(mt.id)));
+            row.appendChild(mg);
+          }
+          block.appendChild(row);
+        }
+        el.roundModalBody.appendChild(block);
+      }
+    } else {
+      const reason = document.createElement('div');
+      reason.className = 'kan-log-list';
+      reason.textContent = res.reason || '牌山已摸完（无后烧）';
+      el.roundModalBody.appendChild(reason);
+    }
+
+    const readySet = new Set(Array.isArray(state.nextRoundReady) ? state.nextRoundReady : []);
+    const activeHumans = Array.isArray(state.activeHumanSeats) ? state.activeHumanSeats : [];
+
+    const grid = document.createElement('div');
+    grid.className = 'score-summary-grid';
+    for (let s = 0; s < 4; s++) {
+      const p = state.players[s];
+      const delta = (res.deltas && res.deltas[s]) || 0;
+      const cell = document.createElement('div');
+      cell.className = 'score-summary-cell';
+      const nm = document.createElement('div');
+      nm.className = 'score-summary-name';
+      nm.textContent = `${p ? p.name : '玩家'}${s === state.dealerSeat ? '（庄）' : ''}`;
+      const dEl = document.createElement('div');
+      dEl.className = 'score-summary-delta ' + (delta > 0 ? 'text-pos' : (delta < 0 ? 'text-neg' : 'text-zero'));
+      dEl.textContent = delta > 0 ? `+${delta}` : String(delta);
+      const tot = document.createElement('div');
+      tot.className = 'score-summary-total';
+      const totalScore = p ? p.score : 0;
+      tot.textContent = `总分 ${totalScore > 0 ? '+' + totalScore : totalScore}`;
+      cell.appendChild(nm);
+      cell.appendChild(dEl);
+      cell.appendChild(tot);
+
+      if (appMode === 'online' && activeHumans.includes(s)) {
+        const rt = document.createElement('span');
+        const isRdy = readySet.has(s);
+        rt.className = 'score-ready-tag' + (isRdy ? ' ready' : '');
+        rt.textContent = !p.connected ? '离线保留中' : isRdy ? '已准备' : '待准备';
+        cell.appendChild(rt);
+      }
+      grid.appendChild(cell);
+    }
+    el.roundModalBody.appendChild(grid);
+
+    if (appMode === 'online') {
+      const totalHumans = activeHumans.length || 1;
+      const readyCount = activeHumans.filter(s => readySet.has(s)).length;
+      const iAmReady = readySet.has(state.viewerSeat);
+      el.btnNextRound.textContent = iAmReady
+        ? `取消准备 (${readyCount}/${totalHumans})`
+        : `准备下一局 (${readyCount}/${totalHumans})`;
+      el.btnNextRound.disabled = !streamReady;
+    } else {
+      el.btnNextRound.textContent = '下一局';
+      el.btnNextRound.disabled = false;
+    }
+    el.roundModal.classList.remove('hidden');
+  }
+
+  /* ------------------------ 出牌 20s 黄色小闹钟 ------------------------ */
+
+  function playClockRingTick() {
+    if (voiceAudioMuted) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      [0, 0.09].forEach(offset => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1480, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(1760, now + offset + 0.06);
+        gain.gain.setValueAtTime(0.06, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.08);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.085);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 320);
+    } catch (_) {}
+  }
+
+  function renderTurnClockFace(remain) {
+    if (!el.turnClock || !el.turnClockNum) return;
+    el.turnClockNum.textContent = String(remain);
+    const isUrgent = remain <= 3;
+    const isRinging = remain >= 1 && remain <= 3;
+    el.turnClock.classList.toggle('urgent', isUrgent);
+    el.turnClock.classList.toggle('ringing', isRinging);
+  }
+
+  function stopTurnClock() {
+    if (turnClockTimer) {
+      clearInterval(turnClockTimer);
+      turnClockTimer = null;
+    }
+    turnClockKey = null;
+    if (el.turnClock) {
+      el.turnClock.classList.remove('urgent', 'ringing');
+      el.turnClock.classList.add('hidden');
+    }
+  }
+
+  function startTurnClockInterval() {
+    const end = Date.now() + turnClockRemain * 1000;
+    if (turnClockTimer) {
+      clearInterval(turnClockTimer);
+      turnClockTimer = null;
+    }
+    turnClockTimer = setInterval(() => {
+      if (turnClockRemain <= 0) {
+        clearInterval(turnClockTimer);
+        turnClockTimer = null;
+        return;
+      }
+      turnClockRemain = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      renderTurnClockFace(turnClockRemain);
+      if (turnClockRemain >= 1 && turnClockRemain <= 3) {
+        playClockRingTick();
+      } else if (turnClockRemain === 0) {
+        // 联机由服务器处理超时，本地模式仅提醒
+        clearInterval(turnClockTimer);
+        turnClockTimer = null;
+      }
+    }, 1000);
+  }
+
+  function syncTurnClock(state) {
+    if (!el.turnClock || !el.turnClockNum) return;
+    const online = appMode === 'online';
+    const responding = online && state?.phase === 'CALL_WAIT' && state.callOptions;
+    if (!state || (!responding && state.phase !== 'TURN')) {
+      stopTurnClock();
+      return;
+    }
+
+    const viewerSeat = state.viewerSeat || 0;
+    const rel = responding ? 0 : (state.currentSeat - viewerSeat + 4) % 4;
+    const key = online ? state.decisionId : [state.roundLabel, state.currentSeat, state.wallRemain].join('_');
+
+    el.turnClock.classList.remove('clock-rel-0', 'clock-rel-1', 'clock-rel-2', 'clock-rel-3', 'hidden');
+    el.turnClock.classList.add(`clock-rel-${rel}`);
+
+    if (key === turnClockKey && (!online || Math.abs((state.remainingMs ?? 0) / 1000 - turnClockRemain) < 1.5)) {
+      renderTurnClockFace(turnClockRemain);
+      return;
+    }
+
+    turnClockKey = key;
+    turnClockRemain = online ? Math.ceil((state.remainingMs ?? 20000) / 1000) : 20;
+    renderTurnClockFace(turnClockRemain);
+    startTurnClockInterval();
+  }
+
+  /* ------------------------ 鸣牌 / 胡牌配音与音效（委托至 sound.js） ------------------------ */
+
+  function playCallVoice(label, kind) {
+    if (AudioAPI) {
+      AudioAPI.playCallVoice(label, kind);
+    }
+  }
+
+  function showCallSplash(text, kind = 'call', duration = 1050, absSeat = null) {
+    if (!text || !el.callSplash || !el.callSplashText) return;
+    const now = Date.now();
+    if (lastSplashMeta.text === text && now - lastSplashMeta.ts < 300) return;
+    lastSplashMeta = { text, ts: now };
+
+    let relSeat = null;
+    if (Number.isInteger(absSeat)) {
+      const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+      relSeat = (absSeat - viewerSeat + 4) % 4;
+    }
+
+    el.callSplashText.textContent = text;
+    el.callSplash.classList.remove(
+      'is-win', 'is-draw', 'hidden',
+      'splash-center', 'splash-rel-0', 'splash-rel-1', 'splash-rel-2', 'splash-rel-3'
+    );
+    el.callSplash.classList.add(relSeat !== null ? `splash-rel-${relSeat}` : 'splash-center');
+    if (kind === 'win') el.callSplash.classList.add('is-win');
+    else if (kind === 'draw') el.callSplash.classList.add('is-draw');
+    // 重启动画
+    el.callSplashText.style.animation = 'none';
+    void el.callSplashText.offsetWidth;
+    el.callSplashText.style.animation = '';
+    clearTimeout(splashTimer);
+    splashTimer = setTimeout(() => {
+      el.callSplash.classList.add('hidden');
+    }, duration);
+
+    playCallVoice(text, kind);
+  }
+
+  /* ------------------------ 统一渲染入口 ------------------------ */
+
+  function clearAutoAssistTimer() {
+    if (autoAssistTimer) {
+      clearTimeout(autoAssistTimer);
+      autoAssistTimer = null;
+    }
+  }
+
+  function syncAssistUI() {
+    if (el.chkAutoWin) el.chkAutoWin.checked = !!assistState.autoWin;
+    if (el.chkNoCall) el.chkNoCall.checked = !!assistState.noCall;
+    if (el.chkAutoTsumogiri) el.chkAutoTsumogiri.checked = !!assistState.autoTsumogiri;
+    if (el.assistActiveDot) {
+      const anyOn = assistState.autoWin || assistState.noCall || assistState.autoTsumogiri;
+      el.assistActiveDot.classList.toggle('hidden', !anyOn);
+    }
+  }
+
+  function resetAssistState() {
+    clearAutoAssistTimer();
+    lastAutoAssistKey = null;
+    assistState.autoWin = false;
+    assistState.noCall = false;
+    assistState.autoTsumogiri = false;
+    syncAssistUI();
+  }
+
+  function scheduleAutoAssist(state) {
+    clearAutoAssistTimer();
+    if (!state || appMode === 'hall' || state.auto) return;
+    if (state.phase === 'DISCARD_SETTLING' || state.phase === 'ROUND_END' || gatedDrawDiscardUid !== null) return;
+
+    const viewerSeat = state.viewerSeat || 0;
+    const me = state.players && state.players[viewerSeat];
+
+    if (state.phase === 'CALL_WAIT' && state.callOptions) {
+      const co = state.callOptions;
+      const discardUid = state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : 'x';
+      const key = `call_${state.roundLabel || ''}_${discardUid}_${state.decisionId || 0}`;
+      if (assistState.autoWin && co.canRon) {
+        if (lastAutoAssistKey === key) return;
+        lastAutoAssistKey = key;
+        autoAssistTimer = setTimeout(() => {
+          autoAssistTimer = null;
+          if (assistState.autoWin) sendAction({ type: 'call', callType: 'ron' });
+        }, 240);
+      } else if (assistState.noCall && !co.canRon && (co.canPon || co.canDaiminkan)) {
+        if (lastAutoAssistKey === key) return;
+        lastAutoAssistKey = key;
+        autoAssistTimer = setTimeout(() => {
+          autoAssistTimer = null;
+          if (assistState.noCall) sendAction({ type: 'call', callType: 'skip' });
+        }, 240);
+      }
+      return;
+    }
+
+    if (!state.mustDiscardAfterPon && state.phase === 'TURN' && state.currentSeat === viewerSeat && me && Array.isArray(me.hand) && me.hand.length % 3 === 2) {
+      const drawnTile = me.hand[me.hand.length - 1];
+      const key = `turn_${state.roundLabel || ''}_${state.wallRemain}_${drawnTile ? drawnTile.uid : 'x'}_${state.decisionId || 0}`;
+      const canTsumo = !!(state.turnActions && state.turnActions.canTsumo);
+      if (assistState.autoWin && canTsumo) {
+        if (lastAutoAssistKey === key) return;
+        lastAutoAssistKey = key;
+        autoAssistTimer = setTimeout(() => {
+          autoAssistTimer = null;
+          if (assistState.autoWin) sendAction({ type: 'tsumo' });
+        }, 260);
+      } else if (assistState.autoTsumogiri && !canTsumo && drawnTile) {
+        if (lastAutoAssistKey === key) return;
+        lastAutoAssistKey = key;
+        autoAssistTimer = setTimeout(() => {
+          autoAssistTimer = null;
+          if (!assistState.autoTsumogiri || !el.hands[0] || !el.fxLayer) return;
+          const lastBtn = el.hands[0].querySelector(`.hand-tile[data-tile-uid="${drawnTile.uid}"]`) || el.hands[0].querySelector('.hand-tile:last-child');
+          if (lastBtn) {
+            const fxRect = el.fxLayer.getBoundingClientRect();
+            const btnRect = lastBtn.getBoundingClientRect();
+            pendingDiscardOrigin = {
+              tileUid: drawnTile.uid,
+              x: btnRect.left - fxRect.left + btnRect.width / 2,
+              y: btnRect.top - fxRect.top + btnRect.height / 2,
+              width: btnRect.width,
+              height: btnRect.height
+            };
+          }
+          selectedTileUid = null;
+          updateWaitPreview(null, null);
+          sendAction({ type: 'discard', tileUid: drawnTile.uid });
+        }, 380);
+      }
+    }
+  }
+
+  function resetTableAnimState() {
+    gatedDrawDiscardUid = null;
+    lastSettledDiscardUid = null;
+    pendingDiscardOrigin = null;
+    lastAnimatedDiscardUid = null;
+    lastOwnHandSig = null;
+    prevOwnHandSnapshot = null;
+    lastOppHandSigs = [null, null, null, null];
+    prevOppHandCounts = [null, null, null, null];
+    lastRenderedRoundLabel = null;
+    lastCallPromptKey = null;
+    lastMeldSigs = [null, null, null, null];
+    prevMeldSnap = [null, null, null, null];
+    prevBadgeScores = [null, null, null, null];
+    for (let i = 0; i < 4; i++) {
+      if (scoreMergeTimers[i]) {
+        clearTimeout(scoreMergeTimers[i]);
+        scoreMergeTimers[i] = null;
+      }
+      if (el.seatBadgeDeltaHosts[i]) el.seatBadgeDeltaHosts[i].innerHTML = '';
+    }
+    clearAutoAssistTimer();
+    lastAutoAssistKey = null;
+    finishAllDiscardAnims(true);
+  }
+
+  function shouldGateNextDraw(rawState) {
+    if (!rawState || rawState.phase !== 'TURN') return false;
+    const info = rawState.lastDiscardInfo;
+    if (!info || !info.tile) return false;
+    const uid = info.tile.uid;
+    if (uid === lastSettledDiscardUid) return false;
+    const fromSeat = info.seat;
+    if (rawState.currentSeat !== (fromSeat + 1) % 4) return false;
+    const fromPlayer = rawState.players && rawState.players[fromSeat];
+    if (!fromPlayer || !Array.isArray(fromPlayer.discards)) return false;
+    const stillInRiver = fromPlayer.discards.some(d => !d.called && d.tile && d.tile.uid === uid);
+    if (!stillInRiver) return false;
+    const nextPlayer = rawState.players[rawState.currentSeat];
+    if (!nextPlayer) return false;
+    const nextCount = Array.isArray(nextPlayer.hand) ? nextPlayer.hand.length : (nextPlayer.handCount || 0);
+    if (nextCount % 3 !== 2) return false;
+    return uid !== lastAnimatedDiscardUid || activeDiscardAnims.has(uid);
+  }
+
+  function buildPreDrawDisplayState(rawState) {
+    const drawSeat = rawState.currentSeat;
+    return Object.assign({}, rawState, {
+      phase: 'DISCARD_SETTLING',
+      wallRemain: (rawState.wallRemain || 0) + 1,
+      turnActions: null,
+      callOptions: null,
+      players: rawState.players.map((p, idx) => {
+        if (!p || idx !== drawSeat) return p;
+        const count = Array.isArray(p.hand) ? p.hand.length : (p.handCount || 0);
+        return Object.assign({}, p, {
+          hand: Array.isArray(p.hand) ? p.hand.slice(0, Math.max(0, p.hand.length - 1)) : p.hand,
+          handCount: Math.max(0, count - 1)
+        });
+      })
+    });
+  }
+
+  function renderTableState(rawState) {
+    if (!rawState) return;
+    latestRawState = rawState;
+
+    if (rawState.roundLabel !== lastRenderedRoundLabel) {
+      resetTableAnimState();
+      resetAssistState();
+      lastRenderedRoundLabel = rawState.roundLabel;
+      if (appMode !== 'hall' && AudioAPI) AudioAPI.playRoundStart();
+    }
+
+    let state = rawState;
+    if (shouldGateNextDraw(rawState)) {
+      gatedDrawDiscardUid = rawState.lastDiscardInfo.tile.uid;
+      state = buildPreDrawDisplayState(rawState);
+    } else if (gatedDrawDiscardUid !== null) {
+      gatedDrawDiscardUid = null;
+    }
+
+    const viewerSeat = state.viewerSeat || 0;
+    const latestDiscardUid = state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : null;
+
+    renderConsoleAndBadges(state);
+    renderOwnHand(state);
+
+    if (Array.isArray(state.roundHistory) && state.roundHistory.length > 0) {
+      lastMatchSnapshot = {
+        players: state.players.map(p => ({ name: p ? p.name : '玩家', score: p ? Number(p.score) || 0 : 0 })),
+        roundHistory: state.roundHistory.slice()
+      };
+    }
+
+    for (let rel = 0; rel < 4; rel++) {
+      const abs = (viewerSeat + rel) % 4;
+      const p = state.players[abs];
+      if (!p) continue;
+
+      if (rel !== 0) {
+        const handCount = Array.isArray(p.hand) ? p.hand.length : (p.handCount || 0);
+        renderOpponentHand(el.hands[rel], handCount, rel, state.roundLabel, state.mustDiscardAfterPon && abs === state.currentSeat);
+      }
+
+      const meldStrip = el.melds[rel];
+      const melds = p.melds || [];
+      const meldSig = melds.map(m => `${m.kind}:${m.kanType || ''}:${(m.tiles || []).map(t => t.uid).join('.')}`).join('|');
+      if (meldSig !== lastMeldSigs[rel]) {
+        const prevSnap = prevMeldSnap[rel];
+        meldStrip.innerHTML = '';
+        melds.forEach((m, meldIdx) => {
+          const groupEl = buildMeldGroupEl(m, abs, viewerSeat);
+          meldStrip.appendChild(groupEl);
+          if (prevSnap) {
+            const isNew = meldIdx >= prevSnap.count;
+            const isKakanUpgrade = !isNew && (m.tiles || []).length > (prevSnap.tileCounts[meldIdx] || 0);
+            if (isNew || isKakanUpgrade) {
+              groupEl.classList.add('meld-just-formed');
+              if (typeof groupEl.animate === 'function') {
+                const offset = isKakanUpgrade
+                  ? 'scale(1.18)'
+                  : (rel === 0 ? 'translateY(-14px) scale(1.12)' :
+                    (rel === 2 ? 'translateY(14px) scale(1.12)' :
+                    (rel === 1 ? 'translateX(-14px) scale(1.12)' : 'translateX(14px) scale(1.12)')));
+                groupEl.animate([
+                  { transform: offset, opacity: 0.35 },
+                  { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+                ], {
+                  duration: isKakanUpgrade ? 260 : 280,
+                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  fill: 'none'
+                });
+              }
+              setTimeout(() => groupEl.classList.remove('meld-just-formed'), 650);
+            }
+          }
+        });
+        lastMeldSigs[rel] = meldSig;
+        prevMeldSnap[rel] = { count: melds.length, tileCounts: melds.map(m => (m.tiles || []).length) };
+      }
+
+      renderRiver(el.rivers[rel], p.discards || [], rel, latestDiscardUid);
+    }
+
+    renderActionBar(state);
+    syncTenpaiIndicator(state);
+    if (el.furitenBadge) {
+      const meP = state.players[viewerSeat];
+      el.furitenBadge.classList.toggle('hidden', !(state.phase !== 'ROUND_END' && meP && meP.tempFuriten));
+    }
+    syncTurnClock(state);
+    syncBackHallButton();
+    syncDiscardAnimation(rawState);
+    if (hoveredTileId !== null) applySameTileHighlight(hoveredTileId);
+    scheduleAutoAssist(state);
+
+    if (rawState.phase === 'ROUND_END' && rawState.lastRoundResult) {
+      if (rawState.lastRoundReplay && rawState.lastRoundReplay.id !== lastSavedReplayId) {
+        lastSavedReplayId = rawState.lastRoundReplay.id;
+        saveRoundToMatchStorage(rawState.lastRoundReplay);
+      }
+      if (el.btnWallCommit) {
+        lastActiveCommit = rawState.wallCommitment || (rawState.lastRoundReplay && rawState.lastRoundReplay.fair ? rawState.lastRoundReplay.fair.commitment : '') || lastActiveCommit;
+        el.btnWallCommit.classList.toggle('hidden', !lastActiveCommit || inReplayMode);
+      }
+      resetAssistState();
+      el.waitBar.classList.add('hidden');
+      el.btnTenpaiInfo.classList.add('hidden');
+      if (el.furitenBadge) el.furitenBadge.classList.add('hidden');
+      const res = rawState.lastRoundResult;
+      const roundKey = `${rawState.roundLabel}_${res.type}_${res.nextDealerSeat}`;
+
+      // 弹窗已展开时立即刷新（用于联机实时更新准备人数）
+      if (!el.roundModal.classList.contains('hidden') && lastShownRoundKey === roundKey) {
+        renderRoundModal(rawState);
+      } else if (pendingRoundModalKey !== roundKey) {
+        pendingRoundModalKey = roundKey;
+        // 先弹大字「自摸 / 胡 / 抢杠 / 流局」，停顿 0.6 秒后再弹出结算界面
+        if (res.type === 'win') {
+          const wLabel = res.isTsumo ? '自摸' : '胡';
+          const winSeat = res.winners && res.winners[0] ? res.winners[0].seat : null;
+          showCallSplash(wLabel, 'win', 1100, winSeat);
+        } else {
+          showCallSplash('流局', 'draw', 1000, null);
+        }
+        clearTimeout(roundModalDelayTimer);
+        roundModalDelayTimer = setTimeout(() => {
+          roundModalDelayTimer = null;
+          if (pendingRoundModalKey === roundKey && appMode !== 'hall') renderRoundModal(latestRawState || rawState);
+        }, 600);
+      }
+    } else {
+      if (el.btnWallCommit) {
+        lastActiveCommit = rawState.wallCommitment || '';
+        el.btnWallCommit.classList.toggle('hidden', !lastActiveCommit || inReplayMode);
+      }
+      clearTimeout(roundModalDelayTimer);
+      roundModalDelayTimer = null;
+      pendingRoundModalKey = null;
+      el.roundModal.classList.add('hidden');
+      lastShownRoundKey = null;
+    }
+  }
+
+  /* ------------------------ 出牌飞行与停顿归位动画 ------------------------ */
+
+  function getSeatAngle(relSeat) {
+    if (relSeat === 1) return -90;
+    if (relSeat === 2) return 180;
+    if (relSeat === 3) return 90;
+    return 0;
+  }
+
+  function getStagedOffset(relSeat) {
+    const compact = window.innerHeight <= 540 || window.innerWidth <= 680;
+    const ox = compact ? 5 : 8;
+    const oy = compact ? 6 : 10;
+    if (relSeat === 1) return { dx: oy, dy: -ox };
+    if (relSeat === 2) return { dx: -ox, dy: -oy };
+    if (relSeat === 3) return { dx: -oy, dy: ox };
+    return { dx: ox, dy: oy };
+  }
+
+  const DISCARD_FLY_MS = 170;
+  const DISCARD_PAUSE_MS = 440;
+  const DISCARD_SETTLE_MS = 160;
+  const SHADOW_STAGED = '0 10px 20px rgba(10, 26, 36, 0.42), 0 0 12px rgba(245, 158, 11, 0.72)';
+  const SHADOW_LATEST = '0 0 12px rgba(245, 158, 11, 0.85)';
+  const SHADOW_NORMAL = '0 2px 3px rgba(0, 0, 0, 0.44)';
+
+  function releaseGatedDraw(uid) {
+    lastSettledDiscardUid = uid;
+    if (gatedDrawDiscardUid === uid) {
+      gatedDrawDiscardUid = null;
+      if (latestRawState && appMode !== 'hall') {
+        renderTableState(latestRawState);
+        if (appMode === 'local') scheduleLocalAI();
+      }
+    }
+  }
+
+  function finishDiscardAnim(uid, immediateReveal = true) {
+    lastSettledDiscardUid = uid;
+    const anim = activeDiscardAnims.get(uid);
+    if (anim) {
+      anim.disposed = true;
+      if (anim.pauseTimer) { clearTimeout(anim.pauseTimer); anim.pauseTimer = null; }
+      if (anim.settleTimer) { clearTimeout(anim.settleTimer); anim.settleTimer = null; }
+      if (anim.webAnim) {
+        try { anim.webAnim.cancel(); } catch (_) {}
+        anim.webAnim = null;
+      }
+    }
+    if (immediateReveal && el.mahjongTable) {
+      const cell = el.mahjongTable.querySelector(`.rv-cell[data-tile-uid="${uid}"]`);
+      if (cell) cell.classList.remove('rv-anim-hidden');
+    }
+    if (anim) {
+      if (anim.el) anim.el.remove();
+      activeDiscardAnims.delete(uid);
+    }
+    if (gatedDrawDiscardUid === uid) {
+      gatedDrawDiscardUid = null;
+      if (latestRawState && appMode !== 'hall') {
+        renderTableState(latestRawState);
+        if (appMode === 'local') scheduleLocalAI();
+      }
+    }
+  }
+
+  function finishAllDiscardAnims(immediateReveal = true) {
+    for (const uid of Array.from(activeDiscardAnims.keys())) {
+      finishDiscardAnim(uid, immediateReveal);
+    }
+    if (immediateReveal && el.mahjongTable) {
+      el.mahjongTable.querySelectorAll('.rv-anim-hidden').forEach(node => {
+        node.classList.remove('rv-anim-hidden');
+      });
+    }
+  }
+
+  function settleDiscardAnim(anim) {
+    if (!anim || anim.disposed || anim.stage === 'settling') return;
+    if (anim.pauseTimer) { clearTimeout(anim.pauseTimer); anim.pauseTimer = null; }
+
+    const targetCell = el.mahjongTable && el.mahjongTable.querySelector(`.rv-cell[data-tile-uid="${anim.uid}"]`);
+    if (!targetCell) {
+      finishDiscardAnim(anim.uid, true);
+      return;
+    }
+
+    const fxRect = el.fxLayer.getBoundingClientRect();
+    const tr = targetCell.getBoundingClientRect();
+    const tx = tr.left - fxRect.left + tr.width / 2;
+    const ty = tr.top - fxRect.top + tr.height / 2;
+
+    let curX = anim.stagedX;
+    let curY = anim.stagedY;
+    let curScaleX = 1;
+    let curScaleY = 1;
+    if (anim.stage === 'flying' && anim.webAnim) {
+      const timing = anim.webAnim.effect && typeof anim.webAnim.effect.getComputedTiming === 'function'
+        ? anim.webAnim.effect.getComputedTiming()
+        : null;
+      const p = Math.max(0, Math.min(1, timing && timing.progress != null ? timing.progress : 1));
+      curX = anim.sx + (anim.stagedX - anim.sx) * p;
+      curY = anim.sy + (anim.stagedY - anim.sy) * p;
+      curScaleX = anim.startScaleX + (1 - anim.startScaleX) * p;
+      curScaleY = anim.startScaleY + (1 - anim.startScaleY) * p;
+    }
+
+    anim.stage = 'settling';
+    const isLatest = targetCell.classList.contains('rv-latest');
+    anim.el.classList.toggle('is-latest', isLatest);
+    const endShadow = isLatest ? SHADOW_LATEST : SHADOW_NORMAL;
+
+    if (anim.webAnim) {
+      try { anim.webAnim.cancel(); } catch (_) {}
+      anim.webAnim = null;
+    }
+
+    if (typeof anim.el.animate !== 'function') {
+      finishDiscardAnim(anim.uid, true);
+      return;
+    }
+
+    anim.webAnim = anim.el.animate([
+      {
+        transform: `translate3d(${curX}px, ${curY}px, 0) rotate(${anim.angle}deg) scale(${curScaleX}, ${curScaleY})`,
+        boxShadow: SHADOW_STAGED
+      },
+      {
+        transform: `translate3d(${tx}px, ${ty}px, 0) rotate(${anim.angle}deg) scale(1, 1)`,
+        boxShadow: endShadow
+      }
+    ], {
+      duration: DISCARD_SETTLE_MS,
+      easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+      fill: 'forwards'
+    });
+
+    anim.webAnim.finished.then(() => {
+      if (!anim.disposed) finishDiscardAnim(anim.uid, true);
+    }, () => {});
+
+    anim.settleTimer = setTimeout(() => {
+      if (!anim.disposed) finishDiscardAnim(anim.uid, true);
+    }, DISCARD_SETTLE_MS + 100);
+  }
+
+  function startDiscardAnim(state, discardInfo) {
+    const tile = discardInfo && discardInfo.tile;
+    if (!tile || !el.fxLayer || !el.mahjongTable) {
+      if (tile) releaseGatedDraw(tile.uid);
+      return;
+    }
+    const targetCell = el.mahjongTable.querySelector(`.rv-cell[data-tile-uid="${tile.uid}"]`);
+    if (!targetCell) {
+      releaseGatedDraw(tile.uid);
+      return;
+    }
+
+    const fxRect = el.fxLayer.getBoundingClientRect();
+    if (!fxRect.width) {
+      releaseGatedDraw(tile.uid);
+      return;
+    }
+
+    const viewerSeat = state.viewerSeat || 0;
+    const relSeat = (discardInfo.seat - viewerSeat + 4) % 4;
+    const tr = targetCell.getBoundingClientRect();
+    const tx = tr.left - fxRect.left + tr.width / 2;
+    const ty = tr.top - fxRect.top + tr.height / 2;
+    const rvW = (relSeat === 1 || relSeat === 3) ? tr.height : tr.width;
+    const rvH = (relSeat === 1 || relSeat === 3) ? tr.width : tr.height;
+
+    let sx;
+    let sy;
+    let startScaleX = 1;
+    let startScaleY = 1;
+    if (relSeat === 0 && pendingDiscardOrigin && pendingDiscardOrigin.tileUid === tile.uid) {
+      sx = pendingDiscardOrigin.x;
+      sy = pendingDiscardOrigin.y;
+      if (rvW > 0 && pendingDiscardOrigin.width > 0) {
+        startScaleX = Math.max(1, Math.min(2.5, pendingDiscardOrigin.width / rvW));
+      }
+      if (rvH > 0 && pendingDiscardOrigin.height > 0) {
+        startScaleY = Math.max(1, Math.min(2.5, pendingDiscardOrigin.height / rvH));
+      }
+      pendingDiscardOrigin = null;
+    } else {
+      const handEl = el.hands[relSeat];
+      const hr = handEl ? handEl.getBoundingClientRect() : fxRect;
+      sx = hr.left - fxRect.left + hr.width / 2;
+      sy = hr.top - fxRect.top + hr.height / 2;
+    }
+
+    const { dx, dy } = getStagedOffset(relSeat);
+    const angle = getSeatAngle(relSeat);
+    const stagedX = tx + dx;
+    const stagedY = ty + dy;
+
+    targetCell.classList.add('rv-anim-hidden');
+
+    const floater = document.createElement('div');
+    floater.className = 'fx-discard-tile is-latest';
+    floater.dataset.tileId = String(tile.id);
+    const img = document.createElement('img');
+    img.src = tileSvgSrc(tile.id);
+    img.alt = YH.tileName(tile.id);
+    img.draggable = false;
+    floater.appendChild(img);
+    el.fxLayer.appendChild(floater);
+
+    const anim = {
+      uid: tile.uid,
+      relSeat,
+      el: floater,
+      stage: state.phase === 'CALL_WAIT' ? 'holding_call' : 'flying',
+      sx,
+      sy,
+      startScaleX,
+      startScaleY,
+      stagedX,
+      stagedY,
+      angle,
+      webAnim: null,
+      pauseTimer: null,
+      settleTimer: null,
+      disposed: false
+    };
+    activeDiscardAnims.set(tile.uid, anim);
+
+    if (typeof floater.animate !== 'function') {
+      finishDiscardAnim(tile.uid, true);
+      return;
+    }
+
+    if (AudioAPI) AudioAPI.playTileDiscard();
+
+    anim.webAnim = floater.animate([
+      {
+        transform: `translate3d(${sx}px, ${sy}px, 0) rotate(${angle}deg) scale(${startScaleX}, ${startScaleY})`,
+        boxShadow: SHADOW_STAGED
+      },
+      {
+        transform: `translate3d(${stagedX}px, ${stagedY}px, 0) rotate(${angle}deg) scale(1, 1)`,
+        boxShadow: SHADOW_STAGED
+      }
+    ], {
+      duration: DISCARD_FLY_MS,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    });
+
+    anim.webAnim.finished.then(() => {
+      if (anim.disposed || anim.stage === 'settling') return;
+      if (anim.stage === 'holding_call') return;
+      anim.stage = 'holding_pause';
+      anim.pauseTimer = setTimeout(() => {
+        if (!anim.disposed) settleDiscardAnim(anim);
+      }, DISCARD_PAUSE_MS);
+    }, () => {});
+  }
+
+  function syncDiscardAnimation(state) {
+    const info = state && state.lastDiscardInfo;
+    const uid = info && info.tile ? info.tile.uid : null;
+    if (uid === null || state.phase === 'ROUND_END') {
+      gatedDrawDiscardUid = null;
+      finishAllDiscardAnims(true);
+      lastAnimatedDiscardUid = null;
+      return;
+    }
+
+    for (const other of Array.from(activeDiscardAnims.values())) {
+      const cell = el.mahjongTable && el.mahjongTable.querySelector(`.rv-cell[data-tile-uid="${other.uid}"]`);
+      if (!cell) {
+        finishDiscardAnim(other.uid, true);
+      } else if (other.uid !== uid) {
+        other.el.classList.remove('is-latest');
+        if (other.stage !== 'settling') settleDiscardAnim(other);
+      }
+    }
+
+    if (uid !== lastAnimatedDiscardUid) {
+      lastAnimatedDiscardUid = uid;
+      startDiscardAnim(state, info);
+      return;
+    }
+
+    const anim = activeDiscardAnims.get(uid);
+    if (anim) {
+      if (state.phase === 'CALL_WAIT') {
+        if (anim.stage !== 'settling') {
+          anim.stage = 'holding_call';
+          if (anim.pauseTimer) { clearTimeout(anim.pauseTimer); anim.pauseTimer = null; }
+        }
+      } else if (anim.stage === 'holding_call') {
+        settleDiscardAnim(anim);
+      }
+    }
+  }
+
+  /* ------------------------ 本地人机模式 ------------------------ */
+
+  function buildLocalState() {
+    const g = localGame;
+    if (!g) return null;
+    const viewerSeat = 0;
+    return {
+      viewerSeat,
+      roundLabel: g.getRoundLabel(),
+      wallRemain: g.liveWall.length,
+      dealerSeat: g.dealerSeat,
+      currentSeat: g.currentSeat,
+      mustDiscardAfterPon: g.mustDiscardAfterPon,
+      phase: g.phase,
+      lastDiscardInfo: g.lastDiscardInfo,
+      players: g.players.map((p, idx) => ({
+        seat: p.seat,
+        name: p.name,
+        avatar: idx === 0 ? profile.avatar : AI_DEFAULT_AVATARS[(idx - 1) % AI_DEFAULT_AVATARS.length],
+        micOn: idx === 0 ? micActive : false,
+        score: p.score,
+        tempFuriten: !!p.tempFuriten,
+        isHuman: p.isHuman,
+        hand: p.hand,
+        handCount: p.hand.length,
+        melds: p.melds,
+        discards: p.discards
+      })),
+      turnActions: g.phase === 'TURN' && g.currentSeat === viewerSeat ? g.getAvailableTurnActions(viewerSeat) : null,
+      callOptions: (() => {
+        if (g.phase !== 'CALL_WAIT' || !g.pendingCall) return null;
+        if (g.pendingCall.responses[viewerSeat]) return null;
+        const opt = g.getCallOptionsForSeat(viewerSeat);
+        return opt ? Object.assign({}, opt, { isChankan: g.pendingCall.kind === 'chankan' }) : null;
+      })(),
+      lastRoundResult: g.lastRoundResult,
+      wallCommitment: g.wallBundle ? g.wallBundle.commitment : null,
+      lastRoundReplay: g.phase === 'ROUND_END' ? (g.lastRoundReplay || null) : null,
+      roundHistory: Array.isArray(g.roundHistory) ? g.roundHistory.slice() : []
+    };
+  }
+
+  function renderLocalState() {
+    if (!localGame) return;
+    renderTableState(buildLocalState());
+  }
+
+  function scheduleLocalAI() {
+    clearLocalTimer();
+    if (!localGame || appMode !== 'local' || localGame.phase === 'ROUND_END') return;
+    if (gatedDrawDiscardUid !== null) return;
+
+    if (localGame.phase === 'CALL_WAIT' && localGame.pendingCall) {
+      const hasPendingAI = localGame.pendingCall.waiters.some(w =>
+        !localGame.players[w.seat].isHuman && !localGame.pendingCall.responses[w.seat]
+      );
+      if (hasPendingAI) {
+        localAiTimer = setTimeout(() => {
+          localGame.submitPendingAIResponses();
+          renderLocalState();
+          scheduleLocalAI();
+        }, AI_CALL_MS);
+      }
+      return;
+    }
+
+    if (localGame.phase === 'TURN' && !localGame.players[localGame.currentSeat].isHuman) {
+      localAiTimer = setTimeout(() => {
+        localGame.stepAI();
+        renderLocalState();
+        scheduleLocalAI();
+      }, AI_AFTER_DRAW_MS);
+    }
+  }
+
+  function startLocalGame() {
+    clearLocalTimer();
+    closeOnlineStream();
+    stopVoiceSession(false);
+    onlineRoomId = null;
+    appMode = 'local';
+    selectedTileUid = null;
+    hoveredTileId = null;
+    lastShownRoundKey = null;
+    lastMatchSnapshot = null;
+    latestRawState = null;
+    resetTableAnimState();
+    resetAssistState();
+    chatHistory = [];
+    chatUnread = 0;
+    el.chatUnreadBadge.classList.add('hidden');
+    renderChatMessages();
+
+    localGame = new YH.Game({
+      humanSeat: 0,
+      names: [profile.nickname, '雀士·南', '雀士·西', '雀士·北'],
+      onEvent: ev => {
+        if (ev.type === 'call') {
+          let label = ev.label || '';
+          if (ev.callType === 'kan') label = '杠';
+          else if (ev.callType === 'ron') label = '胡';
+          else if (ev.callType === 'tsumo') label = '自摸';
+          const isWin = ev.callType === 'ron' || ev.callType === 'tsumo';
+          showCallSplash(label, isWin ? 'win' : 'call', 1050, ev.seat);
+        } else if (ev.type === 'toast' && ev.label) {
+          if (ev.label.includes('暗杠') || ev.label.includes('补杠')) showCallSplash('杠', 'call', 1050, ev.seat);
+          else if (ev.label.includes('前烧')) showCallSplash('烧庄', 'call', 1050, ev.seat);
+        }
+      }
+    });
+
+    setActiveView('table');
+    renderLocalState();
+    pushMatchHistoryGuard();
+    scheduleLocalAI();
+  }
+
+  /* ------------------------ 联机好友房模式 ------------------------ */
+
+  let backendAwake = false;
+  let backendWakePromise = null;
+
+  function setWakeBanner(visible, text) {
+    if (!el.serverWakeBanner) return;
+    if (text && el.serverWakeText) el.serverWakeText.textContent = text;
+    el.serverWakeBanner.classList.toggle('hidden', !visible);
+  }
+
+  async function probeBackendHealth(timeoutMs = 8000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(apiUrl('/health'), {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      return resp.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  function ensureBackendReady({ interactive = false } = {}) {
+    if (backendAwake) return Promise.resolve(true);
+    if (interactive) {
+      setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
+      showToast('正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…', 3200);
+    }
+    if (backendWakePromise) return backendWakePromise;
+
+    backendWakePromise = (async () => {
+      const startTs = Date.now();
+      const maxWaitMs = 70000;
+      const slowTimer = setTimeout(() => {
+        if (!backendAwake) {
+          setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
+        }
+      }, 1200);
+
+      try {
+        while (Date.now() - startTs < maxWaitMs) {
+          const ok = await probeBackendHealth(8000);
+          if (ok) {
+            backendAwake = true;
+            setWakeBanner(false);
+            loadAvailableAudioFiles();
+            return true;
+          }
+          if (!backendAwake) {
+            setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
+          }
+          await new Promise(r => setTimeout(r, 2500));
+        }
+        setWakeBanner(true, '联机服务器暂未响应，点击创建/加入房间时会自动重试（人机对战不受影响）');
+        return false;
+      } finally {
+        clearTimeout(slowTimer);
+        backendWakePromise = null;
+      }
+    })();
+
+    return backendWakePromise;
+  }
+
+  async function apiPost(path, payload = {}) {
+    if (sessionId) payload = { roomId: onlineRoomId, clientId: onlineClientId, sessionId, ...payload };
+    const resp = await fetch(apiUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      if ([403, 404].includes(resp.status) && sessionId && payload.sessionId === sessionId && path !== '/api/room/start') {
+        resetRoom();
+      }
+      throw new Error(data.error || `请求失败 (${resp.status})`);
+    }
+    return data;
+  }
+
+  function renderWaitingRoom(roomInfo) {
+    onlineLastMeta = roomInfo;
+    el.waitRoomCode.textContent = roomInfo.roomId;
+    onlineIsHost = roomInfo.hostClientId === onlineClientId;
+    for (let i = 0; i < 4; i++) {
+      const seat = roomInfo.seats[i];
+      const box = el.waitSeats[i];
+      box.innerHTML = '';
+      box.classList.toggle('occupied', !!seat);
+
+      const left = document.createElement('span');
+      left.className = 'wait-seat-left';
+      if (seat) {
+        const av = document.createElement('img');
+        av.className = 'wait-seat-avatar';
+        av.src = seat.avatar || './img/avatars/av1.svg';
+        av.alt = '';
+        left.appendChild(av);
+      }
+      const wind = document.createElement('span');
+      wind.className = 'wait-seat-wind';
+      wind.textContent = WINDS[i];
+      const nm = document.createElement('span');
+      nm.textContent = seat ? seat.name : '空位（补 AI）';
+      left.appendChild(wind);
+      left.appendChild(nm);
+
+      const tag = document.createElement('span');
+      tag.className = 'wait-seat-tag';
+      if (seat) {
+        if (!seat.connected) tag.textContent = '重连中';
+        else if (seat.clientId === roomInfo.hostClientId) { tag.textContent = '房主'; tag.classList.add('host'); }
+        else if (seat.ready) { tag.textContent = '已准备'; tag.classList.add('host'); }
+        else tag.textContent = seat.connected ? '未准备' : '重连中';
+      } else tag.textContent = 'AI';
+      box.appendChild(left);
+      box.appendChild(tag);
+    }
+
+    const allReady = streamReady && roomInfo.canStart;
+    const offline = roomInfo.seats.some(s => s && !s.connected);
+    el.waitingStatus.textContent = !streamReady ? '正在连接房间…' : offline ? '等待重连，掉线座位保留 30 秒'
+      : allReady ? '真人已全部准备，空位由 AI 补齐' : '所有真人准备后，房主即可开局';
+    el.btnReadyRoom.disabled = !streamReady;
+    const mySeat = roomInfo.seats.find(s => s && s.clientId === onlineClientId);
+    el.btnStartRoom.classList.toggle('hidden', !onlineIsHost);
+    el.btnReadyRoom.classList.toggle('hidden', onlineIsHost);
+    if (onlineIsHost) {
+      el.btnStartRoom.disabled = !allReady;
+      el.btnStartRoom.textContent = allReady ? '开始对局' : '等待全员准备';
+    } else if (mySeat) {
+      el.btnReadyRoom.textContent = mySeat.ready ? '取消准备' : '准备';
+    }
+  }
+
+  function connectOnlineStream(roomId) {
+    closeOnlineStream();
+    const url = apiUrl('/api/room/stream?' + new URLSearchParams({ roomId, clientId: onlineClientId, sessionId }));
+    const es = new EventSource(url);
+    onlineEventSource = es;
+    es.addEventListener('heartbeat', () => {
+      if (onlineEventSource === es) apiPost('/api/room/heartbeat').catch(() => {});
+    });
+    for (const event of ['replaced', 'expired']) {
+      es.addEventListener(event, () => {
+        if (onlineEventSource !== es) return;
+        resetRoom();
+        showToast(event === 'replaced' ? '牌桌已在其他页面打开' : '房间或座位已过期，请重新加入');
+      });
+    }
+
+    es.addEventListener('room', e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (onlineEventSource !== es) return;
+        const reconnected = !streamReady;
+        streamReady = true;
+        onlineLastMeta = msg;
+        if (reconnected && (micActive || msg.seats[onlineSeat]?.micOn)) publishMic();
+        syncPeers();
+        if (msg.status === 'WAITING') {
+          setActiveView('waiting');
+          renderWaitingRoom(msg);
+        } else if (msg.status === 'PLAYING' && msg.state) {
+          onlineSeat = msg.state.viewerSeat;
+          onlineIsHost = msg.hostClientId === onlineClientId;
+          onlineLastState = msg.state;
+          if (msg.state.splashEvent && msg.state.splashEvent.seq > lastSeenSplashSeq) {
+            lastSeenSplashSeq = msg.state.splashEvent.seq;
+            showCallSplash(
+              msg.state.splashEvent.label,
+              msg.state.splashEvent.kind,
+              1050,
+              msg.state.splashEvent.seat
+            );
+          }
+          setActiveView('table');
+          if (!inReplayMode) {
+            renderTableState(msg.state);
+          } else if (msg.state.phase === 'ROUND_END' && msg.state.lastRoundReplay && msg.state.lastRoundReplay.id !== lastSavedReplayId) {
+            lastSavedReplayId = msg.state.lastRoundReplay.id;
+            saveRoundToMatchStorage(msg.state.lastRoundReplay);
+          }
+          if (msg.state.phase !== 'ROUND_END') pushMatchHistoryGuard();
+        }
+      } catch (err) {
+        console.error('SSE 解析失败:', err);
+      }
+    });
+
+    es.addEventListener('chat', e => {
+      try {
+        receiveChatMessage(JSON.parse(e.data), true);
+      } catch (_) {}
+    });
+
+    es.addEventListener('emote', e => {
+      try {
+        receiveEmoteMessage(JSON.parse(e.data));
+      } catch (_) {}
+    });
+
+    es.addEventListener('interact', e => {
+      try {
+        const iv = JSON.parse(e.data);
+        playInteractionFx(iv.fromSeat, iv.targetSeat, iv.propId);
+      } catch (_) {}
+    });
+
+    es.addEventListener('chat_history', e => {
+      try {
+        chatHistory = JSON.parse(e.data) || [];
+        renderChatMessages();
+      } catch (_) {}
+    });
+
+    es.addEventListener('voice_state', e => {
+      try {
+        const vs = JSON.parse(e.data);
+        const rel = (vs.seat - onlineSeat + 4) % 4;
+        if (el.seatBadges[rel]) {
+          el.seatBadges[rel].classList.toggle('mic-on', !!vs.micOn);
+        }
+        const seat = onlineLastMeta?.seats[vs.seat];
+        if (seat && seat.clientId === vs.clientId) seat.micOn = !!vs.micOn;
+        if (onlineLastState?.players[vs.seat]) onlineLastState.players[vs.seat].micOn = !!vs.micOn;
+        if (!vs.micOn) closePeer(vs.clientId);
+        syncPeers();
+      } catch (_) {}
+    });
+
+    es.addEventListener('voice_signal', e => {
+      try {
+        handleIncomingVoiceSignal(JSON.parse(e.data)).catch(() => {});
+      } catch (_) {}
+    });
+
+    es.addEventListener('error', () => {
+      if (onlineEventSource !== es) return;
+      streamReady = false;
+      closeAllPeers();
+      stopTurnClock();
+      if (onlineLastMeta?.status === 'WAITING') renderWaitingRoom(onlineLastMeta);
+      el.btnNextRound.disabled = true;
+      if (!leaving) showToast('连接波动，正在重连...');
+      if (es.readyState === EventSource.CLOSED) {
+        setTimeout(() => { if (onlineEventSource === es) connectOnlineStream(roomId); }, 2500);
+      }
+    });
+  }
+
+  function createOnlineRoom() {
+    return enterRoom(null);
+  }
+
+  function joinOnlineRoom(roomId, silent = false) {
+    const clean = String(roomId || '').replace(/\D/g, '').slice(0, 6);
+    if (clean.length !== 6) {
+      el.joinError.textContent = '请输入 6 位数字房间号';
+      el.joinError.classList.remove('hidden');
+      return;
+    }
+    return enterRoom(clean, silent);
+  }
+
+  async function enterRoom(code, silent = false) {
+    if (entering || appMode !== 'hall') return;
+    entering = true;
+    const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin];
+    controls.forEach(b => { b.disabled = true; });
+    el.joinError.classList.add('hidden');
+    try {
+      if (!backendAwake) {
+        const ready = await ensureBackendReady({ interactive: !silent });
+        if (!ready) throw new Error('服务器正在唤醒或暂不可达，请稍后再试');
+      }
+      const data = await apiPost(code ? '/api/room/join' : '/api/room/create', {
+        clientId: onlineClientId, name: profile.nickname, avatar: profile.avatar,
+        ...(code ? { roomId: code } : { createId: onlineClientId + '-' + Date.now() })
+      });
+      clearLocalTimer();
+      stopVoiceSession(false);
+      localGame = null;
+      appMode = 'online';
+      onlineRoomId = data.roomId;
+      sessionId = data.sessionId;
+      onlineSeat = data.seat;
+      try {
+        sessionStorage.setItem(ACTIVE_ROOM_KEY, data.roomId);
+        const url = new URL(location.href);
+        url.searchParams.delete('room');
+        history.replaceState(history.state, '', url);
+      } catch (_) {}
+      chatHistory = [];
+      chatUnread = 0;
+      el.chatUnreadBadge.classList.add('hidden');
+      renderChatMessages();
+      el.joinModal.classList.add('hidden');
+      setActiveView('waiting');
+      renderWaitingRoom(data);
+      connectOnlineStream(data.roomId);
+      if (!code) showToast(`房间 ${data.roomId} 已创建`);
+    } catch (err) {
+      if (silent) {
+        try { sessionStorage.removeItem(ACTIVE_ROOM_KEY); } catch (_) {}
+      } else if (code) {
+        el.joinError.textContent = err.message || '加入房间失败';
+        el.joinError.classList.remove('hidden');
+      } else showToast(err.message || '创建房间失败');
+    } finally {
+      entering = false;
+      controls.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  function resetRoom() {
+    streamReady = false;
+    voiceRevision++;
+    closeOnlineStream();
+    stopTurnClock();
+    stopVoiceSession(false);
+    clearTimeout(roundModalDelayTimer);
+    clearTimeout(splashTimer);
+    el.callSplash.classList.add('hidden');
+    pendingRoundModalKey = lastShownRoundKey = latestTableState = latestRawState = null;
+    selectedTileUid = hoveredTileId = null;
+    resetTableAnimState();
+    resetAssistState();
+    lastSeenSplashSeq = 0;
+    lastSplashMeta = { text: '', ts: 0 };
+    try { sessionStorage.removeItem(ACTIVE_ROOM_KEY); } catch (_) {}
+    matchHistoryPushed = false;
+    sessionId = onlineRoomId = onlineLastState = onlineLastMeta = null;
+    appMode = 'hall';
+    el.roundModal.classList.add('hidden');
+    setActiveView('hall');
+  }
+
+  function formatSummaryText(snap) {
+    const names = snap.players.map(p => p.name);
+    const lines = [`【宜黄麻将 终局战绩汇总（共 ${snap.roundHistory.length} 局）】`];
+    snap.roundHistory.forEach(r => {
+      const ds = r.deltas.map((d, i) => `${names[i]} ${d > 0 ? '+' + d : d}`).join(' / ');
+      lines.push(`${r.roundLabel}（${r.summary}）：${ds}`);
+    });
+    const tots = snap.players.map(p => `${p.name} ${p.score > 0 ? '+' + p.score : p.score}`).join(' / ');
+    lines.push(`最终总分：${tots}`);
+    return lines.join('\n');
+  }
+
+  function openMatchSummaryModal(snap) {
+    if (!el.matchSummaryModal || !el.matchSummaryBody || !snap || !snap.roundHistory || !snap.roundHistory.length) return;
+    el.matchSummarySub.textContent = `共 ${snap.roundHistory.length} 局`;
+    el.matchSummaryBody.innerHTML = '';
+
+    // 1. 最终排名卡片
+    const ranked = snap.players
+      .map((p, idx) => ({ idx, name: p.name, score: Number(p.score) || 0 }))
+      .sort((a, b) => b.score - a.score);
+    const rankGrid = document.createElement('div');
+    rankGrid.className = 'summary-rank-grid';
+    ranked.forEach((p, rIdx) => {
+      const card = document.createElement('div');
+      card.className = 'summary-rank-card' + (rIdx === 0 ? ' is-top' : '');
+      const badge = document.createElement('div');
+      badge.className = 'summary-rank-badge';
+      badge.textContent = `第 ${rIdx + 1} 名`;
+      const nm = document.createElement('div');
+      nm.className = 'summary-rank-name';
+      nm.textContent = p.name;
+      const sc = document.createElement('div');
+      sc.className = 'summary-rank-score ' + (p.score > 0 ? 'text-pos' : (p.score < 0 ? 'text-neg' : 'text-zero'));
+      sc.textContent = p.score > 0 ? `+${p.score}` : String(p.score);
+      card.appendChild(badge);
+      card.appendChild(nm);
+      card.appendChild(sc);
+      rankGrid.appendChild(card);
+    });
+    el.matchSummaryBody.appendChild(rankGrid);
+
+    // 2. 各局得分明细表 + 最终总计行
+    const wrap = document.createElement('div');
+    wrap.className = 'summary-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'summary-table';
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    ['局次', '结果', ...snap.players.map(p => p.name)].forEach(txt => {
+      const th = document.createElement('th');
+      th.textContent = txt;
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    snap.roundHistory.forEach(r => {
+      const tr = document.createElement('tr');
+      const tdLbl = document.createElement('td');
+      tdLbl.textContent = r.roundLabel;
+      const tdRes = document.createElement('td');
+      tdRes.className = 'summary-result-cell';
+      tdRes.textContent = r.summary || (r.type === 'win' ? '胡' : '流局');
+      tdRes.title = tdRes.textContent;
+      tr.appendChild(tdLbl);
+      tr.appendChild(tdRes);
+      for (let s = 0; s < 4; s++) {
+        const d = (r.deltas && r.deltas[s]) || 0;
+        const td = document.createElement('td');
+        td.className = d > 0 ? 'text-pos' : (d < 0 ? 'text-neg' : 'text-zero');
+        td.textContent = d > 0 ? `+${d}` : String(d);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    });
+
+    const totalTr = document.createElement('tr');
+    totalTr.className = 'summary-total-row';
+    const tLbl = document.createElement('td');
+    tLbl.textContent = '总计';
+    const tEmpty = document.createElement('td');
+    tEmpty.textContent = '最终点数';
+    totalTr.appendChild(tLbl);
+    totalTr.appendChild(tEmpty);
+    snap.players.forEach(p => {
+      const sc = Number(p.score) || 0;
+      const td = document.createElement('td');
+      td.className = sc > 0 ? 'text-pos' : (sc < 0 ? 'text-neg' : 'text-zero');
+      td.textContent = sc > 0 ? `+${sc}` : String(sc);
+      totalTr.appendChild(td);
+    });
+    tbody.appendChild(totalTr);
+
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    el.matchSummaryBody.appendChild(wrap);
+    el.matchSummaryModal.dataset.copyText = formatSummaryText(snap);
+    el.matchSummaryModal.classList.remove('hidden');
+  }
+
+  async function leaveOnlineRoom() {
+    if (leaving || !onlineRoomId) return;
+    if (isMatchInProgress()) {
+      showToast('对局中可托管，本局结算后可退出');
+      return;
+    }
+    const snap = lastMatchSnapshot;
+    leaving = true;
+    try {
+      await apiPost('/api/room/leave');
+      resetRoom();
+      if (snap && snap.roundHistory && snap.roundHistory.length > 0) {
+        openMatchSummaryModal(snap);
+      }
+      lastMatchSnapshot = null;
+    } catch (err) {
+      showToast(err.message || '当前无法退出房间');
+    } finally {
+      leaving = false;
+    }
+  }
+
+  /* ------------------------ 统一动作分发 ------------------------ */
+
+  async function sendAction(action) {
+    if (appMode === 'local') {
+      if (!localGame) return;
+      const seat = 0;
+      let ok = false;
+      if (action.type === 'discard') ok = localGame.discardTile(seat, action.tileUid);
+      else if (action.type === 'tsumo') ok = localGame.declareTsumo(seat);
+      else if (action.type === 'ankan') ok = localGame.declareAnkan(seat, action.tileId);
+      else if (action.type === 'kakan') ok = localGame.declareKakan(seat, action.tileId);
+      else if (action.type === 'call') ok = localGame.submitCallResponse(seat, { type: action.callType });
+      else if (action.type === 'next_round') { localGame.nextRound(); ok = true; }
+      if (ok) {
+        selectedTileUid = null;
+        renderLocalState();
+        scheduleLocalAI();
+      }
+      return;
+    }
+
+    if (appMode === 'online' && onlineRoomId) {
+      try {
+        if (!streamReady || !onlineLastState || leaving) return showToast('请等待连接恢复');
+        await apiPost('/api/room/action', Object.assign({
+          decisionId: onlineLastState.decisionId,
+          roomId: onlineRoomId,
+          clientId: onlineClientId
+        }, action));
+        selectedTileUid = null;
+        el.waitBar.classList.add('hidden');
+      } catch (err) {
+        showToast(err.message || '操作失败');
+      }
+    }
+  }
+
+  /* ------------------------ 事件绑定 ------------------------ */
+
+  el.btnPlayAI.addEventListener('click', startLocalGame);
+  el.btnCreateRoom.addEventListener('click', createOnlineRoom);
+  el.btnOpenJoin.addEventListener('click', () => {
+    el.joinError.classList.add('hidden');
+    el.joinModal.classList.remove('hidden');
+    el.joinCodeInput.focus();
+  });
+  el.btnCancelJoin.addEventListener('click', () => el.joinModal.classList.add('hidden'));
+  el.btnConfirmJoin.addEventListener('click', () => joinOnlineRoom(el.joinCodeInput.value));
+  el.joinCodeInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') joinOnlineRoom(el.joinCodeInput.value);
+  });
+
+  // 个人中心
+  el.btnProfile.addEventListener('click', openProfileModal);
+  el.hallProfileBar.addEventListener('click', openProfileModal);
+  el.btnCloseProfile.addEventListener('click', closeProfileModalCancel);
+  el.btnCancelProfile.addEventListener('click', closeProfileModalCancel);
+  el.btnSaveProfile.addEventListener('click', saveProfileModal);
+  if (el.profileBgmVolRange && el.profileBgmVolVal) {
+    el.profileBgmVolRange.addEventListener('input', () => {
+      const v = Math.min(100, Math.max(0, Math.round(Number(el.profileBgmVolRange.value) || 0)));
+      draftProfile.bgmVolume = v;
+      el.profileBgmVolVal.textContent = `${v}%`;
+      if (AudioAPI && typeof AudioAPI.setBgmVolume === 'function') AudioAPI.setBgmVolume(v / 100);
+    });
+  }
+  if (el.profileSfxVolRange && el.profileSfxVolVal) {
+    el.profileSfxVolRange.addEventListener('input', () => {
+      const v = Math.min(100, Math.max(0, Math.round(Number(el.profileSfxVolRange.value) || 0)));
+      draftProfile.sfxVolume = v;
+      el.profileSfxVolVal.textContent = `${v}%`;
+      if (AudioAPI && typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(v / 100);
+    });
+  }
+  if (el.discardModeGroup) {
+    el.discardModeGroup.querySelectorAll('.mat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        draftProfile.discardMode = btn.dataset.mode === 'double' ? 'double' : 'single';
+        syncDiscardModePills();
+      });
+    });
+  }
+  if (el.mahjongTable) {
+    el.mahjongTable.addEventListener('click', e => {
+      if (selectedTileUid !== null && !e.target.closest('.hand-tile')) {
+        selectedTileUid = null;
+        el.hands[0].querySelectorAll('.hand-tile.selected').forEach(n => n.classList.remove('selected'));
+        updateWaitPreview(null, null);
+      }
+    });
+  }
+  if (el.btnAssistHandle && el.assistDrawer) {
+    el.btnAssistHandle.addEventListener('click', () => {
+      const opening = !el.assistDrawer.classList.contains('is-open');
+      el.assistDrawer.classList.toggle('is-open', opening);
+      el.btnAssistHandle.setAttribute('aria-expanded', String(opening));
+    });
+    el.assistDrawer.addEventListener('pointerdown', e => {
+      assistSwipeStartX = e.clientX;
+    });
+    el.assistDrawer.addEventListener('pointerup', e => {
+      if (assistSwipeStartX === null) return;
+      const dx = e.clientX - assistSwipeStartX;
+      assistSwipeStartX = null;
+      if (dx > 28) {
+        el.assistDrawer.classList.add('is-open');
+        el.btnAssistHandle.setAttribute('aria-expanded', 'true');
+      } else if (dx < -28) {
+        el.assistDrawer.classList.remove('is-open');
+        el.btnAssistHandle.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  if (el.chkAutoWin) {
+    el.chkAutoWin.addEventListener('change', () => {
+      assistState.autoWin = !!el.chkAutoWin.checked;
+      lastAutoAssistKey = null;
+      syncAssistUI();
+      if (assistState.autoWin) scheduleAutoAssist(latestTableState);
+    });
+  }
+  if (el.chkNoCall) {
+    el.chkNoCall.addEventListener('change', () => {
+      assistState.noCall = !!el.chkNoCall.checked;
+      lastAutoAssistKey = null;
+      syncAssistUI();
+      if (assistState.noCall) scheduleAutoAssist(latestTableState);
+    });
+  }
+  if (el.chkAutoTsumogiri) {
+    el.chkAutoTsumogiri.addEventListener('change', () => {
+      assistState.autoTsumogiri = !!el.chkAutoTsumogiri.checked;
+      lastAutoAssistKey = null;
+      syncAssistUI();
+      if (assistState.autoTsumogiri) scheduleAutoAssist(latestTableState);
+    });
+  }
+  el.btnUploadAvatar.addEventListener('click', () => el.avatarFileInput.click());
+  el.profilePreviewTrigger.addEventListener('click', () => el.avatarFileInput.click());
+  el.profilePreviewTrigger.addEventListener('dragover', e => {
+    e.preventDefault();
+    el.profilePreviewTrigger.classList.add('drag-over');
+  });
+  el.profilePreviewTrigger.addEventListener('dragleave', () => {
+    el.profilePreviewTrigger.classList.remove('drag-over');
+  });
+  el.profilePreviewTrigger.addEventListener('drop', e => {
+    e.preventDefault();
+    el.profilePreviewTrigger.classList.remove('drag-over');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleAvatarUpload(e.dataTransfer.files[0]);
+    }
+  });
+  el.avatarFileInput.addEventListener('change', e => {
+    if (e.target.files && e.target.files[0]) handleAvatarUpload(e.target.files[0]);
+    e.target.value = '';
+  });
+  el.matStyleGrid.querySelectorAll('.mat-swatch').forEach(btn => {
+    btn.addEventListener('click', () => {
+      draftProfile.matStyle = btn.dataset.mat;
+      syncMatSwatches();
+    });
+  });
+  if (el.btnUploadMat) {
+    el.btnUploadMat.addEventListener('click', () => el.matFileInput.click());
+  }
+  if (el.matPreviewBox) {
+    el.matPreviewBox.addEventListener('click', () => el.matFileInput.click());
+    el.matPreviewBox.addEventListener('dragover', e => {
+      e.preventDefault();
+      el.matPreviewBox.classList.add('drag-over');
+    });
+    el.matPreviewBox.addEventListener('dragleave', () => {
+      el.matPreviewBox.classList.remove('drag-over');
+    });
+    el.matPreviewBox.addEventListener('drop', e => {
+      e.preventDefault();
+      el.matPreviewBox.classList.remove('drag-over');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleMatUpload(e.dataTransfer.files[0]);
+      }
+    });
+  }
+  if (el.matFileInput) {
+    el.matFileInput.addEventListener('change', e => {
+      if (e.target.files && e.target.files[0]) handleMatUpload(e.target.files[0]);
+      e.target.value = '';
+    });
+  }
+  if (el.btnClearCustomMat) {
+    el.btnClearCustomMat.addEventListener('click', () => {
+      draftCustomMat = null;
+      syncCustomMatPanel();
+      showToast('已清除自定义桌布');
+    });
+  }
+  if (el.matFitGroup) {
+    el.matFitGroup.querySelectorAll('.mat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        draftProfile.matFit = btn.dataset.fit;
+        syncCustomMatPanel();
+      });
+    });
+  }
+  if (el.matPosGroup) {
+    el.matPosGroup.querySelectorAll('.mat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        draftProfile.matPos = btn.dataset.pos;
+        syncCustomMatPanel();
+      });
+    });
+  }
+  if (el.matDimRange) {
+    el.matDimRange.addEventListener('input', () => {
+      draftProfile.matDim = Number(el.matDimRange.value) || 0;
+      syncCustomMatPanel();
+    });
+  }
+  if (el.matBlurRange) {
+    el.matBlurRange.addEventListener('input', () => {
+      draftProfile.matBlur = Number(el.matBlurRange.value) || 0;
+      syncCustomMatPanel();
+    });
+  }
+  el.profileModal.addEventListener('click', e => {
+    if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
+  });
+
+  // 对话大厅 & 语音
+  el.btnMic.addEventListener('click', toggleMicrophone);
+  el.roundMic.addEventListener('click', toggleMicrophone);
+  el.roundMute.addEventListener('click', () => el.btnVoiceAudioToggle.click());
+  el.btnChatToggle.addEventListener('click', () => {
+    const opening = el.chatPanel.classList.contains('hidden');
+    el.chatPanel.classList.toggle('hidden', !opening);
+    if (opening) {
+      chatUnread = 0;
+      el.chatUnreadBadge.classList.add('hidden');
+    }
+  });
+  el.btnCloseChat.addEventListener('click', () => el.chatPanel.classList.add('hidden'));
+  if (el.btnBgmToggle) {
+    el.btnBgmToggle.addEventListener('click', () => {
+      if (AudioAPI) AudioAPI.unlock();
+      profile.bgmEnabled = !profile.bgmEnabled;
+      saveProfileToStorage();
+      if (AudioAPI) AudioAPI.setBgmEnabled(profile.bgmEnabled);
+      syncBgmButton();
+      showToast(profile.bgmEnabled ? '已开启背景音乐' : '已关闭背景音乐');
+    });
+  }
+  el.btnVoiceAudioToggle.addEventListener('click', () => {
+    voiceAudioMuted = !voiceAudioMuted;
+    el.btnVoiceAudioToggle.classList.toggle('muted', voiceAudioMuted);
+    el.btnVoiceAudioToggle.textContent = voiceAudioMuted ? '🔇' : '🔊';
+    for (const audio of remoteAudioEls.values()) audio.muted = voiceAudioMuted;
+    if (AudioAPI) AudioAPI.setMuted(voiceAudioMuted);
+    syncVoiceButtons();
+    showToast(voiceAudioMuted ? '已静音语音播报' : '已开启语音播报');
+  });
+  el.tabEmote.addEventListener('click', () => switchChatTab('emote'));
+  el.tabQuick.addEventListener('click', () => switchChatTab('quick'));
+  el.tabChat.addEventListener('click', () => switchChatTab('chat'));
+
+  // 点击头像：回放模式切换视角；对局模式他家弹出互动道具菜单
+  [0, 1, 2, 3].forEach(rel => {
+    el.seatBadges[rel].addEventListener('click', e => {
+      e.stopPropagation();
+      if (inReplayMode) {
+        replayViewSeat = (replayViewSeat + rel) % 4;
+        renderReplayStep(replayStepIdx);
+        return;
+      }
+      if (rel !== 0) openPropMenu(rel);
+    });
+  });
+  el.chatForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const val = el.chatInput.value;
+    if (!val.trim()) return;
+    el.chatInput.value = '';
+    sendChatMessage(val, null);
+    switchChatTab('chat');
+  });
+
+  el.btnCopyCode.addEventListener('click', () => {
+    if (!onlineRoomId) return;
+    navigator.clipboard?.writeText(onlineRoomId).then(
+      () => showToast('房间号已复制'),
+      () => showToast(`房间号：${onlineRoomId}`)
+    );
+  });
+  el.btnCopyLink.addEventListener('click', () => {
+    if (!onlineRoomId) return;
+    const url = `${location.origin}${location.pathname}?room=${onlineRoomId}`;
+    navigator.clipboard?.writeText(url).then(
+      () => showToast('邀请链接已复制'),
+      () => showToast(url, 3200)
+    );
+  });
+
+  el.btnReadyRoom.addEventListener('click', async () => {
+    if (!onlineRoomId || !onlineLastMeta || !streamReady) return;
+    const mySeat = onlineLastMeta.seats.find(s => s && s.clientId === onlineClientId);
+    const nextReady = !(mySeat && mySeat.ready);
+    try {
+      await apiPost('/api/room/ready', { roomId: onlineRoomId, clientId: onlineClientId, ready: nextReady });
+    } catch (err) {
+      showToast(err.message || '操作失败');
+    }
+  });
+
+  el.btnStartRoom.addEventListener('click', async () => {
+    if (!onlineRoomId || !streamReady || el.btnStartRoom.disabled) return;
+    el.btnStartRoom.disabled = true;
+    try { await apiPost('/api/room/start'); }
+    catch (err) {
+      if (onlineLastMeta?.status === 'WAITING') renderWaitingRoom(onlineLastMeta);
+      showToast(err.message || '开局失败');
+    }
+  });
+  el.btnLeaveRoom.addEventListener('click', leaveOnlineRoom);
+
+  el.btnBackHall.addEventListener('click', () => {
+    if (appMode === 'online' && isMatchInProgress()) {
+      sendAction({ type: 'auto', enabled: !onlineLastState.auto });
+      return;
+    }
+    if (isMatchInProgress()) {
+      showToast('对局进行中，无法中途退出（本局结算后可退出）', 2400);
+      return;
+    }
+    if (appMode === 'online') {
+      leaveOnlineRoom();
+    } else {
+      const snap = lastMatchSnapshot;
+      clearLocalTimer();
+      localGame = null;
+      resetRoom();
+      if (snap && snap.roundHistory && snap.roundHistory.length > 0) {
+        openMatchSummaryModal(snap);
+      }
+      lastMatchSnapshot = null;
+    }
+  });
+
+  window.addEventListener('popstate', () => {
+    if (isMatchInProgress()) {
+      try { history.pushState({ yihuangMatch: true }, ''); } catch (_) {}
+      showToast('对局进行中，无法中途退出（本局结算后可退出）', 2200);
+    } else {
+      matchHistoryPushed = false;
+    }
+  });
+
+  window.addEventListener('beforeunload', e => {
+    if (isMatchInProgress()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  el.btnModalHall.addEventListener('click', () => el.btnBackHall.click());
+  el.btnNextRound.addEventListener('click', () => {
+    const ready = !onlineLastState?.nextRoundReady.includes(onlineSeat);
+    sendAction({ type: 'next_round', ready });
+  });
+
+  el.btnRules.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
+  el.btnCloseRules.addEventListener('click', () => el.rulesModal.classList.add('hidden'));
+  if (el.btnCopySummary) {
+    el.btnCopySummary.addEventListener('click', () => {
+      const text = el.matchSummaryModal?.dataset.copyText || '';
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(
+        () => showToast('终局战绩已复制'),
+        () => showToast('复制失败，请手动查看')
+      );
+    });
+  }
+  if (el.btnCloseSummary) {
+    el.btnCloseSummary.addEventListener('click', () => el.matchSummaryModal.classList.add('hidden'));
+  }
+  if (el.matchSummaryModal) {
+    el.matchSummaryModal.addEventListener('click', e => {
+      if (e.target === el.matchSummaryModal) el.matchSummaryModal.classList.add('hidden');
+    });
+  }
+  el.rulesModal.addEventListener('click', e => {
+    if (e.target === el.rulesModal) el.rulesModal.classList.add('hidden');
+  });
+  el.joinModal.addEventListener('click', e => {
+    if (e.target === el.joinModal) el.joinModal.classList.add('hidden');
+  });
+
+  if (el.btnRotateLandscape) {
+    el.btnRotateLandscape.addEventListener('click', enterLandscapeFullscreen);
+  }
+  el.btnDismissRotate.addEventListener('click', () => el.rotateHint.classList.add('hidden'));
+
+  // 听牌圆形感叹号按钮：悬停即时显示 / 点击固定或收起
+  el.btnTenpaiInfo.addEventListener('pointerenter', () => {
+    if (!currentTenpaiWaits.length || !latestTableState) return;
+    tenpaiHovering = true;
+    renderWaitBarContent(latestTableState, currentTenpaiWaits);
+  });
+  el.btnTenpaiInfo.addEventListener('pointerleave', () => {
+    tenpaiHovering = false;
+    if (!tenpaiPinned) el.waitBar.classList.add('hidden');
+  });
+  el.btnTenpaiInfo.addEventListener('click', e => {
+    e.stopPropagation();
+    if (!currentTenpaiWaits.length || !latestTableState) return;
+    tenpaiPinned = !tenpaiPinned;
+    el.btnTenpaiInfo.classList.toggle('pinned', tenpaiPinned);
+    if (tenpaiPinned) {
+      renderWaitBarContent(latestTableState, currentTenpaiWaits);
+    } else {
+      el.waitBar.classList.add('hidden');
+    }
+  });
+  el.mahjongTable.addEventListener('click', e => {
+    if (!el.propMenu.classList.contains('hidden') && !el.propMenu.contains(e.target)) {
+      closePropMenu();
+    }
+    if (tenpaiPinned && !el.btnTenpaiInfo.contains(e.target) && !el.waitBar.contains(e.target)) {
+      tenpaiPinned = false;
+      el.btnTenpaiInfo.classList.remove('pinned');
+      el.waitBar.classList.add('hidden');
+    }
+  });
+
+  el.btnFullscreen.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+        enterLandscapeFullscreen();
+      } else {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  /* ------------------------ 牌谱存储 / 牌局回放 / 雀魂式牌山校验 ------------------------ */
+
+  function copyPlainText(text, okMsg = '已复制') {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(okMsg)).catch(() => showToast('复制失败，请手动选中复制'));
+      return;
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast(okMsg);
+    } catch (_) {
+      showToast('复制失败，请手动选中复制');
+    }
+  }
+
+  function normalizeToMatch(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    if (Array.isArray(obj.rounds) && obj.rounds.length > 0) {
+      const rounds = obj.rounds.filter(r => r && Array.isArray(r.steps) && r.steps.length > 0);
+      if (!rounds.length) return null;
+      const last = rounds[rounds.length - 1];
+      return {
+        version: 'yihuang-match-replay-v2',
+        id: obj.id || last.matchId || `match_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+        timestamp: obj.timestamp || last.timestamp || Date.now(),
+        names: Array.isArray(obj.names) ? obj.names.slice() : (Array.isArray(last.names) ? last.names.slice() : ['东家', '南家', '西家', '北家']),
+        rounds
+      };
+    }
+    if (Array.isArray(obj.steps) && obj.steps.length > 0) {
+      const rec = Object.assign({}, obj);
+      if (!rec.id) rec.id = `imp_${Date.now()}_${Math.floor(Math.random() * 1e5)}`;
+      const mid = rec.matchId || rec.id;
+      rec.matchId = mid;
+      return {
+        version: 'yihuang-match-replay-v2',
+        id: mid,
+        timestamp: rec.timestamp || Date.now(),
+        names: Array.isArray(rec.names) ? rec.names.slice() : ['东家', '南家', '西家', '北家'],
+        rounds: [rec]
+      };
+    }
+    return null;
+  }
+
+  function saveMatchesToStorage(list) {
+    const trimmed = list.slice(0, MAX_MATCH_REPLAYS);
+    try {
+      localStorage.setItem(MATCH_REPLAY_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch (_) {
+      try {
+        localStorage.setItem(MATCH_REPLAY_STORAGE_KEY, JSON.stringify(trimmed.slice(0, 5)));
+      } catch (__) {}
+    }
+  }
+
+  function loadMatchesFromStorage() {
+    try {
+      const raw = localStorage.getItem(MATCH_REPLAY_STORAGE_KEY);
+      let list = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(list)) list = [];
+      // 自动迁移旧版单局存储 yihuang_replays_v1
+      const legacyRaw = localStorage.getItem(LEGACY_REPLAY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacyArr = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyArr) && legacyArr.length > 0) {
+          const map = new Map();
+          for (const m of list) if (m && m.id) map.set(m.id, m);
+          for (const rec of legacyArr) {
+            if (!rec || !Array.isArray(rec.steps)) continue;
+            const mid = rec.matchId || rec.id;
+            if (!mid) continue;
+            if (!map.has(mid)) {
+              const nm = normalizeToMatch(rec);
+              if (nm) { map.set(mid, nm); list.push(nm); }
+            } else {
+              const existing = map.get(mid);
+              if (!existing.rounds.some(x => x.id === rec.id)) {
+                existing.rounds.push(rec);
+              }
+            }
+          }
+          saveMatchesToStorage(list);
+        }
+        try { localStorage.removeItem(LEGACY_REPLAY_STORAGE_KEY); } catch (_) {}
+      }
+      return list.filter(m => m && Array.isArray(m.rounds) && m.rounds.length > 0);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveRoundToMatchStorage(rec) {
+    if (!rec || !rec.id || !Array.isArray(rec.steps)) return;
+    const mid = rec.matchId || rec.id;
+    const list = loadMatchesFromStorage();
+    let match = list.find(m => m.id === mid);
+    if (!match) {
+      match = {
+        version: 'yihuang-match-replay-v2',
+        id: mid,
+        timestamp: rec.timestamp || Date.now(),
+        names: Array.isArray(rec.names) ? rec.names.slice() : ['东家', '南家', '西家', '北家'],
+        rounds: [rec]
+      };
+      list.unshift(match);
+    } else {
+      const idx = match.rounds.findIndex(r => r && r.id === rec.id);
+      if (idx >= 0) match.rounds[idx] = rec;
+      else match.rounds.push(rec);
+      match.rounds.sort((a, b) => (a.roundNumber ?? a.timestamp ?? 0) - (b.roundNumber ?? b.timestamp ?? 0));
+      match.timestamp = rec.timestamp || Date.now();
+      if (Array.isArray(rec.names)) match.names = rec.names.slice();
+      const mIdx = list.indexOf(match);
+      if (mIdx > 0) {
+        list.splice(mIdx, 1);
+        list.unshift(match);
+      }
+    }
+    saveMatchesToStorage(list);
+  }
+
+  function saveMatchToStorage(matchObj) {
+    const normalized = normalizeToMatch(matchObj);
+    if (!normalized) return false;
+    const list = loadMatchesFromStorage().filter(m => m.id !== normalized.id);
+    list.unshift(normalized);
+    saveMatchesToStorage(list);
+    return true;
+  }
+
+  function getCurrentRoundReplay() {
+    if (appMode === 'local' && localGame && localGame.lastRoundReplay) return localGame.lastRoundReplay;
+    if (appMode === 'online' && onlineLastState && onlineLastState.lastRoundReplay) return onlineLastState.lastRoundReplay;
+    if (latestRawState && latestRawState.lastRoundReplay) return latestRawState.lastRoundReplay;
+    return null;
+  }
+
+  function renderCheckList(container, result) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!result) return;
+    if (result.error && (!result.checks || !result.checks.length)) {
+      const div = document.createElement('div');
+      div.className = 'fair-check-item fail';
+      div.textContent = `✗ ${result.error}`;
+      container.appendChild(div);
+      return;
+    }
+    for (const c of (result.checks || [])) {
+      const row = document.createElement('div');
+      row.className = 'fair-check-item ' + (c.ok ? 'ok' : 'fail');
+      const icon = document.createElement('span');
+      icon.className = 'fair-check-icon';
+      icon.textContent = c.ok ? '✓' : '✗';
+      const body = document.createElement('div');
+      const title = document.createElement('div');
+      title.style.fontWeight = '800';
+      title.textContent = c.name;
+      const detail = document.createElement('div');
+      detail.className = 'fair-check-detail';
+      detail.textContent = c.detail || '';
+      body.appendChild(title);
+      body.appendChild(detail);
+      row.appendChild(icon);
+      row.appendChild(body);
+      container.appendChild(row);
+    }
+  }
+
+  function renderWallGrid(record, stepCtx) {
+    const container = el.wallGridContainer;
+    if (!container) return;
+    container.innerHTML = '';
+    const fair = record && (record.fair || record);
+    const wall = fair && Array.isArray(fair.wall) ? fair.wall : null;
+    if (!wall || wall.length !== 136) {
+      container.textContent = '该牌谱不包含完整 136 张牌山数据。';
+      return;
+    }
+
+    const dealerSeat = Number.isInteger(fair.dealerSeat) ? fair.dealerSeat : (record.dealerSeat || 0);
+    const names = Array.isArray(record.names) ? record.names : ['东家', '南家', '西家', '北家'];
+    const events = Array.isArray(fair.events) ? fair.events : [];
+
+    // 按实际摸牌顺序映射每个牌山下标的摸牌者与顺序
+    const drawInfo = new Map();
+    let head = 52;
+    let tail = 135;
+    let drawSeq = 1;
+    for (const ev of events) {
+      if (ev.type === 'draw') {
+        const idx = ev.fromRinshan ? tail-- : head++;
+        drawInfo.set(idx, { seat: ev.seat, fromRinshan: !!ev.fromRinshan, seq: drawSeq++ });
+      }
+    }
+
+    const curHead = stepCtx && Number.isInteger(stepCtx.wallPtrHead) ? stepCtx.wallPtrHead : head;
+    const curTail = stepCtx && Number.isInteger(stepCtx.wallPtrTail) ? stepCtx.wallPtrTail : tail;
+    const lastHeadIdx = curHead > 52 ? curHead - 1 : -1;
+    const lastTailIdx = curTail < 135 ? curTail + 1 : -1;
+
+    // 1. 起手配牌 0..51
+    const dealSec = document.createElement('div');
+    dealSec.className = 'wall-section-box';
+    const dealTitle = document.createElement('div');
+    dealTitle.className = 'wall-section-title';
+    dealTitle.textContent = '起手配牌（第 1–52 张，按庄家逆时针发牌）';
+    dealSec.appendChild(dealTitle);
+
+    for (let i = 0; i < 4; i++) {
+      const seat = (dealerSeat + i) % 4;
+      const row = document.createElement('div');
+      row.className = 'wall-deal-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'wall-deal-seat';
+      lbl.textContent = `${WINDS[seat]} · ${names[seat] || ''}`;
+      const tilesRow = document.createElement('div');
+      tilesRow.className = 'wall-tile-row';
+      for (let k = i * 13; k < (i + 1) * 13; k++) {
+        const uid = wall[k];
+        const id = Math.floor(uid / 4);
+        const chip = document.createElement('div');
+        chip.className = 'wall-tile-chip is-drawn';
+        chip.title = `#${k + 1} ${YH.tileName(id)} (uid=${uid})`;
+        const img = document.createElement('img');
+        img.src = tileSvgSrc(id);
+        img.alt = YH.tileName(id);
+        chip.appendChild(img);
+        tilesRow.appendChild(chip);
+      }
+      row.appendChild(lbl);
+      row.appendChild(tilesRow);
+      dealSec.appendChild(row);
+    }
+    container.appendChild(dealSec);
+
+    // 2. 摸牌牌山 52..135
+    const liveSec = document.createElement('div');
+    liveSec.className = 'wall-section-box';
+    const liveTitle = document.createElement('div');
+    liveTitle.className = 'wall-section-title';
+    liveTitle.textContent = '摸牌牌山（第 53–136 张，顺摸 / 末尾红框为杠后倒摸岭上牌）';
+    liveSec.appendChild(liveTitle);
+
+    const grid = document.createElement('div');
+    grid.className = 'wall-live-grid';
+    for (let idx = 52; idx < 136; idx++) {
+      const uid = wall[idx];
+      const id = Math.floor(uid / 4);
+      const info = drawInfo.get(idx);
+      const drawnAtStep = idx < curHead || idx > curTail;
+      const chip = document.createElement('div');
+      chip.className = 'wall-tile-chip';
+      if (info && info.fromRinshan) chip.classList.add('is-rinshan');
+      if (drawnAtStep) chip.classList.add('is-drawn');
+      else chip.classList.add('is-remain');
+      if (stepCtx && (idx === lastHeadIdx || idx === lastTailIdx)) chip.classList.add('is-current');
+      chip.title = `#${idx + 1} ${YH.tileName(id)}${info ? `（${info.fromRinshan ? '岭上·' : ''}${WINDS[info.seat]} 第${info.seq}摸）` : '（未摸）'}`;
+
+      const img = document.createElement('img');
+      img.src = tileSvgSrc(id);
+      img.alt = YH.tileName(id);
+      chip.appendChild(img);
+
+      if (info && drawnAtStep) {
+        const badge = document.createElement('span');
+        badge.className = 'wall-tile-badge';
+        badge.textContent = info.fromRinshan ? '杠' : WINDS[info.seat];
+        chip.appendChild(badge);
+      }
+
+      const num = document.createElement('span');
+      num.className = 'wall-tile-idx';
+      num.textContent = String(idx + 1);
+      chip.appendChild(num);
+      grid.appendChild(chip);
+    }
+    liveSec.appendChild(grid);
+    container.appendChild(liveSec);
+  }
+
+  function runWallModalVerify() {
+    if (!wallModalRecord || !FairAPI) return;
+    const expected = el.verifyExpectedHashInput ? el.verifyExpectedHashInput.value : '';
+    const res = FairAPI.verifyRecord(wallModalRecord, expected);
+    renderCheckList(el.wallVerifyResults, res);
+  }
+
+  function openWallVerifyModal(record, stepCtx = null) {
+    if (!record || !el.wallVerifyModal) {
+      showToast('暂无可查看的牌山记录');
+      return;
+    }
+    wallModalRecord = record;
+    const fair = record.fair || record;
+    el.wallVerifyBadge.textContent = stepCtx
+      ? `第 ${stepCtx.seq} 步 · 余 ${stepCtx.wallRemain} 张`
+      : `${record.roundLabel || '本局'} · 136 张`;
+    if (el.wvCommitVal) el.wvCommitVal.textContent = fair.commitment || '(无)';
+    if (el.wvWallCodeVal) el.wvWallCodeVal.textContent = fair.wallCode || (FairAPI && Array.isArray(fair.wall) ? FairAPI.wallToMpsz(fair.wall) : '');
+    if (el.wvSaltVal) el.wvSaltVal.textContent = fair.salt || '(无)';
+    if (el.wvSeedVal) el.wvSeedVal.textContent = fair.seed || '(无)';
+    if (el.verifyExpectedHashInput) el.verifyExpectedHashInput.value = '';
+    if (el.btnWallToReplay) el.btnWallToReplay.classList.toggle('hidden', inReplayMode || appMode !== 'hall' || !Array.isArray(record.steps) || !record.steps.length);
+    renderWallGrid(record, stepCtx);
+    runWallModalVerify();
+    el.wallVerifyModal.classList.remove('hidden');
+  }
+
+  function exportReplayJson(record) {
+    if (!record) return;
+    try {
+      const json = JSON.stringify(record, null, 2);
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `yihuang-replay-${(record.id || Date.now())}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('已导出牌谱 JSON');
+    } catch (_) {
+      showToast('导出失败');
+    }
+  }
+
+  function renderReplayList() {
+    const container = el.replayListContainer;
+    if (!container) return;
+    const list = loadMatchesFromStorage();
+    container.innerHTML = '';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'chat-empty';
+      empty.textContent = '暂无本地牌谱，打完一局或导入 JSON 即可回放与校验。';
+      container.appendChild(empty);
+      return;
+    }
+
+    list.forEach(match => {
+      const rounds = Array.isArray(match.rounds) ? match.rounds : [];
+      const lastRound = rounds[rounds.length - 1] || null;
+      const names = Array.isArray(match.names) ? match.names : (lastRound && lastRound.names ? lastRound.names : ['东家', '南家', '西家', '北家']);
+      const card = document.createElement('div');
+      card.className = 'match-card';
+
+      const head = document.createElement('div');
+      head.className = 'match-card-head';
+
+      const info = document.createElement('div');
+      info.className = 'replay-item-info';
+      const title = document.createElement('div');
+      title.className = 'replay-item-title';
+      title.textContent = `${names.join(' / ')} · 共 ${rounds.length} 局`;
+      const meta = document.createElement('div');
+      meta.className = 'replay-item-meta';
+      const tStr = match.timestamp ? new Date(match.timestamp).toLocaleString() : '';
+      const scoreSummary = (lastRound && Array.isArray(lastRound.finalScores))
+        ? lastRound.finalScores.map((sc, i) => `${names[i] || `P${i + 1}`} ${sc > 0 ? '+' + sc : sc}`).join(' / ')
+        : '';
+      meta.textContent = `${tStr}${scoreSummary ? ` · 终局 ${scoreSummary}` : ''}`;
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const isExpanded = expandedMatchIds.has(match.id);
+      const acts = document.createElement('div');
+      acts.className = 'replay-item-actions';
+
+      const bPlayAll = document.createElement('button');
+      bPlayAll.type = 'button'; bPlayAll.className = 'rep-chip rep-chip-accent'; bPlayAll.textContent = '全场回放';
+      bPlayAll.addEventListener('click', () => enterReplayMode(match, 0, { view: el.tableView.classList.contains('hidden') ? 'hall' : 'table', fromHub: true }));
+
+      const bToggle = document.createElement('button');
+      bToggle.type = 'button'; bToggle.className = 'rep-chip'; bToggle.textContent = `小局 (${rounds.length}) ${isExpanded ? '▴' : '▾'}`;
+      bToggle.addEventListener('click', () => {
+        if (expandedMatchIds.has(match.id)) expandedMatchIds.delete(match.id);
+        else expandedMatchIds.add(match.id);
+        renderReplayList();
+      });
+
+      const bExp = document.createElement('button');
+      bExp.type = 'button'; bExp.className = 'rep-chip'; bExp.textContent = '导出';
+      bExp.addEventListener('click', () => exportReplayJson(match));
+
+      const bDel = document.createElement('button');
+      bDel.type = 'button'; bDel.className = 'rep-chip rep-chip-exit'; bDel.textContent = '删除';
+      bDel.addEventListener('click', () => {
+        const next = loadMatchesFromStorage().filter(x => x && x.id !== match.id);
+        saveMatchesToStorage(next);
+        expandedMatchIds.delete(match.id);
+        renderReplayList();
+      });
+
+      acts.appendChild(bPlayAll);
+      acts.appendChild(bToggle);
+      acts.appendChild(bExp);
+      acts.appendChild(bDel);
+      head.appendChild(info);
+      head.appendChild(acts);
+      card.appendChild(head);
+
+      if (isExpanded) {
+        const rList = document.createElement('div');
+        rList.className = 'match-rounds-list';
+        rounds.forEach((rec, rIdx) => {
+          const row = document.createElement('div');
+          row.className = 'match-round-row';
+          const rInfo = document.createElement('div');
+          rInfo.className = 'match-round-info';
+          const cShort = rec.fair && rec.fair.commitment ? ` · 校验 ${rec.fair.commitment.slice(0, 8)}…` : '';
+          rInfo.textContent = `${rec.roundLabel || `第 ${rIdx + 1} 局`} · ${rec.summary || ''}${cShort}`;
+          const rActs = document.createElement('div');
+          rActs.className = 'replay-item-actions';
+          const rbPlay = document.createElement('button');
+          rbPlay.type = 'button'; rbPlay.className = 'rep-chip rep-chip-accent'; rbPlay.textContent = '回放';
+          rbPlay.addEventListener('click', () => enterReplayMode(match, rIdx, { view: el.tableView.classList.contains('hidden') ? 'hall' : 'table', fromHub: true }));
+          const rbWall = document.createElement('button');
+          rbWall.type = 'button'; rbWall.className = 'rep-chip'; rbWall.textContent = '牌山校验';
+          rbWall.addEventListener('click', () => openWallVerifyModal(rec, null));
+          rActs.appendChild(rbPlay);
+          rActs.appendChild(rbWall);
+          row.appendChild(rInfo);
+          row.appendChild(rActs);
+          rList.appendChild(row);
+        });
+        card.appendChild(rList);
+      }
+
+      container.appendChild(card);
+    });
+  }
+
+  function openReplayHubModal(defaultTab = 'list') {
+    if (!el.replayHubModal) return;
+    switchHubTab(defaultTab);
+    renderReplayList();
+    el.replayHubModal.classList.remove('hidden');
+  }
+
+  function switchHubTab(tab) {
+    const isList = tab !== 'manual';
+    if (el.tabReplayList) el.tabReplayList.classList.toggle('active', isList);
+    if (el.tabManualVerify) el.tabManualVerify.classList.toggle('active', !isList);
+    if (el.paneReplayList) el.paneReplayList.classList.toggle('hidden', !isList);
+    if (el.paneManualVerify) el.paneManualVerify.classList.toggle('hidden', isList);
+  }
+
+  function importReplayJsonText(text) {
+    try {
+      const obj = JSON.parse(String(text || '').trim());
+      if (!obj || typeof obj !== 'object') {
+        showToast('JSON 格式不合法，缺少牌谱/牌山数据');
+        return;
+      }
+      const match = normalizeToMatch(obj);
+      if (match) {
+        saveMatchToStorage(match);
+        expandedMatchIds.add(match.id);
+        renderReplayList();
+        showToast(`已导入场次（共 ${match.rounds.length} 局）`);
+      } else if (obj.fair || obj.wall) {
+        openWallVerifyModal(obj, null);
+        showToast('已加载牌山数据并完成校验');
+      } else {
+        showToast('JSON 格式不合法，缺少牌谱/牌山数据');
+      }
+    } catch (_) {
+      showToast('JSON 解析失败，请检查内容');
+    }
+  }
+
+  function syncPlayButton() {
+    const btn = el.btnRepPlay;
+    if (!btn) return;
+    btn.title = replayPlaying ? '暂停' : '播放';
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-pressed', String(replayPlaying));
+  }
+
+  function stopReplayPlayback() {
+    replayPlaying = false;
+    if (replayTimer) {
+      clearInterval(replayTimer);
+      replayTimer = null;
+    }
+    syncPlayButton();
+  }
+
+  function getStepJun(step) {
+    if (!step) return 0;
+    if (Number.isInteger(step.jun)) return step.jun;
+    if (Number.isInteger(step.totalDiscards)) return Math.floor(step.totalDiscards / 4);
+    const totalD = (step.players || []).reduce((acc, p) => acc + ((p.d && p.d.length) || 0), 0);
+    return Math.floor(totalD / 4);
+  }
+
+  function computeReplaySeatWaits(players, seat) {
+    const p = players[seat];
+    if (!p || !Array.isArray(p.hand) || p.hand.length % 3 !== 1) return null;
+    const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || []);
+    if (!waits || !waits.length) return null;
+
+    const seen = new Int8Array(34);
+    for (const t of p.hand) seen[t.id]++;
+    for (const m of (p.melds || [])) {
+      if (!m.open) {
+        for (const mt of (m.tiles || [])) seen[mt.id]++;
+      }
+    }
+    for (const op of players) {
+      for (const m of (op.melds || [])) {
+        if (m.open) {
+          for (const mt of (m.tiles || [])) seen[mt.id]++;
+        }
+      }
+      for (const d of (op.discards || [])) {
+        if (!d.called) seen[d.tile.id]++;
+      }
+    }
+
+    let totalRemain = 0;
+    const items = waits.map(wid => {
+      const rem = Math.max(0, 4 - seen[wid]);
+      totalRemain += rem;
+      return { wid, rem };
+    });
+    return { waits, items, totalRemain };
+  }
+
+  function renderReplayTenpaiBoxes(fakeState) {
+    const players = fakeState.players || [];
+    const viewerSeat = fakeState.viewerSeat;
+    for (let rel = 0; rel < 4; rel++) {
+      const box = el.seatBadgeTenpais[rel];
+      if (!box) continue;
+      if (!replayTenpaiOn || fakeState.phase === 'ROUND_END') {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        continue;
+      }
+      const abs = (viewerSeat + rel) % 4;
+      const info = computeReplaySeatWaits(players, abs);
+      if (!info) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        continue;
+      }
+      box.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'badge-tenpai-head';
+      head.textContent = `听 · 共${info.totalRemain}枚`;
+      const row = document.createElement('div');
+      row.className = 'badge-tenpai-tiles';
+      for (const { wid, rem } of info.items) {
+        const chip = document.createElement('div');
+        chip.className = 'badge-tenpai-tile' + (rem === 0 ? ' is-empty' : '');
+        chip.title = `${YH.tileName(wid)} 余${rem}枚`;
+        const img = document.createElement('img');
+        img.src = tileSvgSrc(wid);
+        img.alt = YH.tileName(wid);
+        chip.appendChild(img);
+        row.appendChild(chip);
+      }
+      box.appendChild(head);
+      box.appendChild(row);
+      box.classList.remove('hidden');
+    }
+  }
+
+  function computeAllRonDangerIds(players, currentSeat) {
+    const danger = new Set();
+    const curP = players[currentSeat];
+    if (!curP || !Array.isArray(curP.hand) || curP.hand.length % 3 !== 2) return danger;
+    for (let s = 0; s < 4; s++) {
+      if (s === currentSeat) continue;
+      const p = players[s];
+      if (!p || !Array.isArray(p.hand) || p.hand.length % 3 !== 1) continue;
+      const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || []);
+      for (const wid of waits) danger.add(wid);
+    }
+    return danger;
+  }
+
+  function markRonDangerTiles(container, handTiles, isDangerActive, dangerSet) {
+    if (!isDangerActive || !dangerSet || dangerSet.size === 0 || !container) return;
+    const nodes = container.querySelectorAll('.hand-tile, .opp-open-tile');
+    handTiles.forEach((t, idx) => {
+      if (dangerSet.has(t.id) && nodes[idx]) {
+        nodes[idx].classList.add('is-ron-danger');
+      }
+    });
+  }
+
+  function renderOpenOpponentHand(container, handTiles, relSeat, afterPon) {
+    container.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = relSeat === 2 ? 'opp-open-top' : (relSeat === 1 ? 'opp-open-right' : 'opp-open-left');
+    const tiles = Array.isArray(handTiles) ? handTiles : [];
+    tiles.forEach((t, idx) => {
+      const div = document.createElement('div');
+      div.className = 'opp-open-tile' + (relSeat === 1 || relSeat === 3 ? ' is-side' : '');
+      div.dataset.tileId = String(t.id);
+      if (!afterPon && tiles.length % 3 === 2 && idx === tiles.length - 1) div.classList.add('opp-open-draw-gap');
+      const img = document.createElement('img');
+      img.src = tileSvgSrc(t.id);
+      img.alt = YH.tileName(t.id);
+      div.appendChild(img);
+      wrap.appendChild(div);
+    });
+    container.appendChild(wrap);
+  }
+
+  function uidToObj(uid) {
+    return { uid, id: Math.floor(uid / 4), aka: false };
+  }
+
+  function syncReplayControlsUI() {
+    if (el.btnRepOptOpenHands) {
+      el.btnRepOptOpenHands.classList.toggle('is-on', replayOpenHands);
+      el.btnRepOptOpenHands.setAttribute('aria-pressed', String(replayOpenHands));
+    }
+    if (el.btnRepOptRonHint) {
+      el.btnRepOptRonHint.classList.toggle('is-on', replayRonHint);
+      el.btnRepOptRonHint.setAttribute('aria-pressed', String(replayRonHint));
+    }
+    if (el.btnRepOptAnim) {
+      el.btnRepOptAnim.classList.toggle('is-on', replayAnim);
+      el.btnRepOptAnim.setAttribute('aria-pressed', String(replayAnim));
+    }
+    if (el.btnRepOptNames) {
+      el.btnRepOptNames.classList.toggle('is-on', replayShowNames);
+      el.btnRepOptNames.setAttribute('aria-pressed', String(replayShowNames));
+    }
+    if (el.mahjongTable) {
+      el.mahjongTable.classList.toggle('hide-rep-names', inReplayMode && !replayShowNames);
+    }
+    if (el.btnRepToolbarToggle) {
+      el.btnRepToolbarToggle.classList.toggle('is-on', replayToolbarOn);
+      el.btnRepToolbarToggle.setAttribute('aria-pressed', String(replayToolbarOn));
+      const st = el.btnRepToolbarToggle.querySelector('.rep-diamond-state');
+      if (st) st.textContent = replayToolbarOn ? 'ON' : 'OFF';
+    }
+    if (el.replayBar) {
+      el.replayBar.classList.toggle('hidden', !inReplayMode || !replayToolbarOn);
+    }
+    if (el.btnRepTenpaiToggle) {
+      el.btnRepTenpaiToggle.classList.toggle('is-on', replayTenpaiOn);
+      el.btnRepTenpaiToggle.setAttribute('aria-pressed', String(replayTenpaiOn));
+      const st = el.btnRepTenpaiToggle.querySelector('.rep-diamond-state');
+      if (st) st.textContent = replayTenpaiOn ? 'ON' : 'OFF';
+    }
+    if (el.repRoundSelect && replayMatch) {
+      el.repRoundSelect.innerHTML = '';
+      replayMatch.rounds.forEach((r, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = r.roundLabel || `第 ${i + 1} 局`;
+        el.repRoundSelect.appendChild(opt);
+      });
+      el.repRoundSelect.value = String(replayRoundIdx);
+    }
+    for (let rel = 0; rel < 4; rel++) {
+      if (el.seatBadges[rel]) el.seatBadges[rel].classList.toggle('is-rep-view', inReplayMode && rel === 0);
+    }
+  }
+
+  function renderReplayAdvice(state, step) {
+    el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    el.replayAdvice.classList.toggle('hidden', !replayAdviceOn);
+    if (!replayAdviceOn) return;
+    const seat = state.currentSeat;
+    const rel = (seat - replayViewSeat + 4) % 4;
+    el.replayAdvice.textContent = 'AI · 等待摸牌';
+    if (state.phase === 'ROUND_END') {
+      el.replayAdvice.textContent = 'AI · 本局结束';
+      return;
+    }
+    if (!['draw', 'pon'].includes(step.kind) || (rel && !replayOpenHands)) return;
+    const action = window.YihuangPolicy.replayTurn(replayModel, state);
+    if (!action) { el.replayAdvice.textContent = 'AI · 牌谱不完整'; return; }
+    const verb = {tsumo: '自摸', ankan: '暗杠', kakan: '补杠', discard: '打'}[action.type];
+    el.replayAdvice.textContent = 'AI · ' + verb + (action.type === 'tsumo' ? '' : YH.tileName(action.tileId));
+    const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
+    const node = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile')[pos];
+    if (node) node.classList.add('is-ai-choice');
+  }
+
+  function renderReplayStep(idx) {
+    if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
+    const maxIdx = replayRecord.steps.length - 1;
+    replayStepIdx = Math.max(0, Math.min(maxIdx, idx));
+    const step = replayRecord.steps[replayStepIdx];
+    const names = Array.isArray(replayRecord.names) ? replayRecord.names : ['东家', '南家', '西家', '北家'];
+
+    const fakeState = {
+      viewerSeat: replayViewSeat,
+      roundLabel: replayRecord.roundLabel || '回放',
+      wallRemain: step.wallRemain,
+      dealerSeat: replayRecord.dealerSeat || 0,
+      currentSeat: step.currentSeat,
+      mustDiscardAfterPon: step.kind === 'pon',
+      phase: step.phase === 'ROUND_END' ? 'ROUND_END' : 'TURN',
+      lastDiscardInfo: step.lastDiscard ? { seat: step.lastDiscard.seat, tile: uidToObj(step.lastDiscard.uid) } : null,
+      players: step.players.map((sp, s) => ({
+        seat: s,
+        name: names[s] || `玩家${s + 1}`,
+        avatar: s === 0 ? profile.avatar : AI_DEFAULT_AVATARS[(s - 1) % AI_DEFAULT_AVATARS.length],
+        micOn: false,
+        score: sp.s,
+        isHuman: false,
+        hand: sp.h.map(uidToObj),
+        handCount: sp.h.length,
+        discards: sp.d.map(([u, c]) => ({ tile: uidToObj(u), called: !!c })),
+        melds: sp.m.map(m => ({
+          kind: m.k,
+          open: !!m.o,
+          kanType: m.kt,
+          tiles: m.t.map(uidToObj),
+          calledTile: m.c !== null && m.c !== undefined ? uidToObj(m.c) : null,
+          fromSeat: m.f
+        }))
+      })),
+      turnActions: null,
+      callOptions: null
+    };
+
+    renderConsoleAndBadges(fakeState);
+    // 回放中底部手牌不可点击出牌
+    renderOwnHand(Object.assign({}, fakeState, { auto: true }));
+
+    const dangerSet = (replayRonHint && fakeState.phase !== 'ROUND_END')
+      ? computeAllRonDangerIds(fakeState.players, fakeState.currentSeat)
+      : new Set();
+
+    const latestDiscardUid = fakeState.lastDiscardInfo ? fakeState.lastDiscardInfo.tile.uid : null;
+    for (let rel = 0; rel < 4; rel++) {
+      const abs = (replayViewSeat + rel) % 4;
+      const p = fakeState.players[abs];
+      if (!p) continue;
+      if (rel === 0) {
+        markRonDangerTiles(el.hands[0], p.hand, abs === fakeState.currentSeat && replayRonHint, dangerSet);
+      } else {
+        if (replayOpenHands) {
+          renderOpenOpponentHand(el.hands[rel], p.hand, rel, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
+          markRonDangerTiles(el.hands[rel], p.hand, abs === fakeState.currentSeat && replayRonHint, dangerSet);
+        } else {
+          renderOpponentHand(el.hands[rel], p.handCount, rel, `${fakeState.roundLabel}_rep_${replayStepIdx}`, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
+        }
+      }
+      const meldStrip = el.melds[rel];
+      meldStrip.innerHTML = '';
+      for (const m of (p.melds || [])) {
+        meldStrip.appendChild(buildMeldGroupEl(m, abs, replayViewSeat));
+      }
+      renderRiver(el.rivers[rel], p.discards || [], rel, latestDiscardUid);
+    }
+
+    renderReplayTenpaiBoxes(fakeState);
+    renderReplayAdvice(fakeState, step);
+
+    if (replayAnim && step.splash && step.splash.label) {
+      showCallSplash(step.splash.label, step.splash.kind || 'call', 750, step.splash.seat);
+    }
+
+    if (el.replayScrub) {
+      el.replayScrub.max = String(maxIdx);
+      el.replayScrub.value = String(replayStepIdx);
+    }
+    if (el.replayStepText) el.replayStepText.textContent = `${replayStepIdx}/${maxIdx}`;
+    if (el.replayActionLabel) el.replayActionLabel.textContent = step.label || '';
+    if (el.replayJunBadge) el.replayJunBadge.textContent = `${getStepJun(step)}巡`;
+    el.btnRepPrevRound.disabled = replayRoundIdx === 0;
+    el.btnRepNextRound.disabled = replayRoundIdx === replayMatch.rounds.length - 1;
+    el.btnRepPrevJun.disabled = getStepJun(step) === 0;
+    el.btnRepNextJun.disabled = getStepJun(step) >= getStepJun(replayRecord.steps[maxIdx]);
+    el.btnRepPrev.disabled = replayStepIdx === 0;
+    el.btnRepNext.disabled = replayStepIdx === maxIdx;
+    syncReplayControlsUI();
+  }
+
+  function selectReplayRound(idx) {
+    if (!replayMatch || !Array.isArray(replayMatch.rounds) || !replayMatch.rounds.length) return;
+    const clamped = Math.max(0, Math.min(replayMatch.rounds.length - 1, idx));
+    stopReplayPlayback();
+    replayRoundIdx = clamped;
+    replayRecord = replayMatch.rounds[clamped];
+    replayStepIdx = 0;
+    resetTableAnimState();
+    renderReplayStep(0);
+  }
+
+  function jumpReplayJun(delta) {
+    if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
+    stopReplayPlayback();
+    const curJun = getStepJun(replayRecord.steps[replayStepIdx]);
+    const maxJun = getStepJun(replayRecord.steps[replayRecord.steps.length - 1]);
+    const targetJun = Math.max(0, Math.min(maxJun, curJun + delta));
+    const targetIdx = replayRecord.steps.findIndex(s => getStepJun(s) >= targetJun);
+    if (targetIdx >= 0) renderReplayStep(targetIdx);
+  }
+
+  function startReplayPlayback() {
+    if (!replayRecord || !replayRecord.steps.length) return;
+    if (replayStepIdx >= replayRecord.steps.length - 1) renderReplayStep(0);
+    stopReplayPlayback();
+    replayPlaying = true;
+    syncPlayButton();
+    const interval = Math.round(900 / replaySpeed);
+    replayTimer = setInterval(() => {
+      if (!inReplayMode || !replayRecord) { stopReplayPlayback(); return; }
+      if (replayStepIdx >= replayRecord.steps.length - 1) {
+        stopReplayPlayback();
+        return;
+      }
+      renderReplayStep(replayStepIdx + 1);
+    }, interval);
+  }
+
+  function enterReplayMode(matchOrRecord, roundIdx = 0, returnCtx = null) {
+    const match = normalizeToMatch(matchOrRecord);
+    if (!match || !match.rounds.length) {
+      showToast('该牌谱缺少回放步骤');
+      return;
+    }
+    stopReplayPlayback();
+    stopTurnClock();
+    clearAutoAssistTimer();
+    finishAllDiscardAnims(true);
+
+    replayReturnCtx = returnCtx || { view: 'hall' };
+    inReplayMode = true;
+    replayMatch = match;
+    replayRoundIdx = Math.max(0, Math.min(match.rounds.length - 1, roundIdx || 0));
+    replayRecord = match.rounds[replayRoundIdx];
+    replayStepIdx = 0;
+    replayViewSeat = 0;
+    replayToolbarOn = true;
+
+    el.replayHubModal.classList.add('hidden');
+    el.wallVerifyModal.classList.add('hidden');
+    el.roundModal.classList.add('hidden');
+    el.actionBar.classList.add('hidden');
+    el.waitBar.classList.add('hidden');
+    el.btnTenpaiInfo.classList.add('hidden');
+    if (el.furitenBadge) el.furitenBadge.classList.add('hidden');
+    if (el.assistDrawer) el.assistDrawer.classList.add('hidden');
+    if (el.commDock) el.commDock.classList.add('hidden');
+    el.chatPanel.classList.add('hidden');
+
+    el.mahjongTable.classList.add('is-replay-mode');
+    if (el.btnRepExit) el.btnRepExit.classList.remove('hidden');
+    if (el.repWrenchDrawer) {
+      el.repWrenchDrawer.classList.remove('hidden', 'is-open');
+      if (el.btnRepWrenchTab) el.btnRepWrenchTab.setAttribute('aria-expanded', 'false');
+    }
+    if (el.btnRepToolbarToggle) el.btnRepToolbarToggle.classList.remove('hidden');
+    if (el.repRightStack) el.repRightStack.classList.remove('hidden');
+    if (el.replayBar) el.replayBar.classList.toggle('hidden', !replayToolbarOn);
+
+    resetTableAnimState();
+    setActiveView('table');
+    renderReplayStep(0);
+  }
+
+  function exitReplayMode() {
+    stopReplayPlayback();
+    inReplayMode = false;
+    replayMatch = null;
+    replayRecord = null;
+    replayRoundIdx = 0;
+    el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    el.mahjongTable.classList.remove('is-replay-mode', 'hide-rep-names');
+    if (el.replayBar) el.replayBar.classList.add('hidden');
+    if (el.btnRepExit) el.btnRepExit.classList.add('hidden');
+    if (el.repWrenchDrawer) el.repWrenchDrawer.classList.add('hidden', 'is-open');
+    if (el.btnRepToolbarToggle) el.btnRepToolbarToggle.classList.add('hidden');
+    if (el.repRightStack) el.repRightStack.classList.add('hidden');
+    for (let rel = 0; rel < 4; rel++) {
+      if (el.seatBadgeTenpais[rel]) {
+        el.seatBadgeTenpais[rel].classList.add('hidden');
+        el.seatBadgeTenpais[rel].innerHTML = '';
+      }
+      if (el.seatBadges[rel]) el.seatBadges[rel].classList.remove('is-rep-view');
+    }
+    if (el.assistDrawer) el.assistDrawer.classList.remove('hidden');
+    if (el.commDock) el.commDock.classList.remove('hidden');
+    resetTableAnimState();
+
+    if (replayReturnCtx && replayReturnCtx.view === 'table' && appMode !== 'hall' && latestRawState) {
+      setActiveView('table');
+      renderTableState(latestRawState);
+      if (replayReturnCtx.hadRoundModal && latestRawState.phase === 'ROUND_END') {
+        renderRoundModal(latestRawState);
+      }
+    } else {
+      setActiveView('hall');
+    }
+    replayReturnCtx = null;
+  }
+
+  /* ------------------------ 初始化 ------------------------ */
+
+  // 校验码、牌谱中心、牌山校验、回放控制绑定
+  if (el.btnWallCommit) {
+    el.btnWallCommit.addEventListener('click', () => {
+      const hash = lastActiveCommit || (latestRawState && latestRawState.wallCommitment) || '';
+      if (!hash) return showToast('暂无本局校验码');
+      el.commitModalHash.textContent = hash;
+      el.commitModal.classList.remove('hidden');
+    });
+  }
+  if (el.btnCloseCommit) el.btnCloseCommit.addEventListener('click', () => el.commitModal.classList.add('hidden'));
+  if (el.btnCopyCommit) el.btnCopyCommit.addEventListener('click', () => copyPlainText(el.commitModalHash.textContent, '已复制开局校验码'));
+
+  if (el.btnHallReplays) el.btnHallReplays.addEventListener('click', () => openReplayHubModal('list'));
+  if (el.btnCloseReplayHub) el.btnCloseReplayHub.addEventListener('click', () => el.replayHubModal.classList.add('hidden'));
+  if (el.tabReplayList) el.tabReplayList.addEventListener('click', () => switchHubTab('list'));
+  if (el.tabManualVerify) el.tabManualVerify.addEventListener('click', () => switchHubTab('manual'));
+
+  if (el.btnImportReplayFile && el.replayFileInput) {
+    el.btnImportReplayFile.addEventListener('click', () => el.replayFileInput.click());
+    el.replayFileInput.addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => importReplayJsonText(ev.target.result);
+      reader.readAsText(file, 'utf-8');
+      e.target.value = '';
+    });
+  }
+  if (el.btnTogglePasteImport && el.pasteImportBox) {
+    el.btnTogglePasteImport.addEventListener('click', () => el.pasteImportBox.classList.toggle('hidden'));
+  }
+  if (el.btnConfirmPasteImport && el.pasteImportInput) {
+    el.btnConfirmPasteImport.addEventListener('click', () => {
+      importReplayJsonText(el.pasteImportInput.value);
+      el.pasteImportInput.value = '';
+      el.pasteImportBox.classList.add('hidden');
+    });
+  }
+  if (el.btnRunManualVerify) {
+    el.btnRunManualVerify.addEventListener('click', () => {
+      if (!FairAPI) return;
+      const res = FairAPI.verifyWallCodeOnly(el.mvWallCodeInput.value, el.mvSaltInput.value, el.mvCommitInput.value);
+      renderCheckList(el.manualVerifyResults, res);
+    });
+  }
+
+  if (el.btnRoundWall) {
+    el.btnRoundWall.addEventListener('click', () => {
+      const rec = getCurrentRoundReplay();
+      if (!rec) return showToast('本局牌山尚未生成');
+      openWallVerifyModal(rec, null);
+    });
+  }
+
+  if (el.btnCloseWallVerify) el.btnCloseWallVerify.addEventListener('click', () => el.wallVerifyModal.classList.add('hidden'));
+  if (el.btnWallVerifyOk) el.btnWallVerifyOk.addEventListener('click', () => el.wallVerifyModal.classList.add('hidden'));
+  if (el.btnReVerifyWall) el.btnReVerifyWall.addEventListener('click', runWallModalVerify);
+  if (el.btnCopyWvCommit) el.btnCopyWvCommit.addEventListener('click', () => copyPlainText(el.wvCommitVal.textContent, '已复制开局承诺码'));
+  if (el.btnCopyWvWallCode) el.btnCopyWvWallCode.addEventListener('click', () => copyPlainText(el.wvWallCodeVal.textContent, '已复制牌山明文码'));
+  if (el.btnCopyWvSalt) el.btnCopyWvSalt.addEventListener('click', () => copyPlainText(el.wvSaltVal.textContent, '已复制盐值'));
+  if (el.btnCopyWvSeed) el.btnCopyWvSeed.addEventListener('click', () => copyPlainText(el.wvSeedVal.textContent, '已复制洗牌种子'));
+  if (el.btnExportReplayJson) el.btnExportReplayJson.addEventListener('click', () => exportReplayJson(wallModalRecord));
+  if (el.btnWallToReplay) {
+    el.btnWallToReplay.addEventListener('click', () => {
+      if (wallModalRecord) enterReplayMode(wallModalRecord, 0, { view: 'hall' });
+    });
+  }
+
+  if (el.btnRepWrenchTab && el.repWrenchDrawer) {
+    el.btnRepWrenchTab.addEventListener('click', () => {
+      const open = !el.repWrenchDrawer.classList.contains('is-open');
+      el.repWrenchDrawer.classList.toggle('is-open', open);
+      el.btnRepWrenchTab.setAttribute('aria-expanded', String(open));
+    });
+  }
+  if (el.btnRepOptOpenHands) {
+    el.btnRepOptOpenHands.addEventListener('click', () => {
+      replayOpenHands = !replayOpenHands;
+      renderReplayStep(replayStepIdx);
+    });
+  }
+  if (el.btnRepOptRonHint) {
+    el.btnRepOptRonHint.addEventListener('click', () => {
+      replayRonHint = !replayRonHint;
+      renderReplayStep(replayStepIdx);
+    });
+  }
+  if (el.btnRepOptAnim) {
+    el.btnRepOptAnim.addEventListener('click', () => {
+      replayAnim = !replayAnim;
+      syncReplayControlsUI();
+      showToast(replayAnim ? '已开启回放动画' : '已关闭回放动画');
+    });
+  }
+  if (el.btnRepOptNames) {
+    el.btnRepOptNames.addEventListener('click', () => {
+      replayShowNames = !replayShowNames;
+      syncReplayControlsUI();
+    });
+  }
+  if (el.btnRepToolbarToggle) {
+    el.btnRepToolbarToggle.addEventListener('click', () => {
+      replayToolbarOn = !replayToolbarOn;
+      syncReplayControlsUI();
+    });
+  }
+  if (el.btnRepTenpaiToggle) {
+    el.btnRepTenpaiToggle.addEventListener('click', () => {
+      replayTenpaiOn = !replayTenpaiOn;
+      renderReplayStep(replayStepIdx);
+    });
+  }
+  if (el.btnRepMaka) {
+    el.btnRepMaka.addEventListener('click', async () => {
+      if (!replayModel) {
+        el.btnRepMaka.disabled = true;
+        try {
+          const res = await fetch('./training/v1.json');
+          if (!res.ok) throw Error('weights unavailable');
+          const data = await res.json();
+          if (data.version !== 'yh-bc-v1' || !window.YihuangPolicy) throw Error('wrong model');
+          replayModel = data;
+        } catch {
+          showToast('模型加载失败，请通过本地服务器打开游戏并检查 training/v1.json', 3200);
+          return;
+        } finally {
+          el.btnRepMaka.disabled = false;
+        }
+      }
+      if (!inReplayMode) return;
+      replayAdviceOn = !replayAdviceOn;
+      if (replayAdviceOn) replayToolbarOn = true;
+      el.btnRepMaka.setAttribute('aria-pressed', String(replayAdviceOn));
+      el.btnRepMaka.querySelector('.rep-maka-sub').textContent = replayAdviceOn ? '已开启' : '试用';
+      renderReplayStep(replayStepIdx);
+    });
+  }
+
+  if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => selectReplayRound(replayRoundIdx - 1));
+  if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => selectReplayRound(replayRoundIdx + 1));
+  if (el.repRoundSelect) el.repRoundSelect.addEventListener('change', () => selectReplayRound(Number(el.repRoundSelect.value) || 0));
+  if (el.btnRepPrevJun) el.btnRepPrevJun.addEventListener('click', () => jumpReplayJun(-1));
+  if (el.btnRepNextJun) el.btnRepNextJun.addEventListener('click', () => jumpReplayJun(1));
+  if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => { stopReplayPlayback(); renderReplayStep(replayStepIdx - 1); });
+  if (el.btnRepNext) el.btnRepNext.addEventListener('click', () => { stopReplayPlayback(); renderReplayStep(replayStepIdx + 1); });
+  if (el.btnRepPlay) el.btnRepPlay.addEventListener('click', () => { if (replayPlaying) stopReplayPlayback(); else startReplayPlayback(); });
+  if (el.replayScrub) el.replayScrub.addEventListener('input', () => { stopReplayPlayback(); renderReplayStep(Number(el.replayScrub.value) || 0); });
+  if (el.btnRepSpeed) {
+    el.btnRepSpeed.addEventListener('click', () => {
+      replaySpeed = replaySpeed === 0.5 ? 1 : (replaySpeed === 1 ? 2 : 0.5);
+      el.btnRepSpeed.textContent = `${replaySpeed}x`;
+      if (replayPlaying) startReplayPlayback();
+    });
+  }
+  if (el.btnRepWall) {
+    el.btnRepWall.addEventListener('click', () => {
+      if (!replayRecord) return;
+      const step = replayRecord.steps[replayStepIdx] || null;
+      openWallVerifyModal(replayRecord, step);
+    });
+  }
+  if (el.btnRepExit) el.btnRepExit.addEventListener('click', exitReplayMode);
+
+  applyProfileToUI();
+  renderEmoteGrid();
+  renderQuickPhrases();
+  ensureBackendReady({ interactive: false });
+  renderChatMessages();
+
+  let hasRoomParam = false;
+  try {
+    const params = new URLSearchParams(location.search);
+    const roomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
+    if (roomParam.length === 6) {
+      hasRoomParam = true;
+      el.joinCodeInput.value = roomParam;
+      el.joinModal.classList.remove('hidden');
+    }
+  } catch (_) {}
+
+  window.__YIHUANG_APP__ = {
+    getLocalGame: () => localGame,
+    renderFromLocal: () => renderLocalState(),
+    startLocalGame
+  };
+
+  setActiveView('hall');
+
+  if (!hasRoomParam) {
+    try {
+      const savedCode = (sessionStorage.getItem(ACTIVE_ROOM_KEY) || '').replace(/\D/g, '').slice(0, 6);
+      if (savedCode.length === 6) {
+        joinOnlineRoom(savedCode, true);
+      }
+    } catch (_) {}
+  }
+})();

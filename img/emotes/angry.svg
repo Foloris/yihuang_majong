@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="anFace" cx="42%" cy="34%" r="68%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="48%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </radialGradient>
+    <style>
+      .an-head { transform-origin: 48px 50px; animation: anShake 0.14s linear infinite alternate; }
+      .an-mark { transform-origin: 76px 22px; animation: anPop 0.45s ease-in-out infinite alternate; }
+      .an-steam { animation: anSteam 0.9s ease-out infinite; }
+      @keyframes anShake {
+        0% { transform: translate(-2px, -1px) rotate(-2deg); }
+        100% { transform: translate(2px, 1px) rotate(2deg); }
+      }
+      @keyframes anPop {
+        0% { transform: scale(0.86); }
+        100% { transform: scale(1.18); }
+      }
+      @keyframes anSteam {
+        0% { transform: translateY(0) scale(0.7); opacity: 0.9; }
+        100% { transform: translateY(-14px) scale(1.3); opacity: 0; }
+      }
+    </style>
+  </defs>
+  <g class="an-head">
+    <circle cx="48" cy="50" r="38" fill="url(#anFace)" stroke="#7f1d1d" stroke-width="3"/>
+    <ellipse cx="36" cy="24" rx="14" ry="6" fill="#fff" opacity="0.34" transform="rotate(-16 36 24)"/>
+    <!-- 喷白气 -->
+    <circle class="an-steam" cx="18" cy="40" r="6" fill="#fff" opacity="0.8"/>
+    <circle class="an-steam" cx="78" cy="40" r="6" fill="#fff" opacity="0.8"/>
+    <!-- 倒八怒眉与眼 -->
+    <path d="M22 33 L42 42" stroke="#450a0a" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M74 33 L54 42" stroke="#450a0a" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="34" cy="46" r="5" fill="#450a0a"/>
+    <circle cx="62" cy="46" r="5" fill="#450a0a"/>
+    <!-- 咬牙切齿 -->
+    <rect x="28" y="60" width="40" height="16" rx="6" fill="#fffdf7" stroke="#450a0a" stroke-width="3"/>
+    <line x1="29" y1="68" x2="67" y2="68" stroke="#450a0a" stroke-width="2"/>
+    <line x1="41" y1="61" x2="41" y2="75" stroke="#450a0a" stroke-width="2"/>
+    <line x1="55" y1="61" x2="55" y2="75" stroke="#450a0a" stroke-width="2"/>
+  </g>
+  <!-- 红色青筋爆符号 -->
+  <g class="an-mark" stroke="#ef4444" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M70 15 Q74 20 69 24"/>
+    <path d="M82 15 Q78 20 83 24"/>
+    <path d="M70 29 Q74 24 69 20"/>
+    <path d="M82 29 Q78 24 83 20"/>
+  </g>
+</svg>

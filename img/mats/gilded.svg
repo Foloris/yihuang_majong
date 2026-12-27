@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="goldVelvet" cx="50%" cy="48%" r="68%">
+      <stop offset="0%" stop-color="#4c4134"/>
+      <stop offset="56%" stop-color="#332b23"/>
+      <stop offset="100%" stop-color="#211c17"/>
+    </radialGradient>
+    <pattern id="octLattice" width="96" height="96" patternUnits="userSpaceOnUse">
+      <g fill="none" stroke="#e4be6e" stroke-opacity="0.11" stroke-width="1.3">
+        <polygon points="28,4 68,4 92,28 92,68 68,92 28,92 4,68 4,28"/>
+        <polygon points="36,16 60,16 80,36 80,60 60,80 36,80 16,60 16,36"/>
+        <circle cx="48" cy="48" r="10" stroke-opacity="0.08"/>
+        <line x1="0" y1="0" x2="28" y2="28"/>
+        <line x1="96" y1="0" x2="68" y2="28"/>
+        <line x1="0" y1="96" x2="28" y2="68"/>
+        <line x1="96" y1="96" x2="68" y2="68"/>
+      </g>
+    </pattern>
+    <g id="filigreeCorner">
+      <path d="M24 140 L24 24 L140 24" fill="none" stroke="#e6bf6d" stroke-opacity="0.52" stroke-width="2.6"/>
+      <path d="M36 112 L36 36 L112 36" fill="none" stroke="#e6bf6d" stroke-opacity="0.34" stroke-width="1.2"/>
+      <polygon points="24,18 30,24 24,30 18,24" fill="#e6bf6d" fill-opacity="0.65"/>
+      <circle cx="52" cy="52" r="5" fill="none" stroke="#e6bf6d" stroke-opacity="0.38" stroke-width="1.4"/>
+    </g>
+  </defs>
+  <rect width="1200" height="800" fill="url(#goldVelvet)"/>
+  <rect width="1200" height="800" fill="url(#octLattice)"/>
+  <!-- Central gilded compass medallion -->
+  <g transform="translate(600,400)" fill="none" stroke="#e6bf6d" stroke-opacity="0.18">
+    <circle r="222" stroke-width="2"/>
+    <circle r="204" stroke-width="1"/>
+    <circle r="176" stroke-width="1.4" stroke-dasharray="10 6"/>
+    <polygon points="0,-204 16,-168 0,-152 -16,-168" fill="#e6bf6d" fill-opacity="0.14"/>
+    <polygon points="0,204 16,168 0,152 -16,168" fill="#e6bf6d" fill-opacity="0.14"/>
+    <polygon points="-204,0 -168,16 -152,0 -168,-16" fill="#e6bf6d" fill-opacity="0.14"/>
+    <polygon points="204,0 168,16 152,0 168,-16" fill="#e6bf6d" fill-opacity="0.14"/>
+  </g>
+  <!-- Four filigree corners -->
+  <use href="#filigreeCorner"/>
+  <use href="#filigreeCorner" transform="translate(1200,0) scale(-1,1)"/>
+  <use href="#filigreeCorner" transform="translate(0,800) scale(1,-1)"/>
+  <use href="#filigreeCorner" transform="translate(1200,800) scale(-1,-1)"/>
+</svg>

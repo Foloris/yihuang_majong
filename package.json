@@ -1,0 +1,14 @@
+{
+  "name": "yihuang-mahjong",
+  "version": "1.0.0",
+  "private": true,
+  "description": "江西抚州 · 宜黄麻将（前后端分离部署版）",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/yihuang.test.js && node tests/room.test.js"
+  }
+}

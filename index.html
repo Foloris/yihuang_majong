@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f5f1e6">
+  <link rel="icon" type="image/png" href="./img/logo.png">
+  <title>宜黄麻将</title>
+  <link rel="stylesheet" href="./css/style.css?v=20261227c">
+</head>
+<body>
+  <div id="appShell">
+    <!-- 顶部栏 -->
+    <header id="topbar">
+      <div class="topbar-left">
+        <img class="brand-logo" src="./img/logo.png" alt="宜黄麻将">
+        <span class="brand-title">宜黄麻将</span>
+        <span id="modeBadge" class="mode-badge hidden"></span>
+      </div>
+      <div class="topbar-right">
+        <button id="btnProfile" class="top-profile-btn" type="button" title="个人中心">
+          <img id="topAvatar" class="top-avatar" src="./img/avatars/av1.svg" alt="头像">
+          <span id="topNickname" class="top-nickname">雀士</span>
+        </button>
+        <button id="btnWallCommit" class="top-btn top-btn-commit hidden" type="button" title="查看本局开局 SHA-256 校验码">校验码</button>
+        <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关大厅音乐" aria-pressed="true">♪ 音乐</button>
+        <button id="btnRules" class="top-btn" type="button">规则</button>
+        <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
+        <button id="btnBackHall" class="top-btn top-btn-warn hidden" type="button">返回大厅</button>
+      </div>
+    </header>
+
+    <!-- 竖屏提示条（仅移动端竖屏显示） -->
+    <div id="rotateHint" class="rotate-hint">
+      <span>建议横屏游玩，体验更佳</span>
+      <div class="rotate-hint-actions">
+        <button id="btnRotateLandscape" class="rotate-action" type="button">横屏全屏</button>
+        <button id="btnDismissRotate" class="rotate-dismiss" type="button">知道了</button>
+      </div>
+    </div>
+
+    <!-- 大厅视图（极简游戏大厅，无多余介绍文字） -->
+    <main id="hallView" class="view-panel">
+      <div class="hall-card">
+        <div class="hall-hero">
+          <img src="./img/logo.png" alt="宜黄麻将" class="hall-q-logo">
+          <h1 class="hall-title">宜黄麻将</h1>
+        </div>
+
+        <button id="hallProfileBar" class="hall-profile-bar" type="button">
+          <img id="hallAvatar" class="hall-avatar" src="./img/avatars/av1.svg" alt="头像">
+          <span id="hallNickname" class="hall-profile-name">雀士</span>
+          <span class="hall-profile-enter">个人中心 ›</span>
+        </button>
+
+        <div class="hall-actions">
+          <button id="btnPlayAI" class="hall-btn hall-btn-primary" type="button">
+            <span class="hb-icon" aria-hidden="true">▶</span>
+            <span class="hb-label">人机对战</span>
+          </button>
+
+          <button id="btnCreateRoom" class="hall-btn hall-btn-jade" type="button">
+            <span class="hb-icon" aria-hidden="true">＋</span>
+            <span class="hb-label">创建房间</span>
+          </button>
+
+          <button id="btnOpenJoin" class="hall-btn hall-btn-slate" type="button">
+            <span class="hb-icon" aria-hidden="true">＃</span>
+            <span class="hb-label">加入房间</span>
+          </button>
+        </div>
+
+        <div id="serverWakeBanner" class="server-wake-banner hidden" role="status" aria-live="polite">
+          <span class="wake-dot" aria-hidden="true"></span>
+          <span id="serverWakeText">正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…</span>
+        </div>
+
+        <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放与牌山校验 ›</button>
+      </div>
+    </main>
+
+    <!-- 联机等待室 -->
+    <main id="waitingView" class="view-panel hidden">
+      <div class="waiting-card">
+        <div class="waiting-head">
+          <div class="waiting-code-wrap">
+            <span class="waiting-code-label">房间号</span>
+            <span id="waitRoomCode" class="waiting-code">------</span>
+          </div>
+          <div class="waiting-copy-btns">
+            <button id="btnCopyCode" class="wait-btn" type="button">复制房间号</button>
+            <button id="btnCopyLink" class="wait-btn wait-btn-accent" type="button">复制邀请链接</button>
+          </div>
+        </div>
+
+        <div class="wait-seats">
+          <div id="waitSeat0" class="wait-seat"></div>
+          <div id="waitSeat1" class="wait-seat"></div>
+          <div id="waitSeat2" class="wait-seat"></div>
+          <div id="waitSeat3" class="wait-seat"></div>
+        </div>
+
+        <p id="waitingStatus" class="waiting-status">所有真人准备后，房主即可开局</p>
+
+        <div class="waiting-foot">
+          <button id="btnReadyRoom" class="hall-btn hall-btn-jade wait-start-btn hidden" type="button">准备</button>
+          <button id="btnStartRoom" class="hall-btn hall-btn-primary wait-start-btn" type="button">开始对局</button>
+          <button id="btnLeaveRoom" class="hall-btn hall-btn-slate wait-leave-btn" type="button">离开房间</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- 牌桌视图 -->
+    <main id="tableView" class="view-panel hidden">
+      <div id="mahjongTable" class="mahjong-table" data-mat="indigo" data-mat-fit="cover">
+        <!-- 牌桌桌布背景层（支持多款预设图案与自定义图片独立模糊/压暗/适配） -->
+        <div id="tableMatBg" class="table-mat-bg" aria-hidden="true">
+          <div id="tableMatAmbient" class="table-mat-ambient"></div>
+          <div id="tableMatLayer" class="table-mat-layer"></div>
+          <div id="tableMatVeil" class="table-mat-veil"></div>
+        </div>
+
+        <!-- 对家（relSeat = 2） -->
+        <section id="seat2" class="seat-area seat-top">
+          <div class="seat-top-row">
+            <div id="melds2" class="meld-strip melds-top" aria-label="对家副露"></div>
+            <div id="hand2" class="hand-top" aria-label="对家手牌"></div>
+          </div>
+        </section>
+
+        <!-- 上家（relSeat = 3） -->
+        <section id="seat3" class="seat-area seat-left">
+          <div id="hand3" class="hand-left" aria-label="上家手牌"></div>
+          <div id="melds3" class="meld-strip melds-left" aria-label="上家副露"></div>
+        </section>
+
+        <!-- 中央牌河与正方形自动麻将机表盘 -->
+        <section id="centerArena" class="center-arena">
+          <div id="river2" class="river-zone river-top" aria-label="对家牌河"></div>
+          <div id="river3" class="river-zone river-left" aria-label="上家牌河"></div>
+
+          <!-- 正方形自动麻将机中控表盘 -->
+          <div id="machineConsole" class="machine-console" aria-label="麻将机计分表盘">
+            <span class="console-bolt bolt-tl" aria-hidden="true"></span>
+            <span class="console-bolt bolt-tr" aria-hidden="true"></span>
+            <span class="console-bolt bolt-bl" aria-hidden="true"></span>
+            <span class="console-bolt bolt-br" aria-hidden="true"></span>
+
+            <!-- 四边 LED 回合指示灯 -->
+            <div id="led2" class="console-led led-top" aria-hidden="true"></div>
+            <div id="led1" class="console-led led-right" aria-hidden="true"></div>
+            <div id="led0" class="console-led led-bottom" aria-hidden="true"></div>
+            <div id="led3" class="console-led led-left" aria-hidden="true"></div>
+
+            <!-- 对家（top） -->
+            <div id="slot2" class="console-slot slot-top">
+              <div class="slot-meta">
+                <span id="wind2" class="slot-wind">西</span>
+                <span id="name2" class="slot-name">雀士·西</span>
+              </div>
+              <div id="score2" class="console-score score-zero">0</div>
+            </div>
+
+            <!-- 上家（left） -->
+            <div id="slot3" class="console-slot slot-left">
+              <div class="slot-meta">
+                <span id="wind3" class="slot-wind">北</span>
+                <span id="name3" class="slot-name">雀士·北</span>
+              </div>
+              <div id="score3" class="console-score score-zero">0</div>
+            </div>
+
+            <!-- 中央凹陷数码屏 -->
+            <div id="consoleCore" class="console-core">
+              <div id="roundLabel" class="core-round">第 1 局</div>
+              <div class="core-divider"></div>
+              <div id="wallRemain" class="core-wall">余 70</div>
+            </div>
+
+            <!-- 下家（right） -->
+            <div id="slot1" class="console-slot slot-right">
+              <div class="slot-meta">
+                <span id="wind1" class="slot-wind">南</span>
+                <span id="name1" class="slot-name">雀士·南</span>
+              </div>
+              <div id="score1" class="console-score score-zero">0</div>
+            </div>
+
+            <!-- 自己（bottom） -->
+            <div id="slot0" class="console-slot slot-bottom">
+              <div id="score0" class="console-score score-zero">0</div>
+              <div class="slot-meta">
+                <span id="wind0" class="slot-wind">东</span>
+                <span id="name0" class="slot-name">你</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="river1" class="river-zone river-right" aria-label="下家牌河"></div>
+          <div id="river0" class="river-zone river-bottom" aria-label="自己牌河"></div>
+        </section>
+
+        <!-- 下家（relSeat = 1） -->
+        <section id="seat1" class="seat-area seat-right">
+          <div id="melds1" class="meld-strip melds-right" aria-label="下家副露"></div>
+          <div id="hand1" class="hand-right" aria-label="下家手牌"></div>
+        </section>
+
+        <!-- 自己（relSeat = 0） -->
+        <section id="seat0" class="seat-area seat-bottom">
+          <div id="waitBar" class="wait-bar hidden" aria-label="听牌提示"></div>
+          <div id="actionBar" class="action-bar hidden" aria-label="操作栏"></div>
+          <div class="seat-bottom-row">
+            <div id="hand0" class="hand-bottom" aria-label="你的手牌"></div>
+            <div id="melds0" class="meld-strip melds-bottom" aria-label="你的副露"></div>
+          </div>
+        </section>
+
+        <!-- 四方位雀魂风格对角头像框 + 分数 + 语音指示环 + 动态表情替换层 + 对话气泡 -->
+        <div id="seatBadge0" class="seat-badge badge-rel-0">
+          <div class="badge-avatar-col">
+            <div class="badge-avatar-wrap">
+              <span class="mic-ring" aria-hidden="true"></span>
+              <img id="seatAvatar0" class="badge-avatar" src="./img/avatars/av1.svg" alt="">
+              <img id="seatEmote0" class="badge-emote hidden" alt="">
+            </div>
+            <div class="badge-score-wrap">
+              <span id="seatBadgeScore0" class="badge-score score-zero">0</span>
+              <div id="seatBadgeDeltaHost0" class="badge-delta-host" aria-hidden="true"></div>
+            </div>
+          </div>
+          <span id="seatBadgeName0" class="badge-name">雀士</span>
+          <div id="seatBadgeTenpai0" class="badge-tenpai-box hidden" aria-label="听牌提示"></div>
+          <div id="seatBubble0" class="seat-bubble bubble-rel-0 hidden"></div>
+        </div>
+
+        <div id="seatBadge1" class="seat-badge badge-rel-1 is-interactive" title="点击互动（扔鸡蛋 / 赠鲜花 / 丢炸弹）">
+          <div class="badge-avatar-col">
+            <div class="badge-avatar-wrap">
+              <span class="mic-ring" aria-hidden="true"></span>
+              <img id="seatAvatar1" class="badge-avatar" src="./img/avatars/av2.svg" alt="">
+              <img id="seatEmote1" class="badge-emote hidden" alt="">
+            </div>
+            <div class="badge-score-wrap">
+              <span id="seatBadgeScore1" class="badge-score score-zero">0</span>
+              <div id="seatBadgeDeltaHost1" class="badge-delta-host" aria-hidden="true"></div>
+            </div>
+          </div>
+          <span id="seatBadgeName1" class="badge-name">雀士·南</span>
+          <div id="seatBadgeTenpai1" class="badge-tenpai-box hidden" aria-label="听牌提示"></div>
+          <div id="seatBubble1" class="seat-bubble bubble-rel-1 hidden"></div>
+        </div>
+
+        <div id="seatBadge2" class="seat-badge badge-rel-2 is-interactive" title="点击互动（扔鸡蛋 / 赠鲜花 / 丢炸弹）">
+          <div class="badge-avatar-col">
+            <div class="badge-avatar-wrap">
+              <span class="mic-ring" aria-hidden="true"></span>
+              <img id="seatAvatar2" class="badge-avatar" src="./img/avatars/av3.svg" alt="">
+              <img id="seatEmote2" class="badge-emote hidden" alt="">
+            </div>
+            <div class="badge-score-wrap">
+              <span id="seatBadgeScore2" class="badge-score score-zero">0</span>
+              <div id="seatBadgeDeltaHost2" class="badge-delta-host" aria-hidden="true"></div>
+            </div>
+          </div>
+          <span id="seatBadgeName2" class="badge-name">雀士·西</span>
+          <div id="seatBadgeTenpai2" class="badge-tenpai-box hidden" aria-label="听牌提示"></div>
+          <div id="seatBubble2" class="seat-bubble bubble-rel-2 hidden"></div>
+        </div>
+
+        <div id="seatBadge3" class="seat-badge badge-rel-3 is-interactive" title="点击互动（扔鸡蛋 / 赠鲜花 / 丢炸弹）">
+          <div class="badge-avatar-col">
+            <div class="badge-avatar-wrap">
+              <span class="mic-ring" aria-hidden="true"></span>
+              <img id="seatAvatar3" class="badge-avatar" src="./img/avatars/av4.svg" alt="">
+              <img id="seatEmote3" class="badge-emote hidden" alt="">
+            </div>
+            <div class="badge-score-wrap">
+              <span id="seatBadgeScore3" class="badge-score score-zero">0</span>
+              <div id="seatBadgeDeltaHost3" class="badge-delta-host" aria-hidden="true"></div>
+            </div>
+          </div>
+          <span id="seatBadgeName3" class="badge-name">雀士·北</span>
+          <div id="seatBadgeTenpai3" class="badge-tenpai-box hidden" aria-label="听牌提示"></div>
+          <div id="seatBubble3" class="seat-bubble bubble-rel-3 hidden"></div>
+        </div>
+
+        <!-- 左侧可右拉对局快捷操作栏 -->
+        <aside id="assistDrawer" class="assist-drawer" aria-label="对局快捷操作">
+          <div class="assist-panel">
+            <label class="assist-item"><input id="chkAutoWin" type="checkbox"><span>自动胡牌</span></label>
+            <label class="assist-item"><input id="chkNoCall" type="checkbox"><span>不碰杠</span></label>
+            <label class="assist-item"><input id="chkAutoTsumogiri" type="checkbox"><span>自动摸切</span></label>
+          </div>
+          <button id="btnAssistHandle" class="assist-handle" type="button" aria-expanded="false" title="展开/收起快捷操作">
+            <span class="assist-handle-arrow" aria-hidden="true">›</span>
+            <span class="assist-handle-text">辅助</span>
+            <span id="assistActiveDot" class="assist-active-dot hidden" aria-hidden="true"></span>
+          </button>
+        </aside>
+
+        <!-- 同巡振听状态徽章 -->
+        <div id="furitenBadge" class="furiten-badge hidden" title="本巡已放弃荣和，摸牌或碰牌后解除">同巡振听</div>
+
+        <!-- 互动道具弹出菜单（点击他家头像开启） -->
+        <div id="propMenu" class="prop-menu hidden" role="menu" aria-label="互动道具"></div>
+
+        <!-- 全桌抛物线互动特效层 -->
+        <div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
+
+        <!-- 右侧听牌圆形感叹号提示按钮（听牌时自动显示，悬停或点击展开） -->
+        <button id="btnTenpaiInfo" class="tenpai-info-btn hidden" type="button" title="查看听牌" aria-label="查看听牌">!</button>
+
+        <!-- 右下角统一对话大厅 + 语音控制坞 -->
+        <div id="commDock" class="comm-dock" aria-label="语音与对话">
+          <button id="btnMic" class="dock-btn dock-mic" type="button" title="开启麦克风" aria-label="开启或关闭麦克风">
+            <svg class="dock-icon icon-mic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+            </svg>
+            <svg class="dock-icon icon-mic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="2" y1="2" x2="22" y2="22"/>
+              <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/>
+              <path d="M5 10v2a7 7 0 0 0 12 5"/>
+              <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
+              <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+            </svg>
+          </button>
+
+          <button id="btnChatToggle" class="dock-btn dock-chat" type="button" title="对话大厅" aria-label="打开对话大厅">
+            <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span id="chatUnreadBadge" class="unread-badge hidden">0</span>
+          </button>
+        </div>
+
+        <!-- 可收起对话大厅面板 -->
+        <aside id="chatPanel" class="chat-panel hidden" aria-label="对话大厅">
+          <div class="chat-panel-head">
+            <span class="chat-panel-title">对话大厅</span>
+            <div class="chat-head-actions">
+              <button id="btnVoiceAudioToggle" class="chat-icon-btn" type="button" title="开关语音播报">🔊</button>
+              <button id="btnCloseChat" class="chat-icon-btn" type="button" title="收起">×</button>
+            </div>
+          </div>
+
+          <div class="chat-tabs">
+            <button id="tabEmote" class="chat-tab active" type="button">动态表情</button>
+            <button id="tabQuick" class="chat-tab" type="button">快捷语音</button>
+            <button id="tabChat" class="chat-tab" type="button">对话记录</button>
+          </div>
+
+          <div id="paneEmote" class="chat-pane emote-pane"></div>
+
+          <div id="paneQuick" class="chat-pane quick-pane hidden"></div>
+
+          <div id="paneChat" class="chat-pane history-pane hidden">
+            <div id="chatMessages" class="chat-messages"></div>
+          </div>
+
+          <form id="chatForm" class="chat-input-bar" autocomplete="off">
+            <input id="chatInput" class="chat-input" type="text" maxlength="80" placeholder="输入消息...">
+            <button id="btnSendChat" class="chat-send-btn" type="submit">发送</button>
+          </form>
+        </aside>
+
+        <!-- 出牌倒计时黄色小闹钟（20 秒，最后 3 秒响铃动画，归零无动作） -->
+        <div id="turnClock" class="turn-clock clock-rel-0 hidden" aria-live="off" aria-label="出牌倒计时">
+          <div class="clock-body">
+            <svg class="clock-svg" viewBox="0 0 64 64" aria-hidden="true">
+              <!-- 左右声波（最后 3 秒响铃时闪烁显示） -->
+              <g class="clock-waves" fill="none" stroke="#fef08a" stroke-width="2.6" stroke-linecap="round">
+                <path class="wave-l1" d="M7 12 A14 14 0 0 0 5 26"/>
+                <path class="wave-l2" d="M2 8 A20 20 0 0 0 1 28"/>
+                <path class="wave-r1" d="M57 12 A14 14 0 0 1 59 26"/>
+                <path class="wave-r2" d="M62 8 A20 20 0 0 1 63 28"/>
+              </g>
+              <!-- 顶槌 -->
+              <line x1="32" y1="6" x2="32" y2="15" stroke="#92400e" stroke-width="3.2" stroke-linecap="round"/>
+              <circle cx="32" cy="6" r="3.4" fill="#d97706" stroke="#78350f" stroke-width="1.4"/>
+              <!-- 双铃铛 -->
+              <circle cx="15.5" cy="14.5" r="8" fill="#facc15" stroke="#92400e" stroke-width="2.4"/>
+              <circle cx="48.5" cy="14.5" r="8" fill="#facc15" stroke="#92400e" stroke-width="2.4"/>
+              <!-- 表脚 -->
+              <line x1="20" y1="53" x2="14" y2="60" stroke="#92400e" stroke-width="3.6" stroke-linecap="round"/>
+              <line x1="44" y1="53" x2="50" y2="60" stroke="#92400e" stroke-width="3.6" stroke-linecap="round"/>
+              <!-- 黄色外壳 + 奶白表盘 -->
+              <circle cx="32" cy="36" r="21" fill="#facc15" stroke="#92400e" stroke-width="2.8"/>
+              <circle cx="32" cy="36" r="16.5" fill="#fffdf4" stroke="#d97706" stroke-width="1.4"/>
+              <path d="M19 25 A16 16 0 0 1 35 20" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+            </svg>
+            <span id="turnClockNum" class="turn-clock-num">20</span>
+          </div>
+        </div>
+
+        <!-- 鸣牌 / 胡牌大字特效提示 -->
+        <div id="callSplash" class="call-splash hidden" aria-live="polite">
+          <span id="callSplashText" class="call-splash-text"></span>
+        </div>
+
+        <!-- 回放模式专属：右上角退出按钮 -->
+        <button id="btnRepExit" class="rep-exit-fab hidden" type="button" title="退出回放" aria-label="退出回放">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+
+        <!-- 回放模式专属：左侧扳手设置抽屉 -->
+        <aside id="repWrenchDrawer" class="rep-wrench-drawer hidden" aria-label="回放显示设置">
+          <div class="rep-wrench-panel">
+            <button id="btnRepOptOpenHands" class="rep-opt-btn is-on" type="button" aria-pressed="true">
+              <span class="rep-opt-dot" aria-hidden="true"></span>
+              <span>显示手牌</span>
+            </button>
+            <button id="btnRepOptRonHint" class="rep-opt-btn is-on" type="button" aria-pressed="true">
+              <span class="rep-opt-dot" aria-hidden="true"></span>
+              <span>铳牌提示</span>
+            </button>
+            <button id="btnRepOptAnim" class="rep-opt-btn is-on" type="button" aria-pressed="true">
+              <span class="rep-opt-dot" aria-hidden="true"></span>
+              <span>播放动画</span>
+            </button>
+            <button id="btnRepOptNames" class="rep-opt-btn is-on" type="button" aria-pressed="true">
+              <span class="rep-opt-dot" aria-hidden="true"></span>
+              <span>显示昵称</span>
+            </button>
+          </div>
+          <button id="btnRepWrenchTab" class="rep-wrench-tab" type="button" aria-expanded="false" title="回放显示选项" aria-label="回放显示选项">
+            <span class="rep-wrench-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 5.8a6 6 0 0 1-7.7 7.6l-7.6 7.7a2.6 2.6 0 0 1-3.7-3.7l7.7-7.6a6 6 0 0 1 7.6-7.7l-4.2 4.2 3.7 3.7z"/></svg></span>
+            <span class="rep-wrench-arrow" aria-hidden="true">›</span>
+          </button>
+        </aside>
+
+        <!-- 回放模式专属：左下角工具栏开关 -->
+        <button id="btnRepToolbarToggle" class="rep-diamond-btn rep-toolbar-toggle is-on hidden" type="button" aria-pressed="true" title="开关回放工具栏">
+          <span class="rep-diamond-shape" aria-hidden="true">
+            <span class="rep-diamond-state">ON</span>
+          </span>
+          <span class="rep-diamond-label">工具栏</span>
+        </button>
+
+        <!-- 回放模式专属：右侧听牌提示与本地模型提示 -->
+        <div id="repRightStack" class="rep-right-stack hidden">
+          <button id="btnRepTenpaiToggle" class="rep-diamond-btn is-on" type="button" aria-pressed="true" title="开关四家听牌提示">
+            <span class="rep-diamond-shape" aria-hidden="true">
+              <span class="rep-diamond-state">ON</span>
+            </span>
+            <span class="rep-diamond-label">听牌提示</span>
+          </button>
+          <button id="btnRepMaka" class="rep-maka-btn" type="button" aria-label="宜黄 AI 试用" aria-pressed="false" title="试用本地 AI，在摸牌和碰牌后给出建议">
+            <span class="rep-maka-circle" aria-hidden="true">AI</span>
+            <span class="rep-maka-sub">试用</span>
+          </button>
+        </div>
+
+        <!-- 雀魂风格回放控制条（仅回放模式显示） -->
+        <div id="replayBar" class="replay-bar hidden" aria-label="牌局回放控制">
+          <div class="replay-main-strip">
+            <button id="btnRepWall" class="rep-wall-btn" type="button" title="查看牌山与校验">牌山</button>
+
+            <span class="rep-divider" aria-hidden="true"></span>
+
+            <div class="rep-seg">
+              <button id="btnRepPrevRound" class="rep-nav-btn" type="button" title="上一局" aria-label="上一局"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h2v16H5zM20 4L9 12l11 8z"/></svg></button>
+              <select id="repRoundSelect" class="rep-round-select" aria-label="选择小局"></select>
+              <button id="btnRepNextRound" class="rep-nav-btn" type="button" title="下一局" aria-label="下一局"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4h2v16h-2zM4 4l11 8-11 8z"/></svg></button>
+            </div>
+
+            <span class="rep-divider" aria-hidden="true"></span>
+
+            <div class="rep-seg">
+              <button id="btnRepPrevJun" class="rep-nav-btn" type="button" title="上一巡" aria-label="上一巡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5L2 12l10 7zM22 5l-10 7 10 7z"/></svg></button>
+              <span id="replayJunBadge" class="rep-jun-badge">0巡</span>
+              <button id="btnRepNextJun" class="rep-nav-btn" type="button" title="下一巡" aria-label="下一巡"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5l10 7-10 7zM12 5l10 7-10 7z"/></svg></button>
+            </div>
+
+            <span class="rep-divider" aria-hidden="true"></span>
+
+            <div class="rep-seg">
+              <button id="btnRepPrev" class="rep-nav-btn" type="button" title="上一步" aria-label="上一步"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3l2.8 2.8L10.6 12l6.2 6.2L14 21l-9-9z"/></svg></button>
+              <button id="btnRepPlay" class="rep-play-btn" type="button" title="播放" aria-label="播放" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+              <button id="btnRepNext" class="rep-nav-btn" type="button" title="下一步" aria-label="下一步"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3L7.2 5.8l6.2 6.2-6.2 6.2L10 21l9-9z"/></svg></button>
+              <button id="btnRepSpeed" class="rep-speed-btn" type="button" title="切换播放倍速">1x</button>
+            </div>
+          </div>
+
+          <div class="replay-scrub-strip">
+            <input id="replayScrub" class="replay-scrub" type="range" min="0" max="0" value="0" aria-label="回放进度">
+            <span id="replayStepText" class="replay-step-text">0/0</span>
+            <span id="replayAdvice" class="rep-advice hidden" role="status"></span>
+            <span id="replayActionLabel" class="replay-action-label">开局配牌</span>
+          </div>
+        </div>
+
+        <!-- 事件/副露浮层横幅 -->
+        <div id="tableBanner" class="table-banner hidden" aria-live="polite"></div>
+      </div>
+    </main>
+
+    <!-- 个人中心弹窗 -->
+    <div id="profileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <div class="modal-card modal-md">
+        <div class="modal-head">
+          <h2 id="profileModalTitle" class="modal-title">个人中心</h2>
+          <button id="btnCloseProfile" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+
+        <div class="profile-top-row">
+          <div class="profile-preview-wrap">
+            <button id="profilePreviewTrigger" class="profile-preview-btn" type="button" title="点击上传自定义头像">
+              <img id="profilePreviewImg" class="profile-preview-img" src="./img/avatars/av1.svg" alt="当前头像">
+              <span class="profile-preview-mask">更换头像</span>
+            </button>
+            <button id="btnUploadAvatar" class="btn-upload-avatar" type="button">上传自定义头像</button>
+            <input id="avatarFileInput" type="file" accept="image/*" class="hidden">
+          </div>
+          <div class="profile-field-col">
+            <label for="profileNickInput" class="profile-label">昵称</label>
+            <input id="profileNickInput" class="profile-nick-input" type="text" maxlength="12" placeholder="输入昵称">
+
+            <label class="profile-check-row">
+              <input id="profileTtsToggle" type="checkbox" checked>
+              <span>播报快捷语音</span>
+            </label>
+
+            <label class="profile-check-row">
+              <input id="profileBgmToggle" type="checkbox" checked>
+              <span>大厅背景音乐</span>
+            </label>
+
+            <label class="profile-check-row">
+              <input id="profileSfxToggle" type="checkbox" checked>
+              <span>打牌与副露音效</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="profile-section profile-audio-box">
+          <span class="profile-label">音量与出牌方式</span>
+          <label class="mat-slider-row" for="profileBgmVolRange">
+            <span class="mat-ctrl-label">音乐音量</span>
+            <input id="profileBgmVolRange" class="mat-range" type="range" min="0" max="100" value="70">
+            <span id="profileBgmVolVal" class="mat-slider-val">70%</span>
+          </label>
+          <label class="mat-slider-row" for="profileSfxVolRange">
+            <span class="mat-ctrl-label">音效配音</span>
+            <input id="profileSfxVolRange" class="mat-range" type="range" min="0" max="100" value="85">
+            <span id="profileSfxVolVal" class="mat-slider-val">85%</span>
+          </label>
+          <div class="mat-ctrl-row">
+            <span class="mat-ctrl-label">出牌方式</span>
+            <div id="discardModeGroup" class="mat-pill-group">
+              <button type="button" class="mat-pill active" data-mode="single">单击出牌</button>
+              <button type="button" class="mat-pill" data-mode="double">两次点击出牌</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-section">
+          <span class="profile-label">Q 版预设头像</span>
+          <div id="avatarPresetGrid" class="avatar-preset-grid"></div>
+        </div>
+
+        <div class="profile-section">
+          <span class="profile-label">牌桌样式</span>
+          <div id="matStyleGrid" class="mat-style-grid">
+            <button type="button" class="mat-swatch active" data-mat="indigo">
+              <span class="swatch-preview swatch-indigo"></span>
+              <span>青鸾绘卷</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="jade">
+              <span class="swatch-preview swatch-jade"></span>
+              <span>翠玉祥云</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="crimson">
+              <span class="swatch-preview swatch-crimson"></span>
+              <span>绯樱夜宴</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="bamboo">
+              <span class="swatch-preview swatch-bamboo"></span>
+              <span>墨竹清风</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="gilded">
+              <span class="swatch-preview swatch-gilded"></span>
+              <span>玄金龙纹</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="seigaiha">
+              <span class="swatch-preview swatch-seigaiha"></span>
+              <span>沧海波涛</span>
+            </button>
+            <button type="button" class="mat-swatch" data-mat="custom">
+              <span id="swatchCustomPreview" class="swatch-preview swatch-custom">＋</span>
+              <span>自定义图</span>
+            </button>
+          </div>
+
+          <div id="customMatControls" class="custom-mat-box hidden">
+            <div id="matPreviewBox" class="mat-preview-box" role="button" tabindex="0" title="点击或拖拽上传自定义桌布图片">
+              <div id="matPreviewAmbient" class="mat-preview-ambient"></div>
+              <div id="matPreviewImg" class="mat-preview-img"></div>
+              <div id="matPreviewVeil" class="mat-preview-veil"></div>
+              <div id="matPreviewEmpty" class="mat-preview-empty">点击或拖拽上传图片（支持 JPG / PNG / WebP）</div>
+              <div class="mat-preview-sample-tiles" aria-hidden="true">
+                <img src="./img/tiles/Man1.svg" alt="">
+                <img src="./img/tiles/Chun.svg" alt="">
+              </div>
+            </div>
+
+            <div class="mat-upload-actions">
+              <button id="btnUploadMat" class="btn-upload-avatar" type="button">上传桌布图片</button>
+              <button id="btnClearCustomMat" class="btn-clear-mat hidden" type="button">清除</button>
+              <input id="matFileInput" type="file" accept="image/*" class="hidden">
+            </div>
+
+            <div class="mat-ctrl-row">
+              <span class="mat-ctrl-label">适配模式</span>
+              <div id="matFitGroup" class="mat-pill-group">
+                <button type="button" class="mat-pill active" data-fit="cover">铺满</button>
+                <button type="button" class="mat-pill" data-fit="contain">完整</button>
+                <button type="button" class="mat-pill" data-fit="tile">平铺</button>
+              </div>
+            </div>
+
+            <div class="mat-ctrl-row">
+              <span class="mat-ctrl-label">对齐位置</span>
+              <div id="matPosGroup" class="mat-pill-group">
+                <button type="button" class="mat-pill active" data-pos="center">居中</button>
+                <button type="button" class="mat-pill" data-pos="top">靠上</button>
+                <button type="button" class="mat-pill" data-pos="bottom">靠下</button>
+              </div>
+            </div>
+
+            <label class="mat-slider-row" for="matDimRange">
+              <span class="mat-ctrl-label">护眼压暗</span>
+              <input id="matDimRange" class="mat-range" type="range" min="0" max="75" value="18">
+              <span id="matDimVal" class="mat-slider-val">18%</span>
+            </label>
+
+            <label class="mat-slider-row" for="matBlurRange">
+              <span class="mat-ctrl-label">背景柔化</span>
+              <input id="matBlurRange" class="mat-range" type="range" min="0" max="8" step="0.5" value="0">
+              <span id="matBlurVal" class="mat-slider-val">0px</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btnCancelProfile" class="btn-modal-secondary" type="button">取消</button>
+          <button id="btnSaveProfile" class="btn-modal-primary" type="button">保存设置</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 加入房间弹窗 -->
+    <div id="joinModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle">
+      <div class="modal-card modal-sm">
+        <h2 id="joinModalTitle" class="modal-title">加入好友房间</h2>
+        <p class="modal-subtitle">请输入 6 位数字房间号</p>
+        <input id="joinCodeInput" class="code-input" type="text" inputmode="numeric" maxlength="6" placeholder="例如 123456" autocomplete="off">
+        <p id="joinError" class="modal-error hidden"></p>
+        <div class="modal-actions">
+          <button id="btnCancelJoin" class="btn-modal-secondary" type="button">取消</button>
+          <button id="btnConfirmJoin" class="btn-modal-primary" type="button">加入房间</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 单局结算弹窗 -->
+    <div id="roundModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="roundModalTitle">
+      <div class="modal-card modal-lg">
+        <div class="modal-head">
+          <h2 id="roundModalTitle" class="modal-title">本局结算</h2>
+          <span id="roundModalSub" class="modal-pill"></span>
+        </div>
+        <div id="roundVoice" class="round-voice hidden">
+          <button id="roundMic" type="button">开启麦克风</button>
+          <button id="roundMute" type="button">静音</button>
+        </div>
+        <div id="roundModalBody" class="round-modal-body"></div>
+        <div class="modal-actions">
+          <button id="btnRoundWall" class="btn-modal-secondary" type="button">查看牌山/校验</button>
+          <button id="btnModalHall" class="btn-modal-secondary" type="button">结束对局</button>
+          <button id="btnNextRound" class="btn-modal-primary" type="button">下一局</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 终局战绩汇总弹窗 -->
+    <div id="matchSummaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="matchSummaryTitle">
+      <div class="modal-card modal-lg">
+        <div class="modal-head">
+          <h2 id="matchSummaryTitle" class="modal-title">终局战绩汇总</h2>
+          <span id="matchSummarySub" class="modal-pill"></span>
+        </div>
+        <div id="matchSummaryBody" class="round-modal-body"></div>
+        <div class="modal-actions">
+          <button id="btnCopySummary" class="btn-modal-secondary" type="button">复制战绩</button>
+          <button id="btnCloseSummary" class="btn-modal-primary" type="button">返回大厅</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 开局校验码弹窗（对局中防篡改承诺码） -->
+    <div id="commitModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="commitModalTitle">
+      <div class="modal-card modal-md">
+        <div class="modal-head">
+          <h2 id="commitModalTitle" class="modal-title">本局开局牌山校验码</h2>
+          <button id="btnCloseCommit" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="modal-subtitle">发牌前已锁定牌山 SHA-256 承诺码。本局结束后将公开 272 字牌山明文与盐值，可用 <code>SHA-256(牌山明文 + 盐值)</code> 核验发牌全程无篡改。</p>
+        <div class="fair-kv-box">
+          <div id="commitModalHash" class="fair-hash-val">--</div>
+          <button id="btnCopyCommit" class="btn-modal-primary" type="button">复制校验码</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 查看牌山与雀魂式 SHA-256 校验弹窗 -->
+    <div id="wallVerifyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wallVerifyTitle">
+      <div class="modal-card modal-xl">
+        <div class="modal-head">
+          <h2 id="wallVerifyTitle" class="modal-title">牌山总览与 SHA-256 校验</h2>
+          <span id="wallVerifyBadge" class="modal-pill">136 张</span>
+          <button id="btnCloseWallVerify" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="wall-verify-scroll">
+          <div id="wallGridContainer" class="wall-grid-container"></div>
+
+          <section id="wallVerifySection" class="wall-verify-section">
+            <div class="fair-formula-bar">校验公式：<code>SHA-256(牌山明文码 + 盐值) = 开局承诺码</code>（兼容雀魂 / 任意第三方 SHA-256 工具）</div>
+            <div class="fair-field-list">
+              <div class="fair-field-row">
+                <span class="fair-field-label">开局承诺码</span>
+                <code id="wvCommitVal" class="fair-field-val"></code>
+                <button id="btnCopyWvCommit" class="wait-btn" type="button">复制</button>
+              </div>
+              <div class="fair-field-row">
+                <span class="fair-field-label">牌山明文码</span>
+                <code id="wvWallCodeVal" class="fair-field-val fair-code-scroll"></code>
+                <button id="btnCopyWvWallCode" class="wait-btn" type="button">复制</button>
+              </div>
+              <div class="fair-field-row">
+                <span class="fair-field-label">随机盐值</span>
+                <code id="wvSaltVal" class="fair-field-val"></code>
+                <button id="btnCopyWvSalt" class="wait-btn" type="button">复制</button>
+              </div>
+              <div class="fair-field-row">
+                <span class="fair-field-label">洗牌种子</span>
+                <code id="wvSeedVal" class="fair-field-val"></code>
+                <button id="btnCopyWvSeed" class="wait-btn" type="button">复制</button>
+              </div>
+            </div>
+
+            <div class="fair-cross-row">
+              <input id="verifyExpectedHashInput" class="fair-text-input" type="text" placeholder="可选：粘贴开局保存的 64 位校验码进行交叉比对">
+              <button id="btnReVerifyWall" class="wait-btn wait-btn-accent" type="button">重新校验</button>
+            </div>
+
+            <div id="wallVerifyResults" class="fair-check-list"></div>
+          </section>
+        </div>
+        <div class="modal-actions">
+          <button id="btnExportReplayJson" class="btn-modal-secondary" type="button">导出牌谱 JSON</button>
+          <button id="btnWallToReplay" class="btn-modal-secondary" type="button">进入回放</button>
+          <button id="btnWallVerifyOk" class="btn-modal-primary" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 牌谱中心与手动牌山校验弹窗 -->
+    <div id="replayHubModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="replayHubTitle">
+      <div class="modal-card modal-lg">
+        <div class="modal-head">
+          <h2 id="replayHubTitle" class="modal-title">牌谱回放与牌山校验</h2>
+          <button id="btnCloseReplayHub" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+
+        <div class="hub-tabs">
+          <button id="tabReplayList" class="hub-tab active" type="button">历史牌谱</button>
+          <button id="tabManualVerify" class="hub-tab" type="button">手动牌山校验</button>
+        </div>
+
+        <div id="paneReplayList" class="hub-pane">
+          <div class="hub-import-bar">
+            <button id="btnImportReplayFile" class="wait-btn wait-btn-accent" type="button">导入 JSON 文件</button>
+            <button id="btnTogglePasteImport" class="wait-btn" type="button">粘贴 JSON 导入</button>
+            <input id="replayFileInput" type="file" accept=".json,application/json" class="hidden">
+            <span class="hub-hint">按「场」保存最近 15 场连续对局（每场可展开小局）</span>
+          </div>
+          <div id="pasteImportBox" class="hub-paste-box hidden">
+            <textarea id="pasteImportInput" class="fair-textarea" rows="3" placeholder="粘贴导出的牌谱 JSON 内容..."></textarea>
+            <button id="btnConfirmPasteImport" class="wait-btn wait-btn-accent" type="button">解析并导入</button>
+          </div>
+          <div id="replayListContainer" class="replay-list-container"></div>
+        </div>
+
+        <div id="paneManualVerify" class="hub-pane hidden">
+          <p class="modal-subtitle">输入「牌山明文码（272 字 MPSZ）+ 盐值」计算 <code>SHA-256(牌山明文码 + 盐值)</code>，与雀魂牌山校验算法完全一致。</p>
+          <label class="fair-input-label" for="mvWallCodeInput">牌山明文码（wallCode，272 字符）</label>
+          <textarea id="mvWallCodeInput" class="fair-textarea" rows="3" placeholder="例如 1m2p3s1z..."></textarea>
+          <label class="fair-input-label" for="mvSaltInput">随机盐值（salt）</label>
+          <input id="mvSaltInput" class="fair-text-input" type="text" placeholder="32 位十六进制盐值或雀魂盐值">
+          <label class="fair-input-label" for="mvCommitInput">开局 SHA-256 校验码（commitment）</label>
+          <input id="mvCommitInput" class="fair-text-input" type="text" placeholder="64 位十六进制 SHA-256 承诺码">
+          <div class="hub-import-bar">
+            <button id="btnRunManualVerify" class="btn-modal-primary" type="button">立即计算并校验</button>
+          </div>
+          <div id="manualVerifyResults" class="fair-check-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 规则弹窗 -->
+    <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
+      <div class="modal-card modal-lg">
+        <div class="modal-head">
+          <h2 id="rulesModalTitle" class="modal-title">宜黄麻将规则速查</h2>
+          <button id="btnCloseRules" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="rules-body">
+          <div class="rules-section">
+            <h3>基本规则</h3>
+            <ul>
+              <li>136 张牌（万、筒、条 + 东南西北白发中），无花牌、无百搭、无赤宝牌。</li>
+              <li>起始 0 分（严格零和），无立直、无吃牌，字牌不能成顺；可碰、暗杠、直杠、补杠。</li>
+              <li><strong>同巡振听</strong>：放弃荣和后暂时不能再荣和，自己摸牌或成功碰牌立即解除。碰后必须先出牌，不能立即杠或自摸。</li>
+              <li><strong>前烧（烧庄）</strong>：庄家首打后，其余三家连续打出同种牌（无人碰杠），庄家给每家 1 分（庄 -3，其余各 +1）。无后烧。</li>
+              <li><strong>轮庄与多响</strong>：允许多响；胡牌者下局坐庄（多响取放铳者逆时针第一位胡牌者）；流局无后烧，庄家下家轮庄。</li>
+            </ul>
+          </div>
+          <div class="rules-section">
+            <h3>即时杠分（流局不退）</h3>
+            <table class="rules-table">
+              <thead><tr><th>杠型</th><th>结算方式</th></tr></thead>
+              <tbody>
+                <tr><td>暗杠</td><td>其余三家每人付 2 分（杠者 +6）</td></tr>
+                <tr><td>直杠（明杠）</td><td>放杠者一人付 2 分（杠者 +2）</td></tr>
+                <tr><td>补杠（加杠）</td><td>其余三家每人付 1 分（杠者 +3；若被抢杠则不计）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="rules-section">
+            <h3>牌型分值（点炮放铳者付 X，自摸三家各付 X）</h3>
+            <table class="rules-table">
+              <thead><tr><th>牌型</th><th>分值</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td>平胡</td><td>2</td><td>一般形（4 面子 + 1 雀头）</td></tr>
+                <tr><td>十三烂</td><td>3</td><td>无副露，字牌不重复，同花色间距 ≥ 2（序号差 ≥ 3）</td></tr>
+                <tr><td>清一色（假胡）</td><td>4</td><td>全部同一花色即可（允许碰/杠，不要求标准胡形）</td></tr>
+                <tr><td>七星十三烂</td><td>5</td><td>十三烂且含全部 7 张字牌</td></tr>
+                <tr><td>对对（碰碰胡）</td><td>5</td><td>全刻子/杠 + 1 对将</td></tr>
+                <tr><td>七对</td><td>6</td><td>无副露，7 个对子</td></tr>
+                <tr><td>清一色真胡</td><td>7</td><td>同一花色且满足标准胡形</td></tr>
+                <tr><td>清一色大碰碰</td><td>9</td><td>同一花色 + 全刻子/杠 + 1 对将</td></tr>
+                <tr><td>豪七</td><td>10</td><td>七对中含至少 1 组 4 张同牌</td></tr>
+                <tr><td>天胡</td><td>每家 10</td><td>庄家起手自摸，只算天胡，共得 30 分。</td></tr>
+                <tr><td>地和</td><td>庄 10，闲 5</td><td>只限闲家胡庄家首张弃牌。庄家付 10，另两家各付 5。多响逐家结算。</td></tr>
+                <tr><td>字一色</td><td>11</td><td>纯字牌即可（允许假胡）</td></tr>
+                <tr><td>复合牌型</td><td>叠加</td><td>清一色·七对 10 / 清一色·豪七 14 / 字一色·对对 16 / 字一色·七对 17 / 字一色·豪七 21</td></tr>
+                <tr><td>杠上开花 / 抢杠</td><td>×2-1</td><td>无杠上炮；抢杠由被抢杠者一人按原点数 ×2-1 支付（如平胡 3、十三烂 5）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 隐藏的远端语音播放容器 -->
+  <div id="remoteAudioContainer" class="hidden" aria-hidden="true"></div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toastTip" class="toast-tip hidden" role="status" aria-live="polite"></div>
+
+  <script src="./config.js?v=20261227c"></script>
+  <script src="./js/fair.js?v=20261227c"></script>
+  <script src="./js/yihuang.js?v=20261227c"></script>
+  <script src="./js/sound.js?v=20261227c"></script>
+  <script src="./training/policy.js?v=20261227c"></script>
+  <script src="./js/ui.js?v=20261227c"></script>
+</body>
+</html>

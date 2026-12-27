@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="crFace" cx="40%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#fff4ad"/>
+      <stop offset="58%" stop-color="#ffd43b"/>
+      <stop offset="100%" stop-color="#eb9808"/>
+    </radialGradient>
+    <style>
+      .cr-head { transform-origin: 48px 50px; animation: crShake 0.22s ease-in-out infinite alternate; }
+      .cr-stream { stroke-dasharray: 12 8; animation: crFlow 0.45s linear infinite; }
+      @keyframes crShake {
+        0% { transform: translateX(-1.5px) translateY(0px); }
+        100% { transform: translateX(1.5px) translateY(1.5px); }
+      }
+      @keyframes crFlow {
+        from { stroke-dashoffset: 20; }
+        to { stroke-dashoffset: 0; }
+      }
+    </style>
+  </defs>
+  <g class="cr-head">
+    <circle cx="48" cy="48" r="38" fill="url(#crFace)" stroke="#7c4a03" stroke-width="3"/>
+    <ellipse cx="36" cy="23" rx="14" ry="6" fill="#fff" opacity="0.42" transform="rotate(-16 36 23)"/>
+    <!-- 瀑布泪柱 -->
+    <line class="cr-stream" x1="30" y1="44" x2="26" y2="86" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
+    <line class="cr-stream" x1="66" y1="44" x2="70" y2="86" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
+    <line x1="30" y1="44" x2="26" y2="85" stroke="#bae6fd" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+    <line x1="66" y1="44" x2="70" y2="85" stroke="#bae6fd" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+    <!-- 哭皱眼 -->
+    <path d="M22 39 L38 43 L22 46" fill="none" stroke="#5c3302" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M74 39 L58 43 L74 46" fill="none" stroke="#5c3302" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 撇眉 -->
+    <path d="M23 30 L38 25" stroke="#5c3302" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M73 30 L58 25" stroke="#5c3302" stroke-width="3.2" stroke-linecap="round"/>
+    <!-- 大哭张嘴 -->
+    <path d="M31 74 Q48 52 65 74 Q48 80 31 74 Z" fill="#6b111a" stroke="#5c3302" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="48" cy="73" rx="11" ry="4.5" fill="#fb7185"/>
+  </g>
+</svg>

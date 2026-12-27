@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="clFace" cx="40%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#fff4ad"/>
+      <stop offset="58%" stop-color="#ffd43b"/>
+      <stop offset="100%" stop-color="#ec9909"/>
+    </radialGradient>
+    <clipPath id="clLens">
+      <rect x="14" y="34" width="30" height="20" rx="7"/>
+      <rect x="52" y="34" width="30" height="20" rx="7"/>
+    </clipPath>
+    <style>
+      .cl-glass { animation: clDrop 1.8s ease-in-out infinite; }
+      .cl-shine { animation: clSweep 1.8s ease-in-out infinite; }
+      @keyframes clDrop {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-2.5px); }
+      }
+      @keyframes clSweep {
+        0% { transform: translateX(-38px); opacity: 0; }
+        30% { opacity: 0.75; }
+        75% { transform: translateX(68px); opacity: 0.75; }
+        100% { transform: translateX(80px); opacity: 0; }
+      }
+    </style>
+  </defs>
+  <circle cx="48" cy="48" r="38" fill="url(#clFace)" stroke="#7c4a03" stroke-width="3"/>
+  <ellipse cx="36" cy="22" rx="14" ry="5.5" fill="#fff" opacity="0.45" transform="rotate(-16 36 22)"/>
+  <!-- 酷墨镜 -->
+  <g class="cl-glass">
+    <path d="M10 38 L15 38 M81 38 L86 38 M44 40 Q48 37 52 40" stroke="#0f172a" stroke-width="4" stroke-linecap="round"/>
+    <rect x="14" y="34" width="30" height="20" rx="7" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+    <rect x="52" y="34" width="30" height="20" rx="7" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+    <g clip-path="url(#clLens)">
+      <polygon class="cl-shine" points="16,32 28,32 16,58 6,58" fill="#ffffff" opacity="0.7"/>
+    </g>
+  </g>
+  <!-- 稳赢嘴角弧度 -->
+  <path d="M32 67 Q49 76 66 63" fill="none" stroke="#5c3302" stroke-width="4" stroke-linecap="round"/>
+</svg>

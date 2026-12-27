@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="inkBg" cx="50%" cy="50%" r="68%">
+      <stop offset="0%" stop-color="#558273"/>
+      <stop offset="56%" stop-color="#3c6257"/>
+      <stop offset="100%" stop-color="#29453d"/>
+    </radialGradient>
+    <linearGradient id="mistWash" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d8e6dd" stop-opacity="0.07"/>
+      <stop offset="50%" stop-color="#d8e6dd" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#0b1514" stop-opacity="0.28"/>
+    </linearGradient>
+    <g id="bambooCluster">
+      <!-- Stalks -->
+      <path d="M68 810 L74 520 L80 280 L88 40" stroke="#9abfa8" stroke-opacity="0.16" stroke-width="8" stroke-linecap="round"/>
+      <path d="M118 810 L122 570 L120 350 L114 140" stroke="#9abfa8" stroke-opacity="0.12" stroke-width="5.5" stroke-linecap="round"/>
+      <!-- Nodes -->
+      <g stroke="#d2e6d9" stroke-opacity="0.18" stroke-width="2">
+        <line x1="62" y1="620" x2="82" y2="622"/>
+        <line x1="66" y1="450" x2="86" y2="452"/>
+        <line x1="72" y1="280" x2="90" y2="282"/>
+        <line x1="78" y1="120" x2="94" y2="122"/>
+        <line x1="112" y1="540" x2="130" y2="541"/>
+        <line x1="110" y1="360" x2="128" y2="361"/>
+      </g>
+      <!-- Leaves -->
+      <g fill="#b5d6c0" fill-opacity="0.16">
+        <path d="M80 280 Q132 252 178 268 Q128 286 80 280 Z"/>
+        <path d="M80 280 Q120 220 154 202 Q122 252 80 280 Z"/>
+        <path d="M80 280 Q128 296 158 326 Q116 308 80 280 Z"/>
+        <path d="M88 120 Q138 92 184 106 Q134 128 88 120 Z"/>
+        <path d="M88 120 Q42 88 16 62 Q62 96 88 120 Z"/>
+        <path d="M120 360 Q168 334 214 352 Q166 368 120 360 Z"/>
+        <path d="M120 360 Q164 384 196 418 Q154 392 120 360 Z"/>
+        <path d="M74 450 Q122 426 164 438 Q118 458 74 450 Z"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="1200" height="800" fill="url(#inkBg)"/>
+  <rect width="1200" height="800" fill="url(#mistWash)"/>
+  <!-- Faint ink mountain silhouette -->
+  <path d="M0 640 Q180 540 360 610 T760 580 T1200 620 L1200 800 L0 800 Z" fill="#0d1917" opacity="0.34"/>
+  <!-- Framing bamboo left & right -->
+  <use href="#bambooCluster"/>
+  <use href="#bambooCluster" transform="translate(1200,0) scale(-1,1)"/>
+  <!-- Delicate scroll frame -->
+  <rect x="28" y="28" width="1144" height="744" rx="10" fill="none" stroke="#d8c393" stroke-opacity="0.22" stroke-width="1.6"/>
+  <circle cx="600" cy="400" r="198" fill="none" stroke="#cbe3d3" stroke-opacity="0.1" stroke-width="1.5"/>
+</svg>

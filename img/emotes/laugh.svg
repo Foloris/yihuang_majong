@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="lgFace" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#fff4ad"/>
+      <stop offset="58%" stop-color="#ffd43b"/>
+      <stop offset="100%" stop-color="#f09a08"/>
+    </radialGradient>
+    <style>
+      .lg-head { transform-origin: 48px 54px; animation: lgBounce 0.42s ease-in-out infinite alternate; }
+      .lg-tear-l { transform-origin: 26px 46px; animation: lgTearL 0.65s ease-out infinite; }
+      .lg-tear-r { transform-origin: 70px 46px; animation: lgTearR 0.65s ease-out infinite 0.1s; }
+      .lg-tongue { animation: lgTongue 0.35s ease-in-out infinite alternate; }
+      @keyframes lgBounce {
+        0% { transform: rotate(-6deg) translateY(0px) scale(1, 1); }
+        100% { transform: rotate(6deg) translateY(-4px) scale(1.04, 0.96); }
+      }
+      @keyframes lgTearL {
+        0% { transform: translate(0, 0) scale(0.7); opacity: 0.95; }
+        100% { transform: translate(-14px, 12px) scale(1.1); opacity: 0; }
+      }
+      @keyframes lgTearR {
+        0% { transform: translate(0, 0) scale(0.7); opacity: 0.95; }
+        100% { transform: translate(14px, 12px) scale(1.1); opacity: 0; }
+      }
+      @keyframes lgTongue {
+        0% { transform: translateY(0px); }
+        100% { transform: translateY(-2.5px); }
+      }
+    </style>
+  </defs>
+  <g class="lg-head">
+    <circle cx="48" cy="50" r="39" fill="url(#lgFace)" stroke="#7c4a03" stroke-width="3"/>
+    <ellipse cx="36" cy="24" rx="15" ry="7" fill="#fff" opacity="0.45" transform="rotate(-18 36 24)"/>
+    <!-- 腮红 -->
+    <ellipse cx="24" cy="54" rx="7" ry="4.5" fill="#fb7185" opacity="0.55"/>
+    <ellipse cx="72" cy="54" rx="7" ry="4.5" fill="#fb7185" opacity="0.55"/>
+    <!-- 笑眯眯 > < 眼 -->
+    <path d="M24 35 L38 43 L24 49" fill="none" stroke="#5c3302" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M72 35 L58 43 L72 49" fill="none" stroke="#5c3302" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- 张嘴大笑 -->
+    <path d="M26 55 Q48 52 70 55 Q68 81 48 81 Q28 81 26 55 Z" fill="#6b111a" stroke="#5c3302" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M29 56 Q48 54 67 56 L66 61 Q48 59 30 61 Z" fill="#fffdf7"/>
+    <ellipse class="lg-tongue" cx="48" cy="74" rx="13" ry="7" fill="#fb7185"/>
+    <!-- 飙出笑泪 -->
+    <path class="lg-tear-l" d="M24 44 C18 44 14 50 18 54 C21 56 26 52 24 44 Z" fill="#38bdf8" stroke="#0369a1" stroke-width="1.5"/>
+    <path class="lg-tear-r" d="M72 44 C78 44 82 50 78 54 C75 56 70 52 72 44 Z" fill="#38bdf8" stroke="#0369a1" stroke-width="1.5"/>
+  </g>
+</svg>
