@@ -26,6 +26,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT_DIR = __dirname;
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://yihuangmajong.web.app',
+  'https://yihuangmajong.firebaseapp.com',
   'https://yihuang-mahjong-play.web.app',
   'https://yihuang-mahjong-play.firebaseapp.com'
 ];

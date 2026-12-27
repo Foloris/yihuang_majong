@@ -2,9 +2,11 @@
 
 /* =========================================================================
  * 宜黄麻将前端运行时配置（前后端分离）
- *  - 本地同源开发：留空 ''，自动请求当前站点同源的 /api/* 与 /health
- *  - 线上分离部署：填入 Render 后端地址，例如 'https://yihuang-mahjong-server.onrender.com'
+ *  - 本地开发（localhost / 127.0.0.1）：自动留空 ''，直连本地同源后端
+ *  - 线上托管（Firebase Hosting）：指向 Render Free 后端服务
  * ========================================================================= */
+const isLocalDev = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+
 window.YIHUANG_CONFIG = {
-  API_BASE_URL: ''
+  API_BASE_URL: isLocalDev ? '' : 'https://yihuang-mahjong-server.onrender.com'
 };
