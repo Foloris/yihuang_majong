@@ -111,6 +111,42 @@ function timeoutHumans(g) {
   }
 }
 
+function stepAutoOrAI(room) {
+  const g = room.game;
+  if (!g) return false;
+  if (g.phase === 'CALL_WAIT' && g.pendingCall) {
+    const waiters = g.pendingCall.waiters.slice();
+    for (const w of waiters) {
+      if (g.phase !== 'CALL_WAIT' || !g.pendingCall) break;
+      if (g.pendingCall.responses[w.seat]) continue;
+      if (g.players[w.seat].isHuman) continue;
+      const seat = room.seats[w.seat];
+      if (seat && seat.auto) {
+        // 真人托管（手动或断线）：严格自动跳过，不代碰杠荣和，确保对局公平
+        g.submitCallResponse(w.seat, { type: 'skip' });
+      } else {
+        // 空位电脑玩家：正常由 AI 决策
+        const act = g.decideCallAction(w.seat, w);
+        g.submitCallResponse(w.seat, act);
+      }
+    }
+    return true;
+  }
+  if (g.phase === 'TURN') {
+    const s = g.currentSeat;
+    const p = g.players[s];
+    if (p.isHuman) return false;
+    const seat = room.seats[s];
+    if (seat && seat.auto) {
+      // 真人托管（手动或断线）：严格自动摸切末张牌，不使用 AI 代打
+      const lastTile = p.hand[p.hand.length - 1];
+      return lastTile ? g.discardTile(s, lastTile.uid) : false;
+    }
+    return g.stepAI();
+  }
+  return false;
+}
+
 // 每个房间最多一个游戏计时器，唤醒时重新读取当前座位，避免重连后旧 AI 继续出牌。
 function createReconciler(rooms, broadcast) {
   function sync(room) {
@@ -127,7 +163,7 @@ function createReconciler(rooms, broadcast) {
     syncDecision(room, now);
     if (isPlaying(room) && room.aiDue != null && room.aiDue <= now && needsAI(g)) {
       room.aiDue = null;
-      g.stepAI();
+      stepAutoOrAI(room);
       updateMembership(room, now);
       syncDecision(room, now);
     }

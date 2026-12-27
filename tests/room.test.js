@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { Game } = require('../js/yihuang');
 const { server, rooms, syncRoom } = require('../server');
-const { createReconciler, markOnline, markOffline, act, canStart } = require('../room');
+const { createReconciler, markOnline, markOffline, removeSeat, act, canStart } = require('../room');
 
 function fixture(t, waiting = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 123456 });
@@ -135,6 +135,41 @@ test('结算支持取消准备，离线清除准备，保留期满后剩余真�
   assert.equal(g.players[0].name, 'AI·东');
   assert.deepEqual(g.players.map(p => p.score), [-3, 1, 1, 1]);
   assert.equal(room.nextRoundReady.size, 0);
+});
+
+test('真人托管严格执行自动摸切且不鸣牌/不代胡，空位电脑仍使用 AI 决策', t => {
+  const { room, g, send, tick, run } = fixture(t);
+  let uid = 0;
+  const tiles = ids => ids.map(id => ({ id, uid: uid++ }));
+  // 1. 自己回合托管：即便已自摸和牌形，仍严格摸切末张（不代自摸、不代手切）
+  g.currentSeat = 0;
+  g.firstTurnOpen = false;
+  g.players[0].hand = tiles([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 27, 27]);
+  const drawnUid = g.players[0].hand.at(-1).uid;
+  run();
+  assert.ok(send(0, 'auto', { enabled: true }));
+  tick(1400);
+  assert.equal(g.phase !== 'ROUND_END', true);
+  assert.equal(g.lastDiscardInfo.seat, 0);
+  assert.equal(g.lastDiscardInfo.tile.uid, drawnUid);
+
+  // 2. 响应阶段托管：即便可荣和/可碰，仍严格跳过；而空位电脑玩家会正常荣和
+  g.phase = 'TURN';
+  g.pendingCall = null;
+  g.currentSeat = 0;
+  room.seats[0].auto = false;
+  room.seats[1].auto = true;
+  removeSeat(room, 2); // 2 号位改为空位电脑 AI
+  g.players[0].hand = tiles([1, 2, 4, 6, 7, 10, 11, 12, 15, 16, 19, 21, 22, 28]);
+  g.players[1].hand = tiles([0, 1, 2, 4, 5, 6, 12, 13, 14, 24, 25, 26, 28]);
+  g.players[2].hand = tiles([0, 1, 2, 4, 5, 6, 12, 13, 14, 24, 25, 26, 28]);
+  g.players[3].hand = tiles([0, 0, 4, 5, 7, 8, 9, 11, 13, 14, 18, 19, 30]);
+  run();
+  assert.ok(send(0, 'discard', { tileUid: g.players[0].hand.at(-1).uid }));
+  assert.equal(g.phase, 'CALL_WAIT');
+  tick(610);
+  assert.equal(g.phase, 'ROUND_END');
+  assert.deepEqual(g.lastRoundResult.winners.map(w => w.seat), [2]);
 });
 
 test('四人托管连续完成 25 局，零和且无卡局', t => {

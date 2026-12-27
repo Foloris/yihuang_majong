@@ -672,7 +672,7 @@
       el.btnBackHall.classList.remove('is-locked');
       el.btnBackHall.setAttribute('aria-disabled', 'false');
       el.btnBackHall.textContent = auto ? '接管' : '托管';
-      el.btnBackHall.title = auto ? '恢复自己操作' : '本局由 AI 代打，可随时接管';
+      el.btnBackHall.title = auto ? '恢复自己操作' : '开启自动摸切托管，可随时接管';
       return;
     }
     const locked = isMatchInProgress();
