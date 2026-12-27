@@ -2068,17 +2068,17 @@
 
   function buildTopWallSvg(count, afterPon) {
     if (count <= 0) return '';
-    const tileW = 33;
+    const tileW = 26;
     const hasDrawGap = !afterPon && count % 3 === 2 && count >= 2;
     const baseCount = hasDrawGap ? count - 1 : count;
-    const gap = 9;
+    const gap = 8;
     const padX = 3;
     const slotSpan = tileW + gap;
     // 左右对称预留摸牌位，确保基础牌墙居中且摸/切牌纹丝不动
     const totalW = padX * 2 + baseCount * tileW + slotSpan * 2;
 
     const parts = [
-      `<svg class="opp-wall-svg opp-wall-top" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} 52" aria-hidden="true">`,
+      `<svg class="opp-wall-svg opp-wall-top" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} 62" aria-hidden="true">`,
       `<defs>`,
       `<linearGradient id="stIv" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#fffefb"/><stop offset="100%" stop-color="#e8dec6"/></linearGradient>`,
       `<linearGradient id="stBlTop" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#6bc7fc"/><stop offset="100%" stop-color="#2987cb"/></linearGradient>`,
@@ -2094,24 +2094,24 @@
 
     for (const s of segs) {
       if (s.isDraw) parts.push(`<g class="opp-drawn-tile">`);
-      parts.push(`<polygon points="${s.a + 1},43 ${s.b - 1},43 ${s.b + 2},51 ${s.a - 2},51" fill="url(#stSh)"/>`);
+      parts.push(`<polygon points="${s.a + 1},52 ${s.b - 1},52 ${s.b + 2},60 ${s.a - 2},60" fill="url(#stSh)"/>`);
       parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="7" fill="url(#stIv)"/>`);
       parts.push(`<rect x="${s.a}" y="10" width="${s.b - s.a}" height="5" fill="url(#stBlTop)"/>`);
-      parts.push(`<rect x="${s.a}" y="15" width="${s.b - s.a}" height="29" fill="url(#stBlFace)"/>`);
-      parts.push(`<rect x="${s.a}" y="41.5" width="${s.b - s.a}" height="2.6" fill="#08233c" opacity="0.72"/>`);
+      parts.push(`<rect x="${s.a}" y="15" width="${s.b - s.a}" height="38" fill="url(#stBlFace)"/>`);
+      parts.push(`<rect x="${s.a}" y="50.4" width="${s.b - s.a}" height="2.6" fill="#08233c" opacity="0.72"/>`);
       parts.push(`<line x1="${s.a + 0.5}" y1="4" x2="${s.b - 0.5}" y2="4" stroke="#ffffff" stroke-width="0.9" stroke-opacity="0.86"/>`);
       for (let k = 0; k < s.count; k++) {
         const x0 = s.a + k * tileW;
         const x1 = x0 + tileW;
-        parts.push(`<rect x="${x0 + 3.2}" y="18.2" width="${tileW - 6.4}" height="21" rx="2" fill="none" stroke="#9fd9ff" stroke-width="0.85" stroke-opacity="0.3"/>`);
+        parts.push(`<rect x="${x0 + 2.8}" y="18.2" width="${tileW - 5.6}" height="29.5" rx="2" fill="none" stroke="#9fd9ff" stroke-width="0.85" stroke-opacity="0.3"/>`);
         if (k < s.count - 1) {
           parts.push(`<line x1="${x1}" y1="3" x2="${x1}" y2="10" stroke="#9d9078" stroke-width="0.9"/>`);
           parts.push(`<line x1="${x1}" y1="10" x2="${x1}" y2="15" stroke="#12507f" stroke-width="0.9"/>`);
-          parts.push(`<line x1="${x1}" y1="15" x2="${x1}" y2="44" stroke="#08233d" stroke-width="1"/>`);
-          parts.push(`<line x1="${x1 + 0.9}" y1="15.6" x2="${x1 + 0.9}" y2="41.2" stroke="#8ad1ff" stroke-width="0.65" stroke-opacity="0.32"/>`);
+          parts.push(`<line x1="${x1}" y1="15" x2="${x1}" y2="53" stroke="#08233d" stroke-width="1"/>`);
+          parts.push(`<line x1="${x1 + 0.85}" y1="15.6" x2="${x1 + 0.85}" y2="50.2" stroke="#8ad1ff" stroke-width="0.65" stroke-opacity="0.32"/>`);
         }
       }
-      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="41" rx="1.8" fill="none" stroke="#0a2845" stroke-width="1.05"/>`);
+      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="50" rx="1.8" fill="none" stroke="#0a2845" stroke-width="1.05"/>`);
       parts.push(`<line x1="${s.a}" y1="10" x2="${s.b}" y2="10" stroke="#1a639a" stroke-width="0.85"/>`);
       parts.push(`<line x1="${s.a}" y1="15" x2="${s.b}" y2="15" stroke="#0b3458" stroke-width="0.95"/>`);
       if (s.isDraw) parts.push(`</g>`);

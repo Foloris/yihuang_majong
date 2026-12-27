@@ -11,7 +11,7 @@
   --hand-w: 42px;
   --hand-h: 58px;
   --draw-gap: 10px;
-  --opp-top-h: 56px;
+  --opp-top-h: 62px;
   --opp-side-w: 58px;
   --rv-w: 32px;
   --rv-h: 44px;
@@ -4194,7 +4194,7 @@ html, body {
     --hand-w: 38px;
     --hand-h: 52px;
     --draw-gap: 8px;
-    --opp-top-h: 48px;
+    --opp-top-h: 54px;
     --opp-side-w: 48px;
     --rv-w: 26px;
     --rv-h: 36px;
@@ -4250,7 +4250,7 @@ html, body {
     --hand-w: clamp(21px, 5.7vw, 27px);
     --hand-h: calc(var(--hand-w) * 1.42);
     --draw-gap: 4px;
-    --opp-top-h: 32px;
+    --opp-top-h: 36px;
     --opp-side-w: 26px;
     --rv-w: 17px;
     --rv-h: 23px;
@@ -4346,7 +4346,7 @@ html, body {
     --hand-w: clamp(27px, 4.1vw, 34px);
     --hand-h: calc(var(--hand-w) * 1.38);
     --draw-gap: 6px;
-    --opp-top-h: 34px;
+    --opp-top-h: 35px;
     --opp-side-w: clamp(26px, 7.6dvh, 34px);
     --rv-w: 16px;
     --rv-h: 20px;
