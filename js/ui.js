@@ -5277,8 +5277,46 @@
     }
   }
 
-  function renderReplayAdvice(state, step) {
+  const REPLAY_MIN_PROBABILITY = 0.05;
+
+  function clearReplayChoices() {
     el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    // 同一帧切换 AI 时手牌 DOM 可能复用。
+    el.hands[0].querySelectorAll('.rep-pick, .rep-played').forEach(tag => {
+      tag.parentElement.removeAttribute('aria-description');
+      tag.remove();
+    });
+  }
+
+  function markReplayDiscards(handNodes, options, nextStep) {
+    // 只用紧接的同家弃牌做事后标记，下一帧不参与模型推理。
+    const playedUid = nextStep?.kind === 'discard' && nextStep.seat === replayViewSeat
+      ? nextStep.lastDiscard?.uid : null;
+    const played = Array.from(handNodes).find(node => Number(node.dataset.tileUid) === playedUid);
+    const addTag = (node, cls, text, description) => {
+      const tag = document.createElement('span');
+      tag.className = cls;
+      tag.textContent = text;
+      tag.setAttribute('aria-hidden', 'true');
+      node.appendChild(tag);
+      const prev = node.getAttribute('aria-description');
+      node.setAttribute('aria-description', prev ? prev + '，' + description : description);
+    };
+    for (const {action, probability} of options) {
+      if (action.type !== 'discard' || probability < REPLAY_MIN_PROBABILITY) continue;
+      // 同种牌只有一个概率，实际也打这种牌时把两个标签对齐到同一张。
+      const node = played && Number(played.dataset.tileId) === action.tileId
+        ? played : Array.from(handNodes).find(t => Number(t.dataset.tileUid) === action.tileUid);
+      if (!node) continue;
+      const best = action === options[0].action;
+      const pct = Math.round(probability * 100) + '%';
+      addTag(node, best ? 'rep-pick is-best' : 'rep-pick', pct, (best ? 'AI 首选 ' : 'AI 推荐 ') + pct);
+    }
+    if (played) addTag(played, 'rep-played', '我打', '我打');
+  }
+
+  function renderReplayAdvice(state, step) {
+    clearReplayChoices();
     el.replayAdvice.classList.toggle('hidden', !replayAdviceOn);
     if (!replayAdviceOn) return;
     const seat = state.currentSeat;
@@ -5299,12 +5337,14 @@
       el.replayAdvice.textContent = 'AI · 模型加载中';
       return;
     }
-    const action = window.YihuangPolicy.replayTurn(replayModel, state);
+    const options = window.YihuangPolicy.replayOptions(replayModel, state);
+    const action = options[0]?.action;
     if (!action) { el.replayAdvice.textContent = 'AI · 牌谱不完整'; return; }
     const verb = {tsumo: '自摸', ankan: '暗杠', kakan: '补杠', discard: '打'}[action.type];
     el.replayAdvice.textContent = 'AI · ' + verb + (action.type === 'tsumo' ? '' : YH.tileName(action.tileId));
     const handNodes = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile');
-    if (action.type === 'discard') {
+    if (rel === 0) markReplayDiscards(handNodes, options, replayRecord.steps[replayStepIdx + 1]);
+    if (action.type === 'discard' && rel !== 0) {
       const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
       if (handNodes[pos]) handNodes[pos].classList.add('is-ai-choice');
     } else if (action.type === 'ankan' || action.type === 'kakan') {
@@ -5498,7 +5538,7 @@
     replayMatch = null;
     replayRecord = null;
     replayRoundIdx = 0;
-    el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
+    clearReplayChoices();
     applyReplayRonDangerTint(null);
     if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
     el.mahjongTable.classList.remove('is-replay-mode', 'hide-rep-names');

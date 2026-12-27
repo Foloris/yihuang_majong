@@ -4673,7 +4673,66 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 
 /* 回放手牌内部紧排，保留新摸牌标记。 */
-#mahjongTable.is-replay-mode { --draw-gap: 0px; }
+#mahjongTable.is-replay-mode {
+  --draw-gap: 0px;
+  /* 工具栏和名片沿用原来的高度基准，只缩小底部牌行，腾出概率栏。 */
+  --replay-tile-w: calc(.82 * var(--hand-w));
+}
+#mahjongTable.is-replay-mode .seat-bottom-row {
+  --hand-w: var(--replay-tile-w);
+  --hand-h: calc(1.36 * var(--hand-w));
+}
+#mahjongTable.is-replay-mode .melds-bottom {
+  --meld-w: var(--hand-w);
+  --meld-h: var(--hand-h);
+}
+#mahjongTable.is-replay-mode .hand-tile { overflow: visible; }
+#mahjongTable .rep-pick, #mahjongTable .rep-played {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  left: -1px;
+  right: -1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: max(11px, calc(.40 * var(--hand-w)));
+  font: 700 max(9px, calc(.273 * var(--hand-w)))/1 Arial, "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: white;
+}
+#mahjongTable .rep-pick {
+  bottom: 100%;
+  border-radius: .35em .35em 0 0;
+  background: linear-gradient(#368cd1, #16518a);
+  box-shadow: inset 0 0 0 1px #a6dcff80;
+  text-shadow: 0 1px 1px #103554;
+}
+#mahjongTable .rep-pick::before { content: "打"; margin-right: .16em; }
+#mahjongTable .rep-pick.is-best {
+  color: #462900;
+  background: linear-gradient(#ffe997, #ffba2e);
+  box-shadow: inset 0 0 0 1px #fff3ae, 0 0 .45em #ffba3280;
+  text-shadow: none;
+}
+#mahjongTable .rep-played {
+  bottom: calc(-1px - .45 * var(--hand-pad));
+  background: linear-gradient(#ff853a, #ca420b);
+  border-radius: .15em .15em .35em .35em;
+  text-shadow: 0 1px 1px #843008;
+}
+#mahjongTable .hand-tile:has(.rep-played) img {
+  align-self: flex-start;
+  height: 78%;
+}
+/* 小屏优先保证百分数完整可读。 */
+@media (max-width: 960px), (max-height: 510px) {
+  #mahjongTable .rep-pick::before { content: none; }
+  #mahjongTable .rep-pick, #mahjongTable .rep-played {
+    font-size: max(9px, calc(.32 * var(--hand-w)));
+  }
+}
 #mahjongTable.is-replay-mode .hand-bottom { gap: 0; }
 #mahjongTable.is-replay-mode .hand-draw-placeholder { display: none; }
 #mahjongTable.is-replay-mode .seat-bottom-row:has(.hand-draw-placeholder) {

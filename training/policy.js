@@ -99,13 +99,18 @@ function infer(model, row) {
   return x[0];
 }
 
-function choose(model,g,seat,waiter) {
+function scoreActions(model,g,seat,waiter) {
   const acts=candidates(g,seat,waiter);
   const scores=features(g,seat,waiter,acts).map(row=>infer(model,row));
+  return {acts,scores};
+}
+
+function choose(model,g,seat,waiter) {
+  const {acts,scores}=scoreActions(model,g,seat,waiter);
   return acts[scores.indexOf(Math.max(...scores))];
 }
 // 回放只在摸牌、碰牌后分析。无需重建牌山，天胡等分数不影响自摸是否合法。
-function replayTurn(model, state) {
+function replayOptions(model, state) {
   const seat=state.currentSeat;
   const view=Object.assign(Object.create(engine.Game.prototype), {
     currentSeat:seat, phase:'TURN', firstTurnOpen:false,
@@ -116,10 +121,20 @@ function replayTurn(model, state) {
       hand:i===seat ? p.hand : []
     }))
   });
-  if (!view.players[seat]?.hand.length || !Number.isFinite(state.wallRemain)) return null;
-  return choose(model,view,seat);
+  if (!view.players[seat]?.hand.length || !Number.isFinite(state.wallRemain)) return [];
+  // 按训练时的合法动作集合做 softmax。杠和自摸也占概率，显示时不再归一化。
+  const {acts,scores}=scoreActions(model,view,seat);
+  const best=Math.max(...scores);
+  const weights=scores.map(s=>Math.exp(s-best));
+  const total=weights.reduce((a,b)=>a+b,0);
+  if (!Number.isFinite(total) || !total) return [];
+  return acts.map((action,i)=>({action,probability:weights[i]/total}))
+    .sort((a,b)=>b.probability-a.probability);
 }
-return {candidates,features,choose,replayTurn,infer};
+function replayTurn(model, state) {
+  return replayOptions(model,state)[0]?.action ?? null;
+}
+return {candidates,features,choose,replayTurn,replayOptions,infer};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports=YihuangPolicy;
 else window.YihuangPolicy=YihuangPolicy;
