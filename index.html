@@ -9,18 +9,23 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228c">
+  <link rel="stylesheet" href="./css/style.css?v=20261228d">
 </head>
 <body>
   <div id="appShell">
-    <!-- 顶部栏 -->
-    <header id="topbar">
-      <div class="topbar-left">
-        <img class="brand-logo" src="./img/logo.png" alt="宜黄麻将">
-        <span class="brand-title">宜黄麻将</span>
-        <span id="modeBadge" class="mode-badge hidden"></span>
-      </div>
-      <div class="topbar-right">
+    <!-- 所有视图共用原有控件，菜单浮在可用区域内，不占用牌桌高度。 -->
+    <details id="settingsMenu">
+      <summary id="btnSettings" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.5 2h5l.6 2.7 2.1 1.2 2.7-.8 2.4 4.2-2 1.9v2.1l2 1.7-2.4 4.1-2.7-.9-2.1 1.2-.6 2.6h-5l-.6-2.6-2.1-1.2-2.7.9L1.7 15l2-1.7v-2.1l-2-1.9 2.4-4.2 2.7.8 2.1-1.2Z"/>
+          <circle cx="12" cy="12" r="3.6"/>
+        </svg>
+      </summary>
+      <div class="settings-panel">
+        <div class="settings-head">
+          <strong>设置</strong>
+          <span id="modeBadge" class="mode-badge hidden"></span>
+        </div>
         <button id="btnProfile" class="top-profile-btn" type="button" title="个人中心">
           <img id="topAvatar" class="top-avatar" src="./img/avatars/av1.svg" alt="头像">
           <span id="topNickname" class="top-nickname">雀士</span>
@@ -30,17 +35,15 @@
         <button id="btnRules" class="top-btn" type="button">规则</button>
         <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
         <button id="btnBackHall" class="top-btn top-btn-warn hidden" type="button">返回大厅</button>
+        <div id="rotateHint" class="rotate-hint">
+          <span>建议横屏游玩，体验更佳</span>
+          <div class="rotate-hint-actions">
+            <button id="btnRotateLandscape" class="rotate-action" type="button">横屏全屏</button>
+            <button id="btnDismissRotate" class="rotate-dismiss" type="button">知道了</button>
+          </div>
+        </div>
       </div>
-    </header>
-
-    <!-- 竖屏提示条（仅移动端竖屏显示） -->
-    <div id="rotateHint" class="rotate-hint">
-      <span>建议横屏游玩，体验更佳</span>
-      <div class="rotate-hint-actions">
-        <button id="btnRotateLandscape" class="rotate-action" type="button">横屏全屏</button>
-        <button id="btnDismissRotate" class="rotate-dismiss" type="button">知道了</button>
-      </div>
-    </div>
+    </details>
 
     <!-- 大厅视图（极简游戏大厅，无多余介绍文字） -->
     <main id="hallView" class="view-panel">
@@ -884,6 +887,6 @@
   <script src="./js/yihuang.js?v=20261228b"></script>
   <script src="./js/sound.js?v=20261228b"></script>
   <script src="./training/policy.js?v=20261228b"></script>
-  <script src="./js/ui.js?v=20261228b"></script>
+  <script src="./js/ui.js?v=20261228d"></script>
 </body>
 </html>

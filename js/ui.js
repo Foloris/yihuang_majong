@@ -745,7 +745,22 @@
     });
   }
 
+  const settingsMenu = document.getElementById('settingsMenu');
+  document.addEventListener('click', event => {
+    if (!settingsMenu.open) return;
+    if (!settingsMenu.contains(event.target) || event.target.closest('button')) {
+      settingsMenu.open = false;
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && settingsMenu.open) {
+      settingsMenu.open = false;
+      settingsMenu.querySelector('summary').focus();
+    }
+  });
+
   function setActiveView(viewName) {
+    settingsMenu.open = false;
     el.hallView.classList.toggle('hidden', viewName !== 'hall');
     el.waitingView.classList.toggle('hidden', viewName !== 'waiting');
     el.tableView.classList.toggle('hidden', viewName !== 'table');

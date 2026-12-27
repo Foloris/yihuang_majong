@@ -119,7 +119,7 @@ function replayTurn(model, state) {
   if (!view.players[seat]?.hand.length || !Number.isFinite(state.wallRemain)) return null;
   return choose(model,view,seat);
 }
-return {candidates,features,choose,replayTurn};
+return {candidates,features,choose,replayTurn,infer};
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports=YihuangPolicy;
 else window.YihuangPolicy=YihuangPolicy;

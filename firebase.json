@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "yihuangmajong",
     "public": ".",
     "ignore": [
       "firebase.json",
@@ -13,10 +14,31 @@
       "**/node_modules/**",
       "tests/**",
       "docs/**",
+      "training/rl/**",
       "training/train.py",
       "training/sim.js",
       "training/arena.js",
       "training/arena-v1.json"
+    ],
+    "headers": [
+      {
+        "source": "/",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/index.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      }
     ],
     "rewrites": [
       {
