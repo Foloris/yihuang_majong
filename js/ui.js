@@ -172,8 +172,13 @@
     hallView: document.getElementById('hallView'),
     waitingView: document.getElementById('waitingView'),
     replayView: document.getElementById('replayView'),
+    leaderboardView: document.getElementById('leaderboardView'),
     tableView: document.getElementById('tableView'),
     btnReplayBackHall: document.getElementById('btnReplayBackHall'),
+    btnHallLeaderboard: document.getElementById('btnHallLeaderboard'),
+    btnLeaderboardBackHall: document.getElementById('btnLeaderboardBackHall'),
+    btnRefreshLeaderboard: document.getElementById('btnRefreshLeaderboard'),
+    leaderboardList: document.getElementById('leaderboardList'),
 
     hallProfileBar: document.getElementById('hallProfileBar'),
     hallAvatar: document.getElementById('hallAvatar'),
@@ -1078,8 +1083,9 @@
     el.hallView.classList.toggle('hidden', viewName !== 'hall');
     el.waitingView.classList.toggle('hidden', viewName !== 'waiting');
     if (el.replayView) el.replayView.classList.toggle('hidden', viewName !== 'replay');
+    if (el.leaderboardView) el.leaderboardView.classList.toggle('hidden', viewName !== 'leaderboard');
     el.tableView.classList.toggle('hidden', viewName !== 'table');
-    el.btnBackHall.classList.toggle('hidden', viewName === 'hall' || viewName === 'replay');
+    el.btnBackHall.classList.toggle('hidden', viewName === 'hall' || viewName === 'replay' || viewName === 'leaderboard');
 
     if (viewName === 'hall') {
       stopTurnClock();
@@ -1089,6 +1095,12 @@
     } else if (viewName === 'replay') {
       stopTurnClock();
       el.modeBadge.textContent = '牌谱回放';
+      el.modeBadge.classList.remove('hidden');
+      endChatKeyboardState({ blur: true });
+      el.chatPanel.classList.add('hidden');
+    } else if (viewName === 'leaderboard') {
+      stopTurnClock();
+      el.modeBadge.textContent = '积分榜';
       el.modeBadge.classList.remove('hidden');
       endChatKeyboardState({ blur: true });
       el.chatPanel.classList.add('hidden');
@@ -1102,7 +1114,7 @@
       el.modeBadge.textContent = `房间 ${onlineRoomId}`;
       el.modeBadge.classList.remove('hidden');
     }
-    if (AudioAPI) AudioAPI.setScene(viewName === 'replay' ? 'hall' : viewName);
+    if (AudioAPI) AudioAPI.setScene(viewName === 'replay' || viewName === 'leaderboard' ? 'hall' : viewName);
     syncBackHallButton();
   }
 
@@ -4776,6 +4788,9 @@
       if (rawState.lastRoundReplay && rawState.lastRoundReplay.id !== lastSavedReplayId) {
         lastSavedReplayId = rawState.lastRoundReplay.id;
         saveRoundToMatchStorage(rawState.lastRoundReplay);
+        if (appMode === 'local' && localGame) {
+          reportLocalMatchLeaderboard(rawState);
+        }
       }
       resetAssistState();
       el.waitBar.classList.add('hidden');
@@ -6159,6 +6174,10 @@
       setActiveView('hall');
       return;
     }
+    if (el.leaderboardView && !el.leaderboardView.classList.contains('hidden')) {
+      setActiveView('hall');
+      return;
+    }
     if (appMode === 'online' && isMatchInProgress()) {
       sendAction({ type: 'auto', enabled: !onlineLastState.auto });
       return;
@@ -6668,6 +6687,109 @@
   function openReplayPage() {
     renderReplayList();
     setActiveView('replay');
+  }
+
+  function reportLocalMatchLeaderboard(rawState) {
+    try {
+      if (!localGame || !rawState || !Array.isArray(rawState.players) || !rawState.players[0]) return;
+      const rounds = Array.isArray(rawState.roundHistory) ? rawState.roundHistory.length : 1;
+      if (rounds < 1) return;
+      fetch(apiUrl('/api/leaderboard/record'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchId: localGame.matchId,
+          clientId: onlineClientId,
+          name: profile.nickname,
+          avatar: profile.avatar,
+          score: Number(rawState.players[0].score) || 0,
+          rounds
+        })
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function renderLeaderboardRows(data) {
+    const container = el.leaderboardList;
+    if (!container) return;
+    container.innerHTML = '';
+    const players = data && Array.isArray(data.players) ? data.players : [];
+    if (!players.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lb-empty';
+      empty.textContent = '暂无真人对局记录，完成一局即可上榜。';
+      container.appendChild(empty);
+      return;
+    }
+    for (const p of players) {
+      const isMe = p.clientId === onlineClientId;
+      const row = document.createElement('div');
+      row.className = 'lb-row' + (isMe ? ' is-me' : '');
+
+      const rankCol = document.createElement('div');
+      rankCol.className = 'lb-col-rank';
+      const badge = document.createElement('span');
+      badge.className = 'lb-rank-badge' + (p.rank <= 3 ? ` is-top-${p.rank}` : '');
+      badge.textContent = String(p.rank);
+      rankCol.appendChild(badge);
+
+      const playerCol = document.createElement('div');
+      playerCol.className = 'lb-col-player';
+      const av = document.createElement('img');
+      av.className = 'lb-avatar';
+      av.src = p.avatar || './img/avatars/av1.svg';
+      av.alt = '';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'lb-name';
+      nameSpan.textContent = p.name || '雀士';
+      playerCol.appendChild(av);
+      playerCol.appendChild(nameSpan);
+      if (isMe) {
+        const meTag = document.createElement('span');
+        meTag.className = 'lb-me-tag';
+        meTag.textContent = '我';
+        playerCol.appendChild(meTag);
+      }
+
+      const scoreCol = document.createElement('span');
+      const sc = Number(p.totalScore) || 0;
+      scoreCol.className = 'lb-col-score ' + (sc > 0 ? 'is-pos' : (sc < 0 ? 'is-neg' : 'is-zero'));
+      scoreCol.textContent = sc > 0 ? `+${sc}` : String(sc);
+
+      const rateCol = document.createElement('span');
+      rateCol.className = 'lb-col-rate';
+      const ratePct = (Number(p.winRate) || 0) * 100;
+      rateCol.textContent = `${ratePct.toFixed(1)}%`;
+
+      const matchCol = document.createElement('span');
+      matchCol.className = 'lb-col-matches';
+      matchCol.textContent = `${p.winMatches || 0}/${p.totalMatches || 0}`;
+
+      row.appendChild(rankCol);
+      row.appendChild(playerCol);
+      row.appendChild(scoreCol);
+      row.appendChild(rateCol);
+      row.appendChild(matchCol);
+      container.appendChild(row);
+    }
+  }
+
+  async function loadAndRenderLeaderboard() {
+    if (!el.leaderboardList) return;
+    el.leaderboardList.innerHTML = '<div class="lb-empty">正在加载积分榜…</div>';
+    try {
+      const res = await fetch(apiUrl('/api/leaderboard'), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      renderLeaderboardRows(data);
+    } catch (_) {
+      el.leaderboardList.innerHTML = '<div class="lb-empty">暂无法连接服务器，请稍后点击刷新重试。</div>';
+    }
+  }
+
+  function openLeaderboardPage() {
+    setActiveView('leaderboard');
+    loadAndRenderLeaderboard();
   }
 
   function importReplayJsonText(text) {
@@ -7562,9 +7684,12 @@
 
   /* ------------------------ 初始化 ------------------------ */
 
-  // 牌谱回放全屏页面、牌山浮层、回放控制绑定
+  // 牌谱回放全屏页面、积分榜页面、牌山浮层、回放控制绑定
   if (el.btnHallReplays) el.btnHallReplays.addEventListener('click', openReplayPage);
   if (el.btnReplayBackHall) el.btnReplayBackHall.addEventListener('click', () => setActiveView('hall'));
+  if (el.btnHallLeaderboard) el.btnHallLeaderboard.addEventListener('click', openLeaderboardPage);
+  if (el.btnLeaderboardBackHall) el.btnLeaderboardBackHall.addEventListener('click', () => setActiveView('hall'));
+  if (el.btnRefreshLeaderboard) el.btnRefreshLeaderboard.addEventListener('click', loadAndRenderLeaderboard);
 
   if (el.btnImportReplayFile && el.replayFileInput) {
     el.btnImportReplayFile.addEventListener('click', () => el.replayFileInput.click());

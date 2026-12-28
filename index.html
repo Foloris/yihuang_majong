@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261229b">
+  <link rel="stylesheet" href="./css/style.css?v=20261229c">
 </head>
 <body>
   <div id="appShell">
@@ -86,7 +86,10 @@
           <span id="serverWakeText">正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…</span>
         </div>
 
-        <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放 ›</button>
+        <div class="hall-sub-links">
+          <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放 ›</button>
+          <button id="btnHallLeaderboard" class="hall-replay-link hall-rank-link" type="button">积分榜 ›</button>
+        </div>
       </div>
     </main>
 
@@ -138,6 +141,27 @@
           <button id="btnConfirmPasteImport" class="wait-btn wait-btn-accent" type="button">解析并导入</button>
         </div>
         <div id="replayListContainer" class="replay-page-list"></div>
+      </div>
+    </main>
+
+    <!-- 积分榜全屏页面（仅统计真人玩家，按场次计算胜率） -->
+    <main id="leaderboardView" class="view-panel replay-view hidden" aria-label="积分榜">
+      <div class="replay-page-shell leaderboard-shell">
+        <header class="replay-page-head">
+          <button id="btnLeaderboardBackHall" class="replay-back-btn" type="button">‹ 返回大厅</button>
+          <h1 class="replay-page-title">积分榜</h1>
+          <div class="replay-page-actions">
+            <button id="btnRefreshLeaderboard" class="wait-btn wait-btn-accent" type="button">刷新</button>
+          </div>
+        </header>
+        <div class="lb-table-head">
+          <span class="lb-col-rank">排名</span>
+          <span class="lb-col-player">玩家</span>
+          <span class="lb-col-score">总积分</span>
+          <span class="lb-col-rate">胜率</span>
+          <span class="lb-col-matches">胜/场次</span>
+        </div>
+        <div id="leaderboardList" class="replay-page-list lb-list"></div>
       </div>
     </main>
 
@@ -892,6 +916,6 @@
   <script src="./js/yihuang.js?v=20261228n"></script>
   <script src="./js/sound.js?v=20261228n"></script>
   <script src="./training/policy.js?v=20261228n"></script>
-  <script src="./js/ui.js?v=20261229b"></script>
+  <script src="./js/ui.js?v=20261229c"></script>
 </body>
 </html>

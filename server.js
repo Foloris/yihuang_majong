@@ -59,6 +59,45 @@ function getCorsHeaders(req) {
 }
 const { randomUUID, createHmac } = require('node:crypto');
 const { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
+const { createLeaderboard } = require('./leaderboard');
+const leaderboard = createLeaderboard(process.env.LEADERBOARD_FILE || path.join(__dirname, 'data', 'leaderboard.json'));
+
+function syncRoomParticipants(room) {
+  if (!room || !room.matchParticipants) return;
+  for (let i = 0; i < 4; i++) {
+    const s = room.seats[i];
+    if (s && s.clientId) {
+      room.matchParticipants.set(i, {
+        clientId: s.clientId,
+        name: s.name,
+        avatar: s.avatar || './img/avatars/av1.svg'
+      });
+    }
+  }
+}
+
+function recordRoomMatch(room) {
+  if (!room || !room.game || !Array.isArray(room.game.roundHistory) || room.game.roundHistory.length < 1) return;
+  if (!room.matchParticipants || room.matchParticipants.size === 0) return;
+  const entries = [];
+  for (const [seatIdx, meta] of room.matchParticipants.entries()) {
+    const p = room.game.players[seatIdx];
+    if (!p || !meta || !meta.clientId) continue;
+    entries.push({
+      clientId: meta.clientId,
+      name: meta.name || p.name,
+      avatar: meta.avatar || './img/avatars/av1.svg',
+      score: Number(p.score) || 0
+    });
+  }
+  if (!entries.length) return;
+  leaderboard.recordMatch({
+    matchId: room.game.matchId || `${room.roomId}_${room.matchStartedAt || Date.now()}`,
+    mode: 'online',
+    rounds: room.game.roundHistory.length,
+    entries
+  });
+}
 const DEFAULT_AI_AVATARS = [
   './img/avatars/av2.svg',
   './img/avatars/av3.svg',
@@ -392,6 +431,27 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, game: 'yihuang-mahjong', rooms: rooms.size });
     }
 
+    if (pathname === '/api/leaderboard' && req.method === 'GET') {
+      return sendJson(res, 200, leaderboard.getRankings());
+    }
+
+    if (pathname === '/api/leaderboard/record' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const ok = leaderboard.recordMatch({
+        matchId: body.matchId,
+        mode: 'local',
+        rounds: body.rounds,
+        entries: [{
+          clientId: body.clientId,
+          name: body.name,
+          avatar: body.avatar,
+          score: body.score
+        }]
+      });
+      if (!ok) return sendJson(res, 400, { error: '无效的战绩数据' });
+      return sendJson(res, 200, { ok: true });
+    }
+
     if ((pathname === '/api/voice/ice-config' || pathname === '/api/room/ice-config') && req.method === 'GET') {
       const ice = buildVoiceIceServers(parsed.searchParams.get('clientId') || 'client');
       return sendJson(res, 200, {
@@ -467,6 +527,7 @@ const server = http.createServer(async (req, res) => {
         if (room.game && room.game.players[seatIdx]) {
           room.game.players[seatIdx].name = newName;
         }
+        syncRoomParticipants(room);
         broadcastRoom(room);
         return sendJson(res, 200, { ok: true, name: newName, avatar: newAvatar });
       }
@@ -606,6 +667,8 @@ const server = http.createServer(async (req, res) => {
         if (room.game && room.game.phase !== 'ROUND_END') {
           return sendJson(res, 409, { error: '对局中可托管，本局结算后可退出' });
         }
+        syncRoomParticipants(room);
+        recordRoomMatch(room);
         closeStream(room, clientId);
         removeSeat(room, seatIdx);
         syncRoom(room);
@@ -629,6 +692,9 @@ const server = http.createServer(async (req, res) => {
         }
 
         room.status = 'PLAYING';
+        room.matchStartedAt = Date.now();
+        room.matchParticipants = new Map();
+        syncRoomParticipants(room);
         room.nextRoundReady.clear();
         room.lastSplashEvent = null;
         room.game = new Yihuang.Game({
@@ -651,6 +717,8 @@ const server = http.createServer(async (req, res) => {
               }
             } else if (ev.type === 'round_end') {
               room.nextRoundReady.clear();
+              syncRoomParticipants(room);
+              recordRoomMatch(room);
             }
           }
         });
