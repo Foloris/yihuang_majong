@@ -5006,7 +5006,11 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 
 #mahjongTable .seat-top { padding: 0; align-items: center; }
-#mahjongTable .opp-wall-top { height: calc(1.32 * var(--opp-wall-h)); }
+#mahjongTable .opp-wall-top {
+  height: calc(1.32 * var(--opp-wall-h));
+  transform: scaleY(.9);
+  transform-origin: center top;
+}
 /* 实战与回放共用间距，手牌与副露之间略宽于两组副露之间。 */
 #mahjongTable .seat-top-row { gap: calc(.4 * var(--opp-top-w)); }
 #mahjongTable :is(.seat-left, .seat-right) {
@@ -5473,7 +5477,11 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
     --tab: min(9cqw, 6cqh);
   }
   #mahjongTable .seat-top { align-items: flex-end; padding-bottom: .9cqh; }
-  #mahjongTable .opp-wall-top { height: calc(1.32 * var(--opp-wall-h)); }
+  #mahjongTable .opp-wall-top {
+  height: calc(1.32 * var(--opp-wall-h));
+  transform: scaleY(.9);
+  transform-origin: center top;
+}
   #mahjongTable .seat-left { align-items: flex-start; padding-left: .8cqw; }
   #mahjongTable .seat-right { align-items: flex-end; padding-right: .8cqw; }
   #mahjongTable:has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)),

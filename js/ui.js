@@ -3904,6 +3904,97 @@
 
   /* ------------------------ 自己手牌渲染 ------------------------ */
 
+  function animateOwnDraw(btn) {
+    return btn.animate([
+      { transform: 'translate3d(0, -28px, 0)', opacity: 0 },
+      { transform: 'translate3d(0, 0, 0)', opacity: 1 }
+    ], {
+      duration: 260,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'none'
+    });
+  }
+
+  let openingDeal = null;
+
+  function stopOpeningDeal() {
+    if (!openingDeal) return;
+    const { timers, animations, buttons } = openingDeal;
+    openingDeal = null;
+    timers.forEach(clearTimeout);
+    animations.forEach(anim => anim.cancel());
+    for (const btn of buttons) {
+      btn.style.removeProperty('order');
+      btn.style.removeProperty('visibility');
+    }
+    el.hands[0].inert = false;
+    el.actionBar.inert = false;
+  }
+
+  function beginOpeningDeal(rendered) {
+    const buttons = rendered.map(entry => entry.btn);
+    const deal = openingDeal = { timers: [], animations: [], buttons };
+    const later = (ms, fn) => deal.timers.push(setTimeout(() => {
+      if (openingDeal === deal) fn();
+    }, ms));
+    el.hands[0].inert = true;
+    el.actionBar.inert = true;
+    // Only shuffle the visual slots. The dealer's draw stays outside the first 13.
+    const row = buttons.slice(0, 13);
+    for (let i = 12; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [row[i], row[j]] = [row[j], row[i]];
+    }
+    buttons.forEach(btn => { btn.style.visibility = 'hidden'; });
+    row.forEach((btn, i) => { btn.style.order = String(i - 13); });
+    function land(group) {
+      for (const btn of group) {
+        btn.style.visibility = '';
+        deal.animations.push(animateOwnDraw(btn));
+      }
+      if (AudioAPI) AudioAPI.playTileDraw(false);
+    }
+    function dealBatch(i) {
+      land(row.slice(i * 4, i * 4 + 4));
+      if (i < 3) later(265, () => dealBatch(i + 1));
+      else later(355, sortHand);
+    }
+    function sortHand() {
+      const upright = 'perspective(520px) rotateX(0deg)';
+      const down = 'perspective(520px) rotateX(74deg)';
+      for (const btn of row) {
+        const frame = (transform, offset) => ({ transform, offset, transformOrigin: '50% 100%' });
+        deal.animations.push(btn.animate([
+          frame(upright, 0), frame(down, .36), frame(down, .62), frame(upright, 1)
+        ], { duration: 680, easing: 'ease-in-out' }));
+        deal.animations.push(btn.firstElementChild.animate([
+          { opacity: 1, offset: .30 }, { opacity: 0, offset: .35 },
+          { opacity: 0, offset: .64 }, { opacity: 1, offset: .69 }
+        ], { duration: 680 }));
+        deal.animations.push(btn.animate([
+          { backgroundColor: '#f8fbff', offset: .30 }, { backgroundImage: 'none', backgroundColor: '#2789bc', offset: .35 },
+          { backgroundImage: 'none', backgroundColor: '#2789bc', offset: .64 }, { backgroundColor: '#f8fbff', offset: .69 }
+        ], { duration: 680 }));
+      }
+      later(335, () => {
+        row.forEach(btn => { btn.style.order = ''; });
+        if (AudioAPI) AudioAPI.playTileInsert();
+      });
+      if (buttons.length === 14) {
+        later(750, () => {
+          land([buttons[13]]);
+          later(260, finish);
+        });
+      } else later(680, finish);
+    }
+    function finish() {
+      stopOpeningDeal();
+      if (appMode === 'local') scheduleLocalAI();
+      if (latestTableState) scheduleAutoAssist(latestTableState);
+    }
+    dealBatch(0);
+  }
+
   function renderOwnHand(state) {
     const container = el.hands[0];
     const viewerSeat = state.viewerSeat;
@@ -3927,6 +4018,7 @@
       return;
     }
 
+    stopOpeningDeal();
     const stageRect = el.mahjongTable ? el.mahjongTable.getBoundingClientRect() : container.getBoundingClientRect();
     const prevRects = new Map();
     container.querySelectorAll('.hand-tile').forEach(node => {
@@ -4026,6 +4118,14 @@
     }
 
     lastOwnHandSig = handSig;
+    if (!prevOwnHandSnapshot && !inReplayMode && state.phase === 'TURN'
+        && state.currentSeat === state.dealerSeat && !state.lastDiscardInfo
+        && me.hand.length === (viewerSeat === state.dealerSeat ? 14 : 13)
+        && state.players.every(p => !p.discards.length && !p.melds.length)
+        && typeof HTMLElement.prototype.animate === 'function'
+        && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      beginOpeningDeal(renderedBtns);
+    }
 
     // 摸牌下落 & 手切插牌弧线 / 邻牌平滑让位动画（FLIP + WAAPI）
     if (prevOwnHandSnapshot && prevOwnHandSnapshot.roundLabel === state.roundLabel && typeof HTMLElement.prototype.animate === 'function') {
@@ -4042,14 +4142,7 @@
       renderedBtns.forEach(({ btn, tile, idx }) => {
         const newRect = rectInStage(btn.getBoundingClientRect(), stageRect);
         if (hasNewlyDrawn && idx === me.hand.length - 1) {
-          btn.animate([
-            { transform: 'translate3d(0, -28px, 0)', opacity: 0 },
-            { transform: 'translate3d(0, 0, 0)', opacity: 1 }
-          ], {
-            duration: 260,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            fill: 'none'
-          });
+          animateOwnDraw(btn);
           return;
         }
 
@@ -4445,6 +4538,7 @@
   }
 
   function scheduleAutoAssist(state) {
+    if (openingDeal) return;
     clearAutoAssistTimer();
     if (!state || appMode === 'hall' || state.auto) return;
     if (state.phase === 'DISCARD_SETTLING' || state.phase === 'ROUND_END' || gatedDrawDiscardUid !== null) return;
@@ -4512,6 +4606,7 @@
   }
 
   function resetTableAnimState() {
+    stopOpeningDeal();
     gatedDrawDiscardUid = null;
     lastSettledDiscardUid = null;
     pendingDiscardOrigin = null;
@@ -4582,6 +4677,7 @@
   function renderTableState(rawState) {
     if (!rawState) return;
     latestRawState = rawState;
+    if (openingDeal && (rawState.phase !== 'TURN' || rawState.lastDiscardInfo)) stopOpeningDeal();
 
     if (rawState.roundLabel !== lastRenderedRoundLabel) {
       resetTableAnimState();
@@ -5061,6 +5157,7 @@
   }
 
   function scheduleLocalAI() {
+    if (openingDeal) return;
     clearLocalTimer();
     if (!localGame || appMode !== 'local' || localGame.phase === 'ROUND_END') return;
     if (gatedDrawDiscardUid !== null) return;
@@ -5618,6 +5715,7 @@
   /* ------------------------ 统一动作分发 ------------------------ */
 
   async function sendAction(action) {
+    if (openingDeal) return;
     if (appMode === 'local') {
       if (!localGame) return;
       const seat = 0;
