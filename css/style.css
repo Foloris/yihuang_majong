@@ -4809,14 +4809,14 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   /* 顶部牌墙高度保持放大后的尺寸，左右牌墙按牌背可见面积校正宽度。 */
   --opp-wall-h: min(6.55cqw, 9.5cqh);
   --opp-side-w: min(6.55cqw, 10.75cqh);
-  /* 明牌/副露按四家最紧的侧边牌列统一缩放，避免对家与左右牌面大小不一。 */
-  --side-fit-4g: 4.8cqh;
-  --side-fit-2k: 4.8cqh;
-  --side-fit-3k: 4.8cqh;
-  --side-fit-l2: 4.8cqh;
-  --side-fit-l4: 4.8cqh;
-  --side-fit-l3k: 4.8cqh;
-  --side: min(3.6cqw, 4.8cqh, var(--side-fit-4g), var(--side-fit-2k), var(--side-fit-3k), var(--side-fit-l2), var(--side-fit-l4), var(--side-fit-l3k));
+  /* 明牌/副露/回放手牌统一按四家最紧的侧边牌列等比缩放，确保四家一致且不顶住上下边界。 */
+  --side-fit-4g: 5.5cqh;
+  --side-fit-2k: 5.5cqh;
+  --side-fit-3k: 5.5cqh;
+  --side-fit-l2: 5.5cqh;
+  --side-fit-l4: 5.5cqh;
+  --side-fit-l3k: 5.5cqh;
+  --side: min(3.4cqw, 5.5cqh, var(--side-fit-4g), var(--side-fit-2k), var(--side-fit-3k), var(--side-fit-l2), var(--side-fit-l4), var(--side-fit-l3k));
   /* 对家与左右手牌使用同一比例的牌面，避免横竖方向视觉大小不一致。 */
   --opp-top-w: var(--side);
   --opp-top-h: calc(4 * var(--side) / 3);
@@ -4845,19 +4845,19 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   gap: calc(.4 * var(--side));
   overflow: visible;
 }
-#mahjongTable .seat-left { align-items: flex-end; }
-#mahjongTable .seat-right { align-items: flex-start; }
+#mahjongTable .seat-left { grid-column: 1; grid-row: 1 / -1; align-items: flex-end; padding-block: max(8px, 2cqh); }
+#mahjongTable .seat-right { grid-column: 3; grid-row: 1 / -1; align-items: flex-start; padding-block: max(8px, 2cqh); }
 #mahjongTable :is(.hand-left, .hand-right) { padding: 0; }
 #mahjongTable :is(.opp-wall-left, .opp-wall-right) { max-height: none; }
 #mahjongTable .meld-strip { gap: calc(.26 * var(--meld-w)); }
-#mahjongTable .opp-open-tile { width: calc(1.1 * var(--opp-top-w)); height: calc(1.1 * var(--opp-top-h)); }
-/* 两侧手牌和副露使用同一个旋转后的尺寸，图案也占用相同的内框。 */
-#mahjongTable .opp-open-tile.is-side { width: calc(.9 * var(--meld-h)); height: calc(.9 * var(--meld-w)); }
+/* 四家明牌与副露严格 1:1 等大（无透视缩放，避免左右手牌比副露小）。 */
+#mahjongTable .opp-open-tile { width: var(--opp-top-w); height: var(--opp-top-h); }
+#mahjongTable .opp-open-tile.is-side { width: var(--meld-h); height: var(--meld-w); }
 #mahjongTable :is(.opp-open-tile, .meld-tile) img { width: 100%; height: 100%; }
 #mahjongTable .opp-open-tile.is-side img {
   flex: none;
-  width: calc(.9 * var(--meld-w) - 2px);
-  height: calc(.9 * var(--meld-h) - 2px);
+  width: calc(var(--meld-w) - 2px);
+  height: calc(var(--meld-h) - 2px);
 }
 #mahjongTable .seat-bottom { padding: 0 0 var(--hand-pad); }
 #mahjongTable .seat-bottom-row { flex-direction: row; padding: 0; gap: calc(.4 * var(--hand-w)); }
@@ -4867,24 +4867,28 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   --meld-h: calc(.76 * var(--hand-h));
 }
 
-/* 回放手牌内部紧排，保留新摸牌标记。 */
+/* 回放模式四家手牌与副露区严格统一为同一尺寸 --side × 4/3，内部紧排保留新摸牌间距。 */
 #mahjongTable.is-replay-mode {
-  --draw-gap: calc(.3 * var(--hand-w));
-  /* 工具栏和名片沿用原来的高度基准，只缩小底部牌行，腾出概率栏。 */
-  --replay-tile-w: calc(.82 * var(--hand-w));
+  --draw-gap: calc(.3 * var(--side));
+  --replay-tile-w: var(--side);
 }
 #mahjongTable.is-replay-mode .seat-bottom-row {
-  --hand-w: var(--replay-tile-w);
-  --hand-h: calc(1.36 * var(--hand-w));
+  --hand-w: var(--side);
+  --hand-h: calc(4 * var(--side) / 3);
   align-items: flex-end;
 }
-/* 补杠叠放两张横牌，整行等比缩放以避开工具栏。 */
+#mahjongTable.is-replay-mode .seat-bottom-row .hand-tile,
+#mahjongTable.is-replay-mode .seat-bottom-row .hand-draw-placeholder {
+  width: var(--side);
+  height: calc(4 * var(--side) / 3);
+}
+/* 补杠叠放两张横牌，保持与他家一致的 1:1 比例。 */
 #mahjongTable.is-replay-mode .seat-bottom-row:has(.meld-kakan-stack) {
-  --hand-w: calc(.90 * var(--replay-tile-w));
+  --hand-w: var(--side);
 }
 #mahjongTable.is-replay-mode .melds-bottom {
-  --meld-w: calc(.9 * var(--hand-w));
-  --meld-h: calc(.9 * var(--hand-h));
+  --meld-w: var(--side);
+  --meld-h: calc(4 * var(--side) / 3);
 }
 #mahjongTable.is-replay-mode .opp-open-top .opp-open-draw-gap { margin-right: calc(.3 * var(--side)); }
 #mahjongTable.is-replay-mode .opp-open-left .opp-open-draw-gap { margin-top: calc(.3 * var(--side)); }
@@ -4955,15 +4959,15 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   /* 为长牌列预留摸牌和组间距，手牌与副露一起适配上下边界。 */
   #mahjongTable:has(.seat-left .meld-group:nth-child(4)),
   #mahjongTable:has(.seat-right .meld-group:nth-child(4)) {
-    --side-fit-4g: 4.65cqh;
+    --side-fit-4g: 5.3cqh;
   }
   #mahjongTable:has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)),
   #mahjongTable:has(.seat-right .meld-group:nth-child(2)):has(.seat-right .meld-group > :nth-child(4)) {
-    --side-fit-2k: 4.42cqh;
+    --side-fit-2k: 4.8cqh;
   }
   #mahjongTable:has(.seat-left .meld-group:nth-child(3)):has(.seat-left .meld-group > :nth-child(4)),
   #mahjongTable:has(.seat-right .meld-group:nth-child(3)):has(.seat-right .meld-group > :nth-child(4)) {
-    --side-fit-3k: 3.76cqh;
+    --side-fit-3k: 4.3cqh;
   }
 }
 #mahjongTable .center-arena {
@@ -5472,10 +5476,10 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   padding-right: 4px;
 }
 
-/* 回放模式专属：雀魂风格居中牌山浮层（12张一排，4张独立分组，牌面与回放手牌一致） */
+/* 回放模式专属：雀魂风格居中牌山浮层（12张一排，4张独立分组，牌面与四家手牌/副露一致） */
 #mahjongTable .wall-overlay {
-  --wall-tile-w: min(calc(.9 * var(--replay-tile-w, calc(.82 * var(--hand-w)))), calc((71cqw - 92px) / 12));
-  --wall-tile-h: calc(1.36 * var(--wall-tile-w));
+  --wall-tile-w: min(var(--side), calc((71cqw - 92px) / 12));
+  --wall-tile-h: calc(4 * var(--wall-tile-w) / 3);
   position: absolute;
   top: 14%;
   bottom: 27.5%;
@@ -5633,11 +5637,13 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   .replay-page-head { padding-right: 92px; }
 }
 
-/* 手机端 UI 放大：对家手牌宽 1.2 倍，中间表盘与牌河整体 1.5 倍（不影响桌面端与平板竖屏） */
+/* 手机端 UI 放大：实战模式对家手牌宽 1.2 倍，中间表盘与牌河整体 1.5 倍（回放模式保持四家 1:1 等大） */
 @media (orientation: landscape) and (max-height: 559px), (orientation: portrait) and (max-width: 760px) {
   #mahjongTable {
-    --opp-top-w: calc(1.2 * var(--side));
     --rv-w: min(4.725cqw, 4.95cqh);
+  }
+  #mahjongTable:not(.is-replay-mode) {
+    --opp-top-w: calc(1.2 * var(--side));
   }
   #mahjongTable .opp-wall-top {
     transform: scaleX(1.2);
