@@ -234,6 +234,14 @@
     tableBanner: document.getElementById('tableBanner'),
 
     btnMic: document.getElementById('btnMic'),
+    btnSpeaker: document.getElementById('btnSpeaker'),
+    btnVoiceResume: document.getElementById('btnVoiceResume'),
+    btnVoiceDebug: document.getElementById('btnVoiceDebug'),
+    voiceDebugModal: document.getElementById('voiceDebugModal'),
+    btnCloseVoiceDebug: document.getElementById('btnCloseVoiceDebug'),
+    voiceDebugBody: document.getElementById('voiceDebugBody'),
+    btnCopyVoiceDebug: document.getElementById('btnCopyVoiceDebug'),
+    btnRefreshVoiceDebug: document.getElementById('btnRefreshVoiceDebug'),
     btnChatToggle: document.getElementById('btnChatToggle'),
     chatUnreadBadge: document.getElementById('chatUnreadBadge'),
     chatPanel: document.getElementById('chatPanel'),
@@ -260,6 +268,7 @@
     avatarFileInput: document.getElementById('avatarFileInput'),
     profileNickInput: document.getElementById('profileNickInput'),
     profileTtsToggle: document.getElementById('profileTtsToggle'),
+    profileVoiceToggle: document.getElementById('profileVoiceToggle'),
     profileBgmToggle: document.getElementById('profileBgmToggle'),
     profileSfxToggle: document.getElementById('profileSfxToggle'),
     profileBgmVolRange: document.getElementById('profileBgmVolRange'),
@@ -410,7 +419,7 @@
   let toastTimer = null;
   const bubbleTimers = [null, null, null, null];
   const emoteTimers = [null, null, null, null];
-  let lastInteractLocalTs = 0;
+  let lastInteractLocalTs = 0, lastBombLocalTs = 0;
 
   let onlineRoomId = null;
   let sessionId = null;
@@ -420,7 +429,6 @@
   let micRequest = 0;
   let micPending = false;
   let voiceRevision = 0;
-  const peerRetries = new Map();
   let onlineClientId = getOrCreateClientId();
   let onlineSeat = 0;
   let onlineIsHost = false;
@@ -517,17 +525,48 @@
   // 对话大厅状态
   let chatHistory = [];
   let chatUnread = 0;
-  let voiceAudioMuted = false;
+  let chatComposing = false;
+  let lastChatCompositionEndAt = 0;
+  let chatFocused = false;
+  let chatBaseline = null;
+  let chatLayoutRaf = 0;
+  let chatKeyboardActive = false;
   let availableAudioFiles = [];
   let activeQuickAudio = null;
 
-  // 麦克风 & WebRTC 语音状态
+  // 麦克风 & WebRTC 语音状态（发送与接收分离，每个远端成员复用一个 transceiver）
   let micStream = null;
   let micActive = false;
-  let micAudioCtx = null;
-  let micAnalyserTimer = null;
-  const peerConnections = new Map(); // remoteClientId -> RTCPeerConnection
+  let voiceAudioCtx = null;
+  let voiceLocalSource = null;
+  let voiceLocalAnalyser = null;
+  let voiceLocalBuf = null;
+  let voiceLocalVolume = 0;
+  let voiceMeterTimer = null;
+  let voiceWatchdogTimer = null;
+  let voiceWatchdogSoonTimer = null;
+  let voiceDebugRefreshTimer = null;
+  let voiceSessionEpoch = 0;
+  let voiceIceConfig = null;
+  let voiceIceConfigPromise = null;
+  const voicePeers = new Map(); // remoteClientId -> VoicePeer
   const remoteAudioEls = new Map(); // remoteClientId -> HTMLAudioElement
+  const voicePlayFailures = new Map(); // remoteClientId -> { name, message, ts, reason }
+  const incomingSignalChains = new Map();
+  const peerCreatePromises = new Map();
+  const DEFAULT_ICE_SERVERS = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
+  ];
+  const voiceDiag = {
+    permissionState: 'unknown',
+    lastMicError: null,
+    lastSignalError: null,
+    lastOfferError: null,
+    lastReplaceTrackError: null,
+    iceConfigError: null,
+    iceErrors: [],
+    audioPlayFailures: []
+  };
 
   // 个人资料与自定义桌布
   let customMatDataUrl = loadCustomMat();
@@ -557,6 +596,7 @@
       ttsEnabled: true,
       bgmEnabled: true,
       sfxEnabled: true,
+      voicePlaybackEnabled: true,
       bgmVolume: 70,
       sfxVolume: 85,
       discardMode: defDiscardMode
@@ -585,6 +625,7 @@
           ttsEnabled: parsed.ttsEnabled !== false,
           bgmEnabled: parsed.bgmEnabled !== false,
           sfxEnabled: parsed.sfxEnabled !== false,
+          voicePlaybackEnabled: parsed.voicePlaybackEnabled !== false,
           bgmVolume,
           sfxVolume,
           discardMode
@@ -653,6 +694,8 @@
       if (typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(profile.sfxVolume / 100);
     }
     syncBgmButton();
+    if (typeof syncVoiceButtons === 'function') syncVoiceButtons();
+    if (typeof syncAllRemoteAudio === 'function' && remoteAudioEls.size) syncAllRemoteAudio('profile');
 
     if (appMode === 'local' && localGame) {
       localGame.players[0].name = profile.nickname;
@@ -708,7 +751,11 @@
     } catch (_) {}
   }
 
+  let nativeLandscapeLocked = false;
+  const rootElement = document.documentElement;
+
   function isAutoLandscapeRotated() {
+    if (nativeLandscapeLocked || rootElement.classList.contains('native-landscape-active')) return false;
     return typeof window.matchMedia === 'function'
       && window.matchMedia('(orientation: portrait) and (max-width: 760px)').matches;
   }
@@ -742,9 +789,175 @@
     };
   }
 
-  function tryAutoLockLandscape() {
-    if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      screen.orientation.lock('landscape').catch(() => {});
+  const appShellElement = document.getElementById('appShell');
+
+  function isChatPanelOpen() {
+    return !!(el.chatPanel && !el.chatPanel.classList.contains('hidden'));
+  }
+
+  function submitChatInput() {
+    if (chatComposing || Date.now() - lastChatCompositionEndAt < 80) return false;
+    const val = el.chatInput.value;
+    if (!val.trim()) return false;
+    el.chatInput.value = '';
+    sendChatMessage(val, null);
+    switchChatTab('chat');
+    return true;
+  }
+
+  function clearChatKeyboardLayoutStyles() {
+    if (appShellElement) {
+      appShellElement.classList.remove('chat-keyboard-open');
+      appShellElement.style.width = '';
+      appShellElement.style.height = '';
+      appShellElement.style.top = '';
+      appShellElement.style.left = '';
+    }
+    if (el.chatPanel) {
+      el.chatPanel.classList.remove('chat-keyboard-open', 'chat-keyboard-compact');
+      el.chatPanel.style.right = '';
+      el.chatPanel.style.bottom = '';
+      el.chatPanel.style.left = '';
+      el.chatPanel.style.top = '';
+      el.chatPanel.style.width = '';
+      el.chatPanel.style.height = '';
+      el.chatPanel.style.maxHeight = '';
+    }
+  }
+
+  function captureChatBaseline() {
+    if (!appShellElement || chatBaseline) return;
+    chatBaseline = {
+      width: appShellElement.offsetWidth,
+      height: appShellElement.offsetHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      rotated: isAutoLandscapeRotated()
+    };
+  }
+
+  function resetChatKeyboardBaseline() {
+    chatKeyboardActive = false;
+    chatBaseline = null;
+    clearChatKeyboardLayoutStyles();
+    if (chatFocused && isChatPanelOpen()) captureChatBaseline();
+  }
+
+  function endChatKeyboardState(options = {}) {
+    if (options.blur && el.chatInput && document.activeElement === el.chatInput) {
+      try { el.chatInput.blur(); } catch (_) {}
+    }
+    chatFocused = false;
+    chatKeyboardActive = false;
+    if (chatLayoutRaf) {
+      clearTimeout(chatLayoutRaf);
+      chatLayoutRaf = 0;
+    }
+    chatBaseline = null;
+    clearChatKeyboardLayoutStyles();
+  }
+
+  function prepareChatKeyboard() {
+    chatFocused = true;
+    if (!chatBaseline) captureChatBaseline();
+    scheduleChatKeyboardLayout();
+  }
+
+  function updateChatKeyboardLayout() {
+    if (!el.chatPanel || !el.chatInput || !appShellElement) return;
+    if (!chatFocused || !isChatPanelOpen()) {
+      if (chatKeyboardActive || appShellElement.classList.contains('chat-keyboard-open')) clearChatKeyboardLayoutStyles();
+      chatKeyboardActive = false;
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    if (!chatBaseline) captureChatBaseline();
+    if (!chatBaseline) return;
+    const shrinkW = chatBaseline.innerWidth - vv.width;
+    const shrinkH = chatBaseline.innerHeight - vv.height;
+    const offset = Math.abs(vv.offsetTop || 0) + Math.abs(vv.offsetLeft || 0);
+    const keyboardActive = shrinkW > 60 || shrinkH > 60 || offset > 2;
+    if (!keyboardActive) {
+      if (chatKeyboardActive || appShellElement.classList.contains('chat-keyboard-open')) {
+        clearChatKeyboardLayoutStyles();
+      }
+      chatKeyboardActive = false;
+      return;
+    }
+    chatKeyboardActive = true;
+    appShellElement.classList.add('chat-keyboard-open');
+    appShellElement.style.width = chatBaseline.width + 'px';
+    appShellElement.style.height = chatBaseline.height + 'px';
+    if (chatBaseline.rotated) {
+      appShellElement.style.top = (chatBaseline.innerHeight / 2) + 'px';
+      appShellElement.style.left = (chatBaseline.innerWidth / 2) + 'px';
+    }
+    const shellRect = appShellElement.getBoundingClientRect();
+    const vvLeft = vv.offsetLeft || 0;
+    const vvTop = vv.offsetTop || 0;
+    const visible = rectInStage({
+      left: vvLeft,
+      top: vvTop,
+      right: vvLeft + vv.width,
+      bottom: vvTop + vv.height,
+      width: vv.width,
+      height: vv.height
+    }, shellRect);
+    const margin = 6;
+    const maxW = Math.max(180, Math.min(312, visible.width - margin * 2));
+    const maxH = Math.max(96, visible.height - margin * 2);
+    const targetH = Math.min(368, maxH);
+    const rightOffset = Math.max(margin, visible.stageW - visible.right + margin);
+    const bottomOffset = Math.max(margin, visible.stageH - visible.bottom + margin);
+    el.chatPanel.classList.add('chat-keyboard-open');
+    el.chatPanel.classList.toggle('chat-keyboard-compact', targetH < 210);
+    el.chatPanel.style.left = 'auto';
+    el.chatPanel.style.top = 'auto';
+    el.chatPanel.style.right = rightOffset + 'px';
+    el.chatPanel.style.bottom = bottomOffset + 'px';
+    el.chatPanel.style.width = maxW + 'px';
+    el.chatPanel.style.height = targetH + 'px';
+    el.chatPanel.style.maxHeight = targetH + 'px';
+  }
+
+  function scheduleChatKeyboardLayout() {
+    if (chatLayoutRaf) return;
+    chatLayoutRaf = setTimeout(() => {
+      chatLayoutRaf = 0;
+      updateChatKeyboardLayout();
+    }, 16);
+  }
+
+  function isMobileLandscapeCandidate() {
+    try {
+      return (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+        || (navigator.maxTouchPoints || 0) > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncNativeLandscapeState() {
+    rootElement.classList.toggle('native-landscape-active', !!nativeLandscapeLocked);
+  }
+
+  function unlockLandscapeOrientation() {
+    if (!screen.orientation || typeof screen.orientation.unlock !== 'function') return;
+    try { screen.orientation.unlock(); } catch (_) {}
+  }
+
+  async function lockLandscapeOrientation() {
+    if (!screen.orientation || typeof screen.orientation.lock !== 'function') {
+      return { ok: false, reason: 'unsupported' };
+    }
+    try {
+      await screen.orientation.lock('landscape');
+      nativeLandscapeLocked = true;
+      syncNativeLandscapeState();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: err && (err.name || err.message) || 'lock-failed' };
     }
   }
 
@@ -757,41 +970,99 @@
 
   function syncFullscreen() {
     const on = isFullscreen();
+    if (!on && nativeLandscapeLocked && !installed()) {
+      nativeLandscapeLocked = false;
+      unlockLandscapeOrientation();
+    }
+    syncNativeLandscapeState();
     fullscreenButton.classList.toggle('hidden', on || installed());
     el.btnFullscreen.textContent = on ? '退出全屏' : '全屏';
-    if (on) fullscreenHelp.classList.add('hidden');
+    if (!on || nativeLandscapeLocked) fullscreenHelp.classList.add('hidden');
+    scheduleChatKeyboardLayout();
   }
 
-  function explainFullscreen() {
-    if (isFullscreen()) return;
+  function explainFullscreen(force = false) {
+    if (isFullscreen() && !force) return;
     fullscreenUrl.value = location.href;
     fullscreenHelp.classList.remove('hidden');
-    dismissHelp.focus();
+    try { dismissHelp.focus({ preventScroll: true }); } catch (_) { dismissHelp.focus(); }
   }
 
-  async function enterLandscapeFullscreen() {
-    const root = document.documentElement;
+  async function enterLandscapeFullscreen(options = {}) {
+    const silent = options.silent === true;
+    const auto = options.auto === true;
+    let requested = false;
     try {
+      // 必须先在用户手势同步调用栈内发起 requestFullscreen，再等待任何异步结果。
       if (!isFullscreen()) {
-        if (root.requestFullscreen) await root.requestFullscreen({navigationUI: 'hide'});
-        else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
-        else return explainFullscreen();
+        if (rootElement.requestFullscreen) {
+          requested = true;
+          const result = rootElement.requestFullscreen({ navigationUI: 'hide' });
+          if (result && typeof result.then === 'function') await result;
+        } else if (rootElement.webkitRequestFullscreen) {
+          requested = true;
+          rootElement.webkitRequestFullscreen();
+        } else if (!silent) {
+          explainFullscreen();
+          return { ok: false, reason: 'fullscreen-unsupported' };
+        }
       }
       if (!isFullscreen()) {
-        // 部分 WebView 接口没有返回 Promise，等待宿主更新全屏状态。
-        setTimeout(explainFullscreen, 900);
-        return;
+        if (requested) await new Promise(resolve => setTimeout(resolve, 60));
+        const lock = await lockLandscapeOrientation();
+        syncFullscreen();
+        if (lock.ok) return { ok: true, fullscreen: false, orientation: true };
+        if (!silent && !installed()) explainFullscreen();
+        return { ok: false, fullscreen: false, orientation: false, reason: lock.reason };
       }
       syncFullscreen();
-      if (matchMedia('(pointer: coarse)').matches || isAutoLandscapeRotated()) tryAutoLockLandscape();
-    } catch {
-      explainFullscreen();
+      const lock = await lockLandscapeOrientation();
+      syncFullscreen();
+      const lockBlockedPortrait = !lock.ok && !silent && !installed()
+        && isMobileLandscapeCandidate()
+        && screen.orientation && typeof screen.orientation.type === 'string'
+        && screen.orientation.type.startsWith('portrait');
+      if (lockBlockedPortrait) explainFullscreen(true);
+      return { ok: true, fullscreen: true, orientation: lock.ok, reason: lock.reason || null };
+    } catch (err) {
+      const reason = err && (err.name || err.message) || 'fullscreen-failed';
+      if (!silent && !isFullscreen()) explainFullscreen();
+      return { ok: false, reason };
     }
+  }
+
+  function tryNativeLandscapeFromGesture(options = {}) {
+    if (!isMobileLandscapeCandidate()) return;
+    try {
+      if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    } catch (_) {}
+    enterLandscapeFullscreen({ silent: options.silent !== false, auto: true });
+  }
+
+  function handleViewportOrientationChange() {
+    if (nativeLandscapeLocked && screen.orientation && typeof screen.orientation.type === 'string'
+      && screen.orientation.type.startsWith('portrait') && !isFullscreen() && !installed()) {
+      nativeLandscapeLocked = false;
+      syncNativeLandscapeState();
+    }
+    resetChatKeyboardBaseline();
+    scheduleChatKeyboardLayout();
   }
 
   document.addEventListener('fullscreenchange', syncFullscreen);
   document.addEventListener('webkitfullscreenchange', syncFullscreen);
-  fullscreenButton.addEventListener('click', enterLandscapeFullscreen);
+  if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+    screen.orientation.addEventListener('change', handleViewportOrientationChange);
+  }
+  window.addEventListener('orientationchange', handleViewportOrientationChange);
+  window.addEventListener('resize', () => {
+    scheduleChatKeyboardLayout();
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => scheduleChatKeyboardLayout());
+    window.visualViewport.addEventListener('scroll', () => scheduleChatKeyboardLayout());
+  }
+  fullscreenButton.addEventListener('click', () => enterLandscapeFullscreen());
   function closeFullscreenHelp() {
     fullscreenHelp.classList.add('hidden');
     if (fullscreenButton.offsetWidth) fullscreenButton.focus();
@@ -839,6 +1110,7 @@
     if (viewName === 'hall') {
       stopTurnClock();
       el.modeBadge.classList.add('hidden');
+      endChatKeyboardState({ blur: true });
       el.chatPanel.classList.add('hidden');
       if (el.btnWallCommit) el.btnWallCommit.classList.add('hidden');
     } else if (viewName === 'table' && inReplayMode) {
@@ -968,6 +1240,7 @@
     el.profilePreviewImg.src = draftProfile.avatar;
     el.profileNickInput.value = draftProfile.nickname;
     el.profileTtsToggle.checked = !!draftProfile.ttsEnabled;
+    if (el.profileVoiceToggle) el.profileVoiceToggle.checked = draftProfile.voicePlaybackEnabled !== false;
     if (el.profileBgmToggle) el.profileBgmToggle.checked = !!draftProfile.bgmEnabled;
     if (el.profileSfxToggle) el.profileSfxToggle.checked = !!draftProfile.sfxEnabled;
     if (el.profileBgmVolRange && el.profileBgmVolVal) {
@@ -1082,6 +1355,7 @@
     profile.matDim = draftProfile.matDim;
     profile.matBlur = draftProfile.matBlur;
     profile.ttsEnabled = !!el.profileTtsToggle.checked;
+    if (el.profileVoiceToggle) profile.voicePlaybackEnabled = !!el.profileVoiceToggle.checked;
     if (el.profileBgmToggle) profile.bgmEnabled = !!el.profileBgmToggle.checked;
     if (el.profileSfxToggle) profile.sfxEnabled = !!el.profileSfxToggle.checked;
     profile.bgmVolume = Number.isFinite(Number(draftProfile.bgmVolume)) ? draftProfile.bgmVolume : profile.bgmVolume;
@@ -1197,12 +1471,14 @@
     if (appMode === 'online' && onlineRoomId) {
       try {
         await apiPost('/api/room/emote', { roomId: onlineRoomId, clientId: onlineClientId, emoteId });
+        closeChatPanel();
       } catch (err) {
         showToast(err.message || '发送表情失败');
       }
       return;
     }
 
+    closeChatPanel();
     receiveEmoteMessage({
       seat: 0,
       name: profile.nickname,
@@ -1230,7 +1506,7 @@
   }
 
   function playPropSfx(propId) {
-    if (voiceAudioMuted) return;
+    if (!profile.sfxEnabled) return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -1412,7 +1688,7 @@
       btn.innerHTML = PROP_SVGS[pr.id];
       btn.addEventListener('click', e => {
         e.stopPropagation();
-        closePropMenu();
+        if (pr.id !== 'bomb') closePropMenu();
         sendInteraction(targetAbsSeat, pr.id);
       });
       grid.appendChild(btn);
@@ -1439,8 +1715,13 @@
 
   async function sendInteraction(targetAbsSeat, propId) {
     const now = Date.now();
-    if (now - lastInteractLocalTs < 700) return;
-    lastInteractLocalTs = now;
+    if (propId === 'bomb') {
+      if (now - lastBombLocalTs < 150) return;
+      lastBombLocalTs = now;
+    } else {
+      if (now - lastInteractLocalTs < 700) return;
+      lastInteractLocalTs = now;
+    }
 
     if (appMode === 'online' && onlineRoomId) {
       try {
@@ -1531,7 +1812,7 @@
   }
 
   function playQuickPhraseSfx(sfxKind) {
-    if (voiceAudioMuted) return;
+    if (!profile.sfxEnabled) return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -1580,7 +1861,7 @@
   }
 
   function speakQuickPhrase(quickIndex, fallbackText) {
-    if (voiceAudioMuted) return;
+    if (!profile.ttsEnabled) return;
     const item = (Number.isInteger(quickIndex) && QUICK_PHRASES[quickIndex])
       ? QUICK_PHRASES[quickIndex]
       : QUICK_PHRASES.find(p => p.text === fallbackText) || null;
@@ -1663,6 +1944,7 @@
           text,
           quickIndex
         });
+        if (quickIndex !== null) closeChatPanel();
       } catch (err) {
         showToast(err.message || '发送失败');
       }
@@ -1670,6 +1952,7 @@
     }
 
     // 本地人机模式：立即展示气泡 + 记录 + 偶尔 AI 回话
+    if (quickIndex !== null) closeChatPanel();
     receiveChatMessage({
       seat: 0,
       name: profile.nickname,
@@ -1710,210 +1993,1105 @@
 
   /* ------------------------ 局内麦克风 & WebRTC 语音 ------------------------ */
 
-  function syncVoiceButtons() {
-    el.roundMic.textContent = micPending ? '取消开麦' : micActive ? '关闭麦克风' : '开启麦克风';
-    el.roundMic.setAttribute('aria-pressed', String(micActive));
-    el.roundMute.textContent = voiceAudioMuted ? '恢复声音' : '静音';
-    el.roundMute.setAttribute('aria-pressed', String(voiceAudioMuted));
-    el.btnMic.title = el.roundMic.textContent;
+  function getStreamAudioTracks(stream) {
+    if (!stream) return [];
+    try {
+      if (typeof stream.getAudioTracks === 'function') return stream.getAudioTracks();
+    } catch (_) {}
+    try {
+      return typeof stream.getTracks === 'function' ? stream.getTracks() : [];
+    } catch (_) {
+      return [];
+    }
   }
 
-  function closePeer(id) {
-    clearTimeout(peerRetries.get(id));
-    peerRetries.delete(id);
-    const pc = peerConnections.get(id);
-    peerConnections.delete(id);
-    if (pc) pc.close();
+  function getLocalAudioTrack() {
+    if (!micActive || !micStream) return null;
+    const tracks = getStreamAudioTracks(micStream);
+    return tracks[0] || null;
+  }
+
+  function voiceSeatInfoForClient(id) {
+    if (!id || !onlineLastMeta || !Array.isArray(onlineLastMeta.seats)) return null;
+    for (let i = 0; i < onlineLastMeta.seats.length; i++) {
+      const s = onlineLastMeta.seats[i];
+      if (s && s.clientId === id) return { seatIndex: i, meta: s };
+    }
+    return null;
+  }
+
+  function isRemoteMicOn(id) {
+    if (!streamReady || !onlineRoomId || appMode !== 'online') return false;
+    if (!id || id === onlineClientId) return false;
+    const info = voiceSeatInfoForClient(id);
+    if (!info) return false;
+    return !!info.meta.micOn && info.meta.connected !== false;
+  }
+
+  function isVoicePeerAllowed(id) {
+    if (!streamReady || !onlineRoomId || appMode !== 'online') return false;
+    if (!id || id === onlineClientId) return false;
+    const info = voiceSeatInfoForClient(id);
+    return !!(info && info.meta.connected !== false);
+  }
+
+  function getActiveVoicePeerIds() {
+    const ids = [];
+    if (!onlineLastMeta || !Array.isArray(onlineLastMeta.seats)) return ids;
+    for (const s of onlineLastMeta.seats) {
+      if (s && s.clientId && s.clientId !== onlineClientId && s.connected !== false) {
+        if (!ids.includes(s.clientId)) ids.push(s.clientId);
+      }
+    }
+    return ids;
+  }
+
+  function voicePlaybackOn() {
+    return profile.voicePlaybackEnabled !== false;
+  }
+
+  function syncVoiceButtons() {
+    if (el.roundMic) {
+      el.roundMic.textContent = micPending ? '取消开麦' : micActive ? '关闭麦克风' : '开启麦克风';
+      el.roundMic.setAttribute('aria-pressed', String(micActive));
+    }
+    const playbackOn = voicePlaybackOn();
+    if (el.roundMute) {
+      el.roundMute.textContent = playbackOn ? '静音' : '恢复声音';
+      el.roundMute.setAttribute('aria-pressed', String(!playbackOn));
+    }
+    if (el.btnMic) {
+      el.btnMic.classList.toggle('active', micActive);
+      el.btnMic.classList.toggle('pending', micPending);
+      el.btnMic.title = micActive ? '关闭麦克风' : (micPending ? '正在获取麦克风…' : '开启麦克风');
+      el.btnMic.setAttribute('aria-pressed', String(micActive));
+    }
+    if (el.seatBadges[0]) el.seatBadges[0].classList.toggle('mic-on', micActive);
+    if (el.btnSpeaker) {
+      el.btnSpeaker.classList.toggle('active', playbackOn);
+      el.btnSpeaker.classList.toggle('muted', !playbackOn);
+      el.btnSpeaker.setAttribute('aria-pressed', String(playbackOn));
+      el.btnSpeaker.title = playbackOn ? '接收玩家语音（开启）' : '接收玩家语音（已关闭）';
+    }
+    if (el.btnVoiceAudioToggle) {
+      el.btnVoiceAudioToggle.classList.toggle('muted', !playbackOn);
+      el.btnVoiceAudioToggle.textContent = playbackOn ? '🔊' : '🔇';
+      el.btnVoiceAudioToggle.setAttribute('aria-pressed', String(playbackOn));
+      el.btnVoiceAudioToggle.title = playbackOn ? '关闭接收玩家语音' : '开启接收玩家语音';
+    }
+  }
+
+  function clearSpeakingForClient(id) {
+    if (id === onlineClientId) {
+      if (!micActive && el.btnMic) el.btnMic.classList.remove('speaking');
+      if (el.seatBadges[0]) el.seatBadges[0].classList.remove('speaking');
+      return;
+    }
+    const info = voiceSeatInfoForClient(id);
+    if (!info) return;
+    const rel = (info.seatIndex - onlineSeat + 4) % 4;
+    if (rel !== 0 && el.seatBadges[rel]) el.seatBadges[rel].classList.remove('speaking');
+  }
+
+  function setSpeakingForClient(id, speaking) {
+    if (id === onlineClientId) {
+      if (el.btnMic) el.btnMic.classList.toggle('speaking', !!speaking && micActive);
+      if (el.seatBadges[0]) el.seatBadges[0].classList.toggle('speaking', !!speaking && micActive);
+      return;
+    }
+    const info = voiceSeatInfoForClient(id);
+    if (!info) return;
+    const rel = (info.seatIndex - onlineSeat + 4) % 4;
+    if (rel !== 0 && el.seatBadges[rel]) el.seatBadges[rel].classList.toggle('speaking', !!speaking);
+  }
+
+  function teardownLocalLevel() {
+    if (voiceLocalSource) {
+      try { voiceLocalSource.disconnect(); } catch (_) {}
+      voiceLocalSource = null;
+    }
+    if (voiceLocalAnalyser) {
+      try { voiceLocalAnalyser.disconnect(); } catch (_) {}
+      voiceLocalAnalyser = null;
+    }
+    voiceLocalBuf = null;
+    voiceLocalVolume = 0;
+    if (el.btnMic) el.btnMic.classList.remove('speaking');
+    if (el.seatBadges[0]) el.seatBadges[0].classList.remove('speaking');
+  }
+
+  function teardownPeerLevel(peer) {
+    if (!peer) return;
+    if (peer.levelSource) {
+      try { peer.levelSource.disconnect(); } catch (_) {}
+      peer.levelSource = null;
+    }
+    if (peer.levelAnalyser) {
+      try { peer.levelAnalyser.disconnect(); } catch (_) {}
+      peer.levelAnalyser = null;
+    }
+    peer.levelBuf = null;
+    peer.volume = 0;
+    clearSpeakingForClient(peer.id);
+  }
+
+  function ensureVoiceAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      if (!voiceAudioCtx) voiceAudioCtx = new AudioCtx();
+      if (voiceAudioCtx.state === 'suspended') voiceAudioCtx.resume().catch(() => {});
+      return voiceAudioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function teardownVoiceAudioContext() {
+    teardownLocalLevel();
+    if (voiceAudioCtx) {
+      try { voiceAudioCtx.close().catch(() => {}); } catch (_) {}
+      voiceAudioCtx = null;
+    }
+  }
+
+  function readAnalyserLevel(analyser, buf) {
+    if (!analyser || !buf) return 0;
+    try {
+      analyser.getByteFrequencyData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i];
+      return sum / buf.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function updateVoiceMeters() {
+    if (micActive && voiceLocalAnalyser && voiceLocalBuf) {
+      const vol = readAnalyserLevel(voiceLocalAnalyser, voiceLocalBuf);
+      voiceLocalVolume = vol;
+      const speaking = vol > 18;
+      if (el.btnMic) el.btnMic.classList.toggle('speaking', speaking);
+      if (el.seatBadges[0]) el.seatBadges[0].classList.toggle('speaking', speaking);
+    } else {
+      voiceLocalVolume = 0;
+      if (el.btnMic) el.btnMic.classList.remove('speaking');
+      if (el.seatBadges[0]) el.seatBadges[0].classList.remove('speaking');
+    }
+
+    let anyRemoteAnalyser = false;
+    for (const peer of voicePeers.values()) {
+      if (!peer || peer.closed) continue;
+      if (peer.levelAnalyser) anyRemoteAnalyser = true;
+      const active = isRemoteMicOn(peer.id) && voicePlaybackOn() && peer.levelAnalyser && peer.levelBuf;
+      const vol = active ? readAnalyserLevel(peer.levelAnalyser, peer.levelBuf) : 0;
+      peer.volume = vol;
+      setSpeakingForClient(peer.id, active && vol > 18);
+    }
+
+    if (!micActive && !anyRemoteAnalyser) stopVoiceMeter();
+  }
+
+  function startVoiceMeter() {
+    if (voiceMeterTimer) return;
+    voiceMeterTimer = setInterval(updateVoiceMeters, 110);
+  }
+
+  function stopVoiceMeter() {
+    if (voiceMeterTimer) {
+      clearInterval(voiceMeterTimer);
+      voiceMeterTimer = null;
+    }
+  }
+
+  function setupLocalLevelMonitor(stream) {
+    teardownLocalLevel();
+    try {
+      const ctx = ensureVoiceAudioCtx();
+      if (!ctx || !stream) return;
+      const track = getLocalAudioTrack();
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.55;
+      src.connect(analyser);
+      voiceLocalSource = src;
+      voiceLocalAnalyser = analyser;
+      voiceLocalBuf = new Uint8Array(analyser.frequencyBinCount);
+      startVoiceMeter();
+      if (!track) voiceLocalVolume = 0;
+    } catch (_) {
+      voiceLocalSource = null;
+      voiceLocalAnalyser = null;
+      voiceLocalBuf = null;
+    }
+  }
+
+  function setupRemoteLevelMonitor(peer) {
+    if (!peer || peer.closed || peer.levelAnalyser) return;
+    if (!peer.remoteStream || !peer.remoteStream.getAudioTracks().length) return;
+    try {
+      const ctx = ensureVoiceAudioCtx();
+      if (!ctx) return;
+      const src = ctx.createMediaStreamSource(peer.remoteStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.55;
+      src.connect(analyser);
+      peer.levelSource = src;
+      peer.levelAnalyser = analyser;
+      peer.levelBuf = new Uint8Array(analyser.frequencyBinCount);
+      startVoiceMeter();
+    } catch (_) {
+      peer.levelSource = null;
+      peer.levelAnalyser = null;
+      peer.levelBuf = null;
+    }
+  }
+
+  function syncVoiceResumeButton() {
+    if (!el.btnVoiceResume) return;
+    const show = voicePlaybackOn() && !!onlineRoomId && streamReady && voicePlayFailures.size > 0;
+    el.btnVoiceResume.classList.toggle('hidden', !show);
+  }
+
+  function recordPlayFailure(peer, err, reason) {
+    const info = {
+      name: err && err.name ? err.name : 'PlayError',
+      message: err && err.message ? err.message : String(err || 'unknown'),
+      reason: reason || 'attach',
+      ts: Date.now()
+    };
+    if (peer) {
+      peer.audioPlayError = info;
+      voicePlayFailures.set(peer.id, info);
+    }
+    voiceDiag.audioPlayFailures.push(Object.assign({ clientId: peer ? peer.id : null }, info));
+    if (voiceDiag.audioPlayFailures.length > 20) voiceDiag.audioPlayFailures.shift();
+    syncVoiceResumeButton();
+  }
+
+  function clearPlayFailure(id) {
+    if (voicePlayFailures.delete(id)) syncVoiceResumeButton();
+    const peer = voicePeers.get(id);
+    if (peer) peer.audioPlayError = null;
+  }
+
+  function attemptPlayRemoteAudio(peer, audio, reason) {
+    if (!peer || !audio || !voicePlaybackOn()) {
+      if (audio) audio.muted = true;
+      return;
+    }
+    audio.muted = false;
+    let playResult;
+    try {
+      playResult = audio.play();
+    } catch (err) {
+      recordPlayFailure(peer, err, reason);
+      return;
+    }
+    if (playResult && typeof playResult.then === 'function') {
+      playResult.then(() => {
+        if (remoteAudioEls.get(peer.id) === audio) clearPlayFailure(peer.id);
+      }).catch(err => {
+        if (remoteAudioEls.get(peer.id) === audio) {
+          recordPlayFailure(peer, err, reason);
+        }
+      });
+    } else {
+      clearPlayFailure(peer.id);
+    }
+  }
+
+  function teardownRemoteAudio(id) {
     const audio = remoteAudioEls.get(id);
     if (audio) {
+      try { audio.pause(); } catch (_) {}
       audio.srcObject = null;
       audio.remove();
       remoteAudioEls.delete(id);
     }
+    const peer = voicePeers.get(id);
+    if (peer) teardownPeerLevel(peer);
+    clearSpeakingForClient(id);
+    if (voicePlayFailures.delete(id)) syncVoiceResumeButton();
+  }
+
+  function syncRemoteAudio(id, reason = 'sync') {
+    const peer = voicePeers.get(id);
+    if (!peer || peer.closed || !isRemoteMicOn(id)) {
+      teardownRemoteAudio(id);
+      return;
+    }
+    if (!peer.remoteStream || !peer.remoteStream.getAudioTracks().length) {
+      teardownRemoteAudio(id);
+      return;
+    }
+    let audio = remoteAudioEls.get(id);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.playsInline = true;
+      audio.setAttribute('playsinline', '');
+      audio.dataset.clientId = id;
+      audio.addEventListener('loadedmetadata', () => {
+        const currentPeer = voicePeers.get(id);
+        if (currentPeer && remoteAudioEls.get(id) === audio && voicePlaybackOn() && isRemoteMicOn(id)) {
+          attemptPlayRemoteAudio(currentPeer, audio, 'loadedmetadata');
+        }
+      });
+      audio.addEventListener('canplay', () => {
+        const currentPeer = voicePeers.get(id);
+        if (currentPeer && remoteAudioEls.get(id) === audio && voicePlaybackOn() && isRemoteMicOn(id)) {
+          attemptPlayRemoteAudio(currentPeer, audio, 'canplay');
+        }
+      });
+      audio.addEventListener('error', () => {
+        const currentPeer = voicePeers.get(id);
+        if (currentPeer && remoteAudioEls.get(id) === audio) {
+          recordPlayFailure(currentPeer, audio.error || new Error('audio element error'), 'element-error');
+        }
+      });
+      el.remoteAudioContainer.appendChild(audio);
+      remoteAudioEls.set(id, audio);
+    }
+    if (audio.srcObject !== peer.remoteStream) audio.srcObject = peer.remoteStream;
+    setupRemoteLevelMonitor(peer);
+    startVoiceMeter();
+    if (!voicePlaybackOn()) {
+      audio.muted = true;
+      return;
+    }
+    attemptPlayRemoteAudio(peer, audio, reason);
+  }
+
+  function syncAllRemoteAudio(reason = 'all') {
+    const ids = new Set([...voicePeers.keys(), ...remoteAudioEls.keys(), ...voicePlayFailures.keys()]);
+    for (const id of ids) syncRemoteAudio(id, reason);
+  }
+
+  async function resumeVoicePlayback(reason = 'resume') {
+    if (!voicePlaybackOn()) return false;
+    ensureVoiceAudioCtx();
+    let any = false;
+    for (const [id, audio] of [...remoteAudioEls.entries()]) {
+      const peer = voicePeers.get(id);
+      if (!peer || peer.closed) continue;
+      audio.muted = false;
+      try {
+        await audio.play();
+        clearPlayFailure(id);
+        any = true;
+      } catch (err) {
+        recordPlayFailure(peer, err, reason);
+      }
+    }
+    if (AudioAPI && typeof AudioAPI.unlock === 'function') {
+      try { AudioAPI.unlock(); } catch (_) {}
+    }
+    syncVoiceResumeButton();
+    return any;
+  }
+
+  function setVoicePlaybackEnabled(on, opts = {}) {
+    const next = !!on;
+    const changed = voicePlaybackOn() !== next;
+    profile.voicePlaybackEnabled = next;
+    saveProfileToStorage();
+    if (el.profileVoiceToggle) el.profileVoiceToggle.checked = next;
+    syncVoiceButtons();
+    syncAllRemoteAudio('speaker-toggle');
+    if (next) {
+      ensureVoiceAudioCtx();
+      resumeVoicePlayback('speaker-on');
+    } else if (el.btnVoiceResume) {
+      el.btnVoiceResume.classList.add('hidden');
+    }
+    publishMic();
+    if (opts.announce !== false && changed) {
+      showToast(next ? '已开启接收玩家语音' : '已关闭接收玩家语音');
+    }
+    return next;
+  }
+
+  function toggleVoicePlayback() {
+    return setVoicePlaybackEnabled(!voicePlaybackOn());
+  }
+
+  function attachLocalTrackToPeer(peer) {
+    if (!peer || peer.closed || !peer.transceiver || !peer.transceiver.sender) return Promise.resolve();
+    const track = getLocalAudioTrack();
+    try {
+      const result = peer.transceiver.sender.replaceTrack(track);
+      if (result && typeof result.catch === 'function') {
+        return result.catch(err => {
+          if (peer.closed) return;
+          voiceDiag.lastReplaceTrackError = { message: String(err && err.message || err), ts: Date.now() };
+        });
+      }
+    } catch (err) {
+      voiceDiag.lastReplaceTrackError = { message: String(err && err.message || err), ts: Date.now() };
+    }
+    return Promise.resolve();
+  }
+
+  function syncLocalTrackToAllPeers() {
+    for (const peer of voicePeers.values()) {
+      if (peer && !peer.closed) attachLocalTrackToPeer(peer);
+    }
+  }
+
+  function flushPeerPendingOutgoingIce(peer) {
+    if (!peer || peer.closed || !streamReady || !onlineRoomId || !peer.pendingOutgoingIce.length) return;
+    const pending = peer.pendingOutgoingIce.splice(0, 64);
+    for (const signal of pending) {
+      apiPost('/api/room/voice-signal', {
+        roomId: onlineRoomId,
+        clientId: onlineClientId,
+        targetClientId: peer.id,
+        signal
+      }).catch(() => {
+        if (!peer.closed && peer.pendingOutgoingIce.length < 64) peer.pendingOutgoingIce.push(signal);
+      });
+    }
+  }
+
+  function flushAllPendingOutgoingIce() {
+    for (const peer of voicePeers.values()) flushPeerPendingOutgoingIce(peer);
+  }
+
+  function sendIceCandidateToPeer(peer, candidate) {
+    if (!peer || peer.closed || !candidate || !candidate.candidate) return;
+    const signal = { candidate };
+    if (!streamReady || !onlineRoomId) {
+      if (peer.pendingOutgoingIce.length < 64) peer.pendingOutgoingIce.push(signal);
+      return;
+    }
+    apiPost('/api/room/voice-signal', {
+      roomId: onlineRoomId,
+      clientId: onlineClientId,
+      targetClientId: peer.id,
+      signal
+    }).catch(() => {
+      if (!peer.closed && peer.pendingOutgoingIce.length < 64) peer.pendingOutgoingIce.push(signal);
+    });
+  }
+
+  async function sendVoiceDescriptionToPeer(peer, desc) {
+    if (!peer || peer.closed || !desc || !desc.type || typeof desc.sdp !== 'string') return;
+    if (!streamReady || !onlineRoomId || appMode !== 'online') throw new Error('voice stream not ready');
+    await apiPost('/api/room/voice-signal', {
+      roomId: onlineRoomId,
+      clientId: onlineClientId,
+      targetClientId: peer.id,
+      signal: { sdp: { type: desc.type, sdp: desc.sdp } }
+    });
+  }
+
+  function closeVoicePeer(id) {
+    const peer = voicePeers.get(id);
+    if (peer) {
+      peer.closed = true;
+      teardownRemoteAudio(id);
+      voicePeers.delete(id);
+      try { peer.pc.onicecandidate = null; } catch (_) {}
+      try { peer.pc.ontrack = null; } catch (_) {}
+      try { peer.pc.onconnectionstatechange = null; } catch (_) {}
+      try { peer.pc.oniceconnectionstatechange = null; } catch (_) {}
+      try { peer.pc.onicecandidateerror = null; } catch (_) {}
+      try { peer.pc.onsignalingstatechange = null; } catch (_) {}
+      try { peer.pc.close(); } catch (_) {}
+      try {
+        if (peer.remoteStream && peer.remoteStream.getTracks) {
+          for (const track of peer.remoteStream.getTracks()) {
+            try { track.stop(); } catch (_) {}
+            try { peer.remoteStream.removeTrack(track); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    } else {
+      teardownRemoteAudio(id);
+    }
   }
 
   function closeAllPeers() {
-    for (const id of new Set([...peerConnections.keys(), ...peerRetries.keys()])) closePeer(id);
+    voiceSessionEpoch++;
+    for (const id of [...voicePeers.keys()]) closeVoicePeer(id);
+    for (const id of [...remoteAudioEls.keys()]) teardownRemoteAudio(id);
+    for (const id of [...voicePlayFailures.keys()]) voicePlayFailures.delete(id);
+    for (const id of [...incomingSignalChains.keys()]) incomingSignalChains.delete(id);
+    syncVoiceResumeButton();
+    stopVoiceWatchdog();
+  }
+
+  function destroyLocalStream(stream) {
+    if (!stream) return;
+    let tracks = [];
+    try {
+      tracks = typeof stream.getTracks === 'function' ? stream.getTracks() : getStreamAudioTracks(stream);
+    } catch (_) {
+      tracks = [];
+    }
+    for (const track of tracks) {
+      try { track.onended = null; } catch (_) {}
+      try { track.stop(); } catch (_) {}
+    }
+  }
+
+  function clearLocalCapture() {
+    micPending = false;
+    micActive = false;
+    for (const peer of voicePeers.values()) {
+      if (peer && !peer.closed) attachLocalTrackToPeer(peer);
+    }
+    if (micStream) {
+      destroyLocalStream(micStream);
+      micStream = null;
+    }
+    teardownLocalLevel();
+  }
+
+  function stopLocalMic(notifyServer = true) {
+    clearLocalCapture();
+    syncVoiceButtons();
+    if (notifyServer && streamReady && onlineRoomId) publishMic();
   }
 
   function stopVoiceSession(notifyServer = true) {
     micRequest++;
-    micPending = false;
-    micActive = false;
-    el.btnMic.classList.remove('active', 'speaking');
-    el.btnMic.title = '开启麦克风';
-    el.seatBadges[0].classList.remove('mic-on', 'speaking');
-
-    if (micAnalyserTimer) {
-      clearInterval(micAnalyserTimer);
-      micAnalyserTimer = null;
-    }
-    if (micAudioCtx) {
-      micAudioCtx.close().catch(() => {});
-      micAudioCtx = null;
-    }
-    if (micStream) {
-      micStream.getTracks().forEach(t => t.stop());
-      micStream = null;
-    }
+    clearLocalCapture();
     closeAllPeers();
+    stopVoiceMeter();
+    teardownVoiceAudioContext();
+    if (voiceWatchdogSoonTimer) {
+      clearTimeout(voiceWatchdogSoonTimer);
+      voiceWatchdogSoonTimer = null;
+    }
+    closeVoiceDebugModal();
+    syncVoiceResumeButton();
     syncVoiceButtons();
-    if (notifyServer && streamReady) publishMic();
+    if (notifyServer && streamReady && onlineRoomId) publishMic();
   }
 
   function publishMic() {
-    if (!streamReady || !onlineRoomId) return;
+    if (!streamReady || !onlineRoomId || appMode !== 'online') return;
     const revision = ++voiceRevision;
-    apiPost('/api/room/voice-state', { micOn: micActive, revision }).catch(() => {
+    apiPost('/api/room/voice-state', {
+      micOn: !!micActive,
+      recvOn: voicePlaybackOn(),
+      revision
+    }).catch(() => {
       if (revision !== voiceRevision || !streamReady) return;
       showToast('语音状态同步失败，正在重试');
-      setTimeout(() => { if (revision === voiceRevision) publishMic(); }, 2000);
+      setTimeout(() => { if (revision === voiceRevision && streamReady) publishMic(); }, 2000);
     });
   }
 
-  function setupMicLevelMonitor(stream) {
+  async function ensureVoiceIceConfig(force = false) {
+    const now = Date.now();
+    if (!force && voiceIceConfig && voiceIceConfig.expiresAt - 60000 > now) return voiceIceConfig;
+    if (voiceIceConfigPromise) return voiceIceConfigPromise;
+    voiceIceConfigPromise = (async () => {
+      try {
+        const resp = await fetch(apiUrl('/api/voice/ice-config?clientId=' + encodeURIComponent(onlineClientId)), { cache: 'no-store' });
+        if (!resp.ok) throw new Error('ice-config HTTP ' + resp.status);
+        const data = await resp.json();
+        if (data && Array.isArray(data.iceServers)) {
+          const ttl = Math.max(60, Math.min(86400, Number(data.ttlSeconds) || 3600));
+          const cfg = {
+            iceServers: data.iceServers,
+            ttlSeconds: ttl,
+            turnEnabled: !!data.turnEnabled,
+            fetchedAt: now,
+            expiresAt: now + ttl * 1000,
+            fallback: false
+          };
+          voiceIceConfig = cfg;
+          voiceDiag.iceConfigError = null;
+          return cfg;
+        }
+        throw new Error('ice-config empty');
+      } catch (err) {
+        voiceDiag.iceConfigError = String(err && err.message || err);
+        if (voiceIceConfig) return voiceIceConfig;
+        voiceIceConfig = {
+          iceServers: DEFAULT_ICE_SERVERS,
+          ttlSeconds: 300,
+          turnEnabled: false,
+          fetchedAt: now,
+          expiresAt: now + 300000,
+          fallback: true
+        };
+        return voiceIceConfig;
+      }
+    })().finally(() => {
+      voiceIceConfigPromise = null;
+    });
+    return voiceIceConfigPromise;
+  }
+
+  function findAudioTransceiver(pc) {
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      micAudioCtx = new AudioCtx();
-      const src = micAudioCtx.createMediaStreamSource(stream);
-      const analyser = micAudioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      src.connect(analyser);
-      const buf = new Uint8Array(analyser.frequencyBinCount);
-      micAnalyserTimer = setInterval(() => {
-        if (!micActive) return;
-        analyser.getByteFrequencyData(buf);
-        let sum = 0;
-        for (let i = 0; i < buf.length; i++) sum += buf[i];
-        const avg = sum / buf.length;
-        const speaking = avg > 18;
-        el.btnMic.classList.toggle('speaking', speaking);
-        el.seatBadges[0].classList.toggle('speaking', speaking);
-      }, 110);
-    } catch (_) {}
+      const list = pc.getTransceivers();
+      const isAudio = tr => {
+        try {
+          if (tr && tr.receiver && tr.receiver.track && tr.receiver.track.kind === 'audio') return true;
+        } catch (_) {}
+        try {
+          if (tr && tr.sender && tr.sender.track && tr.sender.track.kind === 'audio') return true;
+        } catch (_) {}
+        return false;
+      };
+      return list.find(tr => tr && tr.mid !== null && isAudio(tr))
+        || list.find(tr => tr && !tr.stopped && isAudio(tr))
+        || null;
+    } catch (_) {
+      return null;
+    }
   }
 
-  function createPeerConnection(remoteClientId) {
-    let pc = peerConnections.get(remoteClientId);
-    if (pc) return pc;
-    pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    });
-    pc.pendingIce = [];
-    peerConnections.set(remoteClientId, pc);
-
-    if (micStream) {
-      for (const track of micStream.getTracks()) {
-        pc.addTrack(track, micStream);
+  function ensurePeerTransceiver(peer) {
+    if (!peer || peer.closed || !peer.pc) return null;
+    let transceiver = null;
+    try {
+      if (peer.transceiver && peer.pc.getTransceivers().includes(peer.transceiver) && !peer.transceiver.stopped) {
+        transceiver = peer.transceiver;
+      }
+    } catch (_) {}
+    if (!transceiver) transceiver = findAudioTransceiver(peer.pc);
+    if (!transceiver) {
+      try {
+        transceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
+      } catch (err) {
+        voiceDiag.iceErrors.push({ stage: 'addTransceiver', message: String(err && err.message || err), ts: Date.now() });
+        if (voiceDiag.iceErrors.length > 20) voiceDiag.iceErrors.shift();
+        return null;
       }
     }
+    peer.transceiver = transceiver;
+    return transceiver;
+  }
+
+  function createVoicePeer(id, config) {
+    const pc = new RTCPeerConnection({ iceServers: config.iceServers });
+    const peer = {
+      id,
+      pc,
+      polite: onlineClientId > id,
+      createdAt: Date.now(),
+      lastOfferAt: 0,
+      lastRestartAt: 0,
+      retryCount: 0,
+      makingOffer: false,
+      ignoreOffer: false,
+      answeringOffer: false,
+      offerToken: 0,
+      disconnectedAt: 0,
+      pendingIce: [],
+      pendingOutgoingIce: [],
+      transceiver: null,
+      remoteStream: new MediaStream(),
+      remoteTrack: null,
+      levelSource: null,
+      levelAnalyser: null,
+      levelBuf: null,
+      volume: 0,
+      audioPlayError: null,
+      lastSignalAt: 0,
+      closed: false
+    };
+    voicePeers.set(id, peer);
 
     pc.onicecandidate = ev => {
-      if (ev.candidate && streamReady && peerConnections.get(remoteClientId) === pc) {
-        apiPost('/api/room/voice-signal', {
-          roomId: onlineRoomId,
-          clientId: onlineClientId,
-          targetClientId: remoteClientId,
-          signal: { candidate: ev.candidate }
-        }).catch(() => {});
+      if (peer.closed || voicePeers.get(id) !== peer) return;
+      if (!ev.candidate) return;
+      let candidate = null;
+      try {
+        candidate = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : {
+          candidate: ev.candidate.candidate,
+          sdpMid: ev.candidate.sdpMid,
+          sdpMLineIndex: ev.candidate.sdpMLineIndex,
+          usernameFragment: ev.candidate.usernameFragment
+        };
+      } catch (_) {
+        candidate = null;
       }
+      if (candidate && candidate.candidate) sendIceCandidateToPeer(peer, candidate);
     };
 
     pc.ontrack = ev => {
-      if (peerConnections.get(remoteClientId) !== pc) return;
-      let audio = remoteAudioEls.get(remoteClientId);
-      if (!audio) {
-        audio = document.createElement('audio');
-        audio.autoplay = true;
-        audio.playsInline = true;
-        el.remoteAudioContainer.appendChild(audio);
-        remoteAudioEls.set(remoteClientId, audio);
-      }
-      audio.srcObject = ev.streams[0];
-      audio.muted = voiceAudioMuted;
+      if (peer.closed || voicePeers.get(id) !== peer) return;
+      const track = ev.track;
+      if (!track || track.kind !== 'audio') return;
+      try {
+        for (const old of peer.remoteStream.getAudioTracks()) {
+          if (old !== track) peer.remoteStream.removeTrack(old);
+        }
+        if (!peer.remoteStream.getAudioTracks().includes(track)) peer.remoteStream.addTrack(track);
+      } catch (_) {}
+      peer.remoteTrack = track;
+      teardownPeerLevel(peer);
+      try {
+        track.onended = () => {
+          if (!peer.closed && voicePeers.get(id) === peer) {
+            clearSpeakingForClient(id);
+            teardownRemoteAudio(id);
+          }
+        };
+      } catch (_) {}
+      syncRemoteAudio(id, 'ontrack');
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') retryPeer(remoteClientId, pc);
+      if (peer.closed) return;
+      if (pc.connectionState === 'connected') {
+        peer.retryCount = 0;
+        peer.disconnectedAt = 0;
+        flushPeerPendingOutgoingIce(peer);
+      } else if (pc.connectionState === 'disconnected') {
+        if (!peer.disconnectedAt) peer.disconnectedAt = Date.now();
+      } else if (pc.connectionState === 'failed') {
+        peer.disconnectedAt = Date.now();
+        scheduleVoiceWatchdogSoon();
+      }
     };
-    return pc;
+
+    pc.oniceconnectionstatechange = () => {
+      if (peer.closed) return;
+      if (pc.iceConnectionState === 'failed') {
+        peer.disconnectedAt = Date.now();
+        scheduleVoiceWatchdogSoon();
+      } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        peer.retryCount = 0;
+        peer.disconnectedAt = 0;
+      }
+    };
+
+    pc.onicecandidateerror = ev => {
+      voiceDiag.iceErrors.push({
+        url: ev && ev.url ? String(ev.url) : '',
+        errorCode: ev && ev.errorCode,
+        errorText: ev && ev.errorText ? String(ev.errorText) : '',
+        ts: Date.now()
+      });
+      if (voiceDiag.iceErrors.length > 20) voiceDiag.iceErrors.shift();
+    };
+
+    return peer;
   }
 
-  function remoteMic(id) {
-    return streamReady && micActive && onlineLastMeta?.seats.some(s => s?.clientId === id && s.micOn);
-  }
-
-  function retryPeer(id, pc) {
-    if (peerConnections.get(id) !== pc) return;
-    closePeer(id);
-    if (!remoteMic(id)) return;
-    peerRetries.set(id, setTimeout(() => {
-      peerRetries.delete(id);
-      if (!remoteMic(id)) return;
-      if (onlineClientId < id) syncPeers();
-      else apiPost('/api/room/voice-signal', { targetClientId: id, signal: { restart: true } }).catch(() => {});
-    }, 1500));
-  }
-
-  // 只允许一端发起。普通牌局更新不会重复协商。
-  function syncPeers() {
-    for (const id of peerConnections.keys()) if (!remoteMic(id)) closePeer(id);
-    if (!micActive || !onlineLastMeta?.seats[onlineSeat]?.micOn) return;
-    for (const s of onlineLastMeta.seats) {
-      if (!s || !s.micOn || onlineClientId >= s.clientId) continue;
-      const id = s.clientId;
-      if (peerConnections.has(id) || peerRetries.has(id)) continue;
-      initiatePeerOffer(id).catch(() => showToast('暂时无法建立语音连接'));
+  async function getOrCreateVoicePeer(id, epoch = voiceSessionEpoch) {
+    const existing = voicePeers.get(id);
+    if (existing && !existing.closed) return existing;
+    const pending = peerCreatePromises.get(id);
+    if (pending && pending.epoch === voiceSessionEpoch) return pending.promise;
+    const entry = { epoch, promise: null };
+    entry.promise = (async () => {
+      if (epoch !== voiceSessionEpoch || !isVoicePeerAllowed(id)) return null;
+      if (typeof RTCPeerConnection === 'undefined') {
+        showToast('当前环境不支持 WebRTC 语音');
+        return null;
+      }
+      const config = await ensureVoiceIceConfig();
+      if (epoch !== voiceSessionEpoch || !isVoicePeerAllowed(id)) return null;
+      const again = voicePeers.get(id);
+      if (again && !again.closed) return again;
+      const peer = createVoicePeer(id, config);
+      startVoiceWatchdog();
+      if (!peer.polite) {
+        schedulePeerOffer(peer, false).catch(() => {});
+      }
+      return peer;
+    })();
+    peerCreatePromises.set(id, entry);
+    try {
+      return await entry.promise;
+    } finally {
+      if (peerCreatePromises.get(id) === entry) peerCreatePromises.delete(id);
     }
   }
 
-  async function initiatePeerOffer(id) {
-    if (!remoteMic(id)) return;
-    const pc = createPeerConnection(id);
-    try {
-      await pc.setLocalDescription(await pc.createOffer());
-      if (peerConnections.get(id) !== pc) return;
-      await apiPost('/api/room/voice-signal', { targetClientId: id, signal: { sdp: pc.localDescription } });
-    } catch (_) { retryPeer(id, pc); }
+  async function flushPeerPendingIce(peer) {
+    if (!peer || peer.closed || !peer.pc.remoteDescription) return;
+    const queued = peer.pendingIce.splice(0);
+    for (const candidate of queued) {
+      if (peer.closed) return;
+      try {
+        await peer.pc.addIceCandidate(candidate);
+      } catch (_) {}
+    }
   }
 
-  async function handleIncomingVoiceSignal(data) {
-    const { fromClientId: id, signal } = data || {};
-    if (!signal || !remoteMic(id)) return;
-    if (signal.restart && onlineClientId < id) {
-      closePeer(id);
-      syncPeers();
+  async function answerPeerOffer(peer) {
+    if (!peer || peer.closed || peer.answeringOffer) return;
+    if (peer.pc.signalingState !== 'have-remote-offer') return;
+    peer.answeringOffer = true;
+    try {
+      // 应答端必须在 createAnswer 前把收发器设为 sendrecv，否则默认应答为 recvonly，
+      // 之后 replaceTrack 也只能接收，无法把自己的麦克风发出去。
+      const transceiver = ensurePeerTransceiver(peer);
+      if (transceiver) {
+        try { transceiver.direction = 'sendrecv'; } catch (_) {}
+        attachLocalTrackToPeer(peer);
+      }
+      const answer = await peer.pc.createAnswer();
+      if (peer.closed || voicePeers.get(peer.id) !== peer) return;
+      await peer.pc.setLocalDescription(answer);
+      await sendVoiceDescriptionToPeer(peer, peer.pc.localDescription);
+      peer.lastSignalAt = Date.now();
+    } catch (err) {
+      voiceDiag.lastSignalError = { phase: 'answer', message: String(err && err.message || err), ts: Date.now() };
+    } finally {
+      peer.answeringOffer = false;
+    }
+  }
+
+  async function processVoiceSignal(peer, signal, epoch = voiceSessionEpoch) {
+    if (!peer || peer.closed || !signal || epoch !== voiceSessionEpoch) return;
+    peer.lastSignalAt = Date.now();
+
+    if (signal.restart || signal.renegotiate) {
+      const wasPolite = peer.polite;
+      closeVoicePeer(peer.id);
+      if (signal.renegotiate && wasPolite) return;
+      if (epoch !== voiceSessionEpoch || !streamReady) return;
+      await getOrCreateVoicePeer(peer.id, epoch);
       return;
     }
-    if (signal.sdp?.type === 'offer' && peerConnections.get(id)?.remoteDescription) closePeer(id);
-    const pc = createPeerConnection(id);
-    try {
-      if (signal.sdp) {
-        await pc.setRemoteDescription(signal.sdp);
-        for (const c of pc.pendingIce.splice(0)) await pc.addIceCandidate(c);
-        if (signal.sdp.type === 'offer') {
-          await pc.setLocalDescription(await pc.createAnswer());
-          if (peerConnections.get(id) !== pc) return;
-          await apiPost('/api/room/voice-signal', { targetClientId: id, signal: { sdp: pc.localDescription } });
+
+    if (signal.sdp) {
+      const desc = signal.sdp;
+      if (!desc || !desc.type) return;
+      if (desc.type === 'offer') {
+        const collision = peer.makingOffer || peer.pc.signalingState !== 'stable';
+        if (collision) {
+          if (!peer.polite) {
+            peer.ignoreOffer = true;
+            return;
+          }
+          peer.offerToken++;
+          try {
+            await peer.pc.setLocalDescription({ type: 'rollback' });
+          } catch (_) {}
+          peer.makingOffer = false;
         }
-      } else if (signal.candidate) {
-        if (pc.remoteDescription) await pc.addIceCandidate(signal.candidate);
-        else pc.pendingIce.push(signal.candidate);
+        peer.ignoreOffer = false;
+        try {
+          await peer.pc.setRemoteDescription({ type: desc.type, sdp: desc.sdp });
+        } catch (err) {
+          voiceDiag.lastSignalError = { phase: 'setRemoteDescription(offer)', message: String(err && err.message || err), ts: Date.now() };
+          return;
+        }
+        await flushPeerPendingIce(peer);
+        await answerPeerOffer(peer);
+      } else if (desc.type === 'answer') {
+        if (peer.pc.signalingState !== 'have-local-offer') return;
+        try {
+          await peer.pc.setRemoteDescription({ type: desc.type, sdp: desc.sdp });
+          peer.ignoreOffer = false;
+          await flushPeerPendingIce(peer);
+        } catch (err) {
+          voiceDiag.lastSignalError = { phase: 'setRemoteDescription(answer)', message: String(err && err.message || err), ts: Date.now() };
+        }
       }
-    } catch (_) { retryPeer(id, pc); }
+      return;
+    }
+
+    if (signal.candidate !== undefined && signal.candidate !== null) {
+      if (peer.ignoreOffer) return;
+      const candidate = signal.candidate;
+      if (!candidate || typeof candidate.candidate !== 'string' || !candidate.candidate) return;
+      if (!peer.pc.remoteDescription) {
+        if (peer.pendingIce.length < 128) peer.pendingIce.push(candidate);
+        return;
+      }
+      try {
+        await peer.pc.addIceCandidate(candidate);
+      } catch (err) {
+        if (!peer.pc.remoteDescription && peer.pendingIce.length < 128) peer.pendingIce.push(candidate);
+      }
+    }
+  }
+
+  function enqueueIncomingVoiceSignal(fromClientId, signal) {
+    if (!fromClientId || fromClientId === onlineClientId || !signal || typeof signal !== 'object') return;
+    const epoch = voiceSessionEpoch;
+    const prev = incomingSignalChains.get(fromClientId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(async () => {
+      if (epoch !== voiceSessionEpoch || !streamReady || !onlineRoomId || appMode !== 'online') return;
+      if (!isVoicePeerAllowed(fromClientId)) return;
+      const peer = await getOrCreateVoicePeer(fromClientId, epoch);
+      if (!peer || peer.closed || epoch !== voiceSessionEpoch) return;
+      await processVoiceSignal(peer, signal, epoch);
+    }).catch(err => {
+      voiceDiag.lastSignalError = { phase: 'queue', message: String(err && err.message || err), ts: Date.now() };
+    });
+    incomingSignalChains.set(fromClientId, next);
+    const cleanup = () => {
+      if (incomingSignalChains.get(fromClientId) === next) incomingSignalChains.delete(fromClientId);
+    };
+    next.then(cleanup, cleanup);
+  }
+
+  async function schedulePeerOffer(peer, iceRestart = false) {
+    if (!peer || peer.closed || peer.makingOffer) return;
+    if (peer.pc.signalingState !== 'stable') return;
+    peer.makingOffer = true;
+    const token = ++peer.offerToken;
+    peer.lastOfferAt = Date.now();
+    try {
+      const transceiver = ensurePeerTransceiver(peer);
+      if (transceiver) {
+        if (transceiver.currentDirection === null && transceiver.direction !== 'sendrecv') {
+          try { transceiver.direction = 'sendrecv'; } catch (_) {}
+        }
+        attachLocalTrackToPeer(peer);
+      }
+      const offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      if (peer.closed || token !== peer.offerToken || voicePeers.get(peer.id) !== peer) return;
+      await peer.pc.setLocalDescription(offer);
+      if (peer.closed || token !== peer.offerToken || voicePeers.get(peer.id) !== peer) return;
+      await sendVoiceDescriptionToPeer(peer, peer.pc.localDescription);
+    } catch (err) {
+      voiceDiag.lastOfferError = { message: String(err && err.message || err), iceRestart: !!iceRestart, ts: Date.now() };
+    } finally {
+      if (token === peer.offerToken) peer.makingOffer = false;
+    }
+  }
+
+  function scheduleVoiceWatchdogSoon() {
+    if (voiceWatchdogSoonTimer) return;
+    voiceWatchdogSoonTimer = setTimeout(() => {
+      voiceWatchdogSoonTimer = null;
+      voiceWatchdogTick();
+    }, 300);
+  }
+
+  function startVoiceWatchdog() {
+    if (voiceWatchdogTimer) return;
+    voiceWatchdogTimer = setInterval(voiceWatchdogTick, 1200);
+  }
+
+  function stopVoiceWatchdog() {
+    if (voiceWatchdogTimer) {
+      clearInterval(voiceWatchdogTimer);
+      voiceWatchdogTimer = null;
+    }
+  }
+
+  function voiceWatchdogTick() {
+    if (!onlineRoomId || appMode !== 'online' || !streamReady) return;
+    const now = Date.now();
+    for (const peer of [...voicePeers.values()]) {
+      if (!peer || peer.closed) continue;
+      const pc = peer.pc;
+
+      if (pc.connectionState === 'disconnected') {
+        if (!peer.disconnectedAt) peer.disconnectedAt = now;
+      } else if (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        if (peer.retryCount || peer.disconnectedAt) {
+          peer.retryCount = 0;
+          peer.disconnectedAt = 0;
+        }
+      }
+
+      const failed = pc.connectionState === 'failed' || pc.iceConnectionState === 'failed';
+      const longDisconnected = pc.connectionState === 'disconnected' && peer.disconnectedAt && now - peer.disconnectedAt > 4000;
+      if (failed || longDisconnected) {
+        if (now - peer.lastRestartAt < 3500) continue;
+        peer.lastRestartAt = now;
+        const attempt = ++peer.retryCount;
+        if (attempt >= 3) {
+          closeVoicePeer(peer.id);
+          if (streamReady) getOrCreateVoicePeer(peer.id, voiceSessionEpoch).catch(() => {});
+          continue;
+        }
+        if (!peer.polite) {
+          if (pc.signalingState === 'stable' && !peer.makingOffer) {
+            schedulePeerOffer(peer, true).catch(() => {});
+          } else {
+            closeVoicePeer(peer.id);
+            if (streamReady) getOrCreateVoicePeer(peer.id, voiceSessionEpoch).catch(() => {});
+          }
+        } else {
+          closeVoicePeer(peer.id);
+          if (streamReady) getOrCreateVoicePeer(peer.id, voiceSessionEpoch).catch(() => {});
+          apiPost('/api/room/voice-signal', {
+            roomId: onlineRoomId,
+            clientId: onlineClientId,
+            targetClientId: peer.id,
+            signal: { restart: true }
+          }).catch(() => {});
+        }
+        continue;
+      }
+
+      if (pc.signalingState === 'stable' && !pc.remoteDescription && !peer.makingOffer) {
+        if (!peer.polite) {
+          schedulePeerOffer(peer, false).catch(() => {});
+        } else if (now - peer.createdAt > 2200 && now - peer.lastOfferAt > 3600) {
+          schedulePeerOffer(peer, false).catch(() => {});
+        }
+      } else if (pc.signalingState === 'have-local-offer' && !peer.makingOffer && now - peer.lastOfferAt > 5000) {
+        peer.lastOfferAt = now;
+        if (!peer.polite) {
+          pc.setLocalDescription({ type: 'rollback' }).catch(() => {}).then(() => {
+            if (!peer.closed && voicePeers.get(peer.id) === peer) schedulePeerOffer(peer, false).catch(() => {});
+          });
+        } else {
+          pc.setLocalDescription({ type: 'rollback' }).catch(() => {}).then(() => {
+            if (!peer.closed && voicePeers.get(peer.id) === peer && streamReady) {
+              apiPost('/api/room/voice-signal', {
+                roomId: onlineRoomId,
+                clientId: onlineClientId,
+                targetClientId: peer.id,
+                signal: { renegotiate: true }
+              }).catch(() => {});
+            }
+          });
+        }
+      } else if (pc.signalingState === 'have-remote-offer' && !peer.answeringOffer && now - peer.lastSignalAt > 3000) {
+        answerPeerOffer(peer).catch(() => {});
+      }
+    }
+  }
+
+  async function syncPeers() {
+    if (!onlineRoomId || appMode !== 'online' || !streamReady) return;
+    const activeIds = getActiveVoicePeerIds();
+    for (const id of [...voicePeers.keys()]) {
+      if (!activeIds.includes(id)) closeVoicePeer(id);
+    }
+    for (const id of [...remoteAudioEls.keys()]) {
+      if (!activeIds.includes(id)) teardownRemoteAudio(id);
+    }
+    for (const id of [...voicePlayFailures.keys()]) {
+      if (!activeIds.includes(id)) {
+        voicePlayFailures.delete(id);
+        syncVoiceResumeButton();
+      }
+    }
+    for (const id of activeIds) {
+      syncRemoteAudio(id, 'sync-peers');
+      getOrCreateVoicePeer(id, voiceSessionEpoch).then(peer => {
+        if (peer && !peer.closed) syncRemoteAudio(id, 'peer-ready');
+      }).catch(() => {});
+    }
+    if (activeIds.length) startVoiceWatchdog();
+    else stopVoiceWatchdog();
+    flushAllPendingOutgoingIce();
   }
 
   async function toggleMicrophone() {
     if (micActive || micPending) {
-      stopVoiceSession();
+      micRequest++;
+      micPending = false;
+      stopLocalMic(true);
       showToast('麦克风已关闭');
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showToast('当前环境不支持麦克风，请使用 HTTPS 或本机访问');
       return;
     }
@@ -1925,27 +3103,239 @@
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       if (request !== micRequest || appMode === 'hall' || leaving) {
-        stream.getTracks().forEach(t => t.stop());
+        destroyLocalStream(stream);
         return;
       }
       micStream = stream;
       micActive = true;
       micPending = false;
-      for (const track of stream.getTracks()) {
-        track.onended = () => { if (stream === micStream) stopVoiceSession(); };
+      voiceDiag.lastMicError = null;
+      refreshVoicePermissionState();
+      for (const track of getStreamAudioTracks(stream)) {
+        try {
+          track.onended = () => {
+            if (stream === micStream) {
+              stopLocalMic(true);
+              showToast('麦克风已断开');
+            }
+          };
+        } catch (_) {}
       }
-      el.btnMic.classList.add('active');
-      el.seatBadges[0].classList.add('mic-on');
       syncVoiceButtons();
-      setupMicLevelMonitor(stream);
+      syncLocalTrackToAllPeers();
+      setupLocalLevelMonitor(stream);
+      if (onlineRoomId) syncPeers();
       showToast('麦克风已开启');
       publishMic();
-    } catch (_) {
+    } catch (err) {
       if (request !== micRequest) return;
-      stopVoiceSession(false);
-      showToast('未能获取麦克风权限');
+      micPending = false;
+      micActive = false;
+      voiceDiag.lastMicError = {
+        name: err && err.name ? err.name : 'Error',
+        message: err && err.message ? err.message : String(err || ''),
+        ts: Date.now()
+      };
+      refreshVoicePermissionState();
+      syncVoiceButtons();
+      showToast(err && err.name === 'NotAllowedError' ? '麦克风权限被拒绝，仍可接收其他玩家语音' : '未能获取麦克风权限', 2600);
     }
   }
+
+  async function refreshVoicePermissionState() {
+    try {
+      if (!navigator.permissions || typeof navigator.permissions.query !== 'function') return;
+      const status = await navigator.permissions.query({ name: 'microphone' });
+      voiceDiag.permissionState = status.state || 'unknown';
+      status.onchange = () => { voiceDiag.permissionState = status.state || 'unknown'; };
+    } catch (_) {
+      if (voiceDiag.permissionState === 'unknown') voiceDiag.permissionState = 'unavailable';
+    }
+  }
+
+  async function collectPeerVoiceDiagnostics(peer) {
+    const pc = peer.pc;
+    const info = voiceSeatInfoForClient(peer.id);
+    const out = {
+      remoteClientId: peer.id,
+      remoteSeat: info ? info.seatIndex : null,
+      polite: peer.polite,
+      remoteMicOn: isRemoteMicOn(peer.id),
+      signalingState: pc.signalingState,
+      connectionState: pc.connectionState,
+      iceConnectionState: pc.iceConnectionState,
+      iceGatheringState: pc.iceGatheringState,
+      transceiver: peer.transceiver ? {
+        mid: peer.transceiver.mid,
+        direction: peer.transceiver.direction,
+        currentDirection: peer.transceiver.currentDirection,
+        senderTrack: (() => {
+          try {
+            const t = peer.transceiver.sender && peer.transceiver.sender.track;
+            return t ? { id: t.id, readyState: t.readyState, enabled: !!t.enabled, muted: !!t.muted } : null;
+          } catch (_) { return null; }
+        })(),
+        receiverTrack: (() => {
+          try {
+            const t = peer.transceiver.receiver && peer.transceiver.receiver.track;
+            return t ? { id: t.id, readyState: t.readyState, muted: !!t.muted } : null;
+          } catch (_) { return null; }
+        })()
+      } : null,
+      remoteStreamTracks: (() => {
+        try {
+          return peer.remoteStream.getTracks().map(t => ({
+            id: t.id, kind: t.kind, readyState: t.readyState, muted: !!t.muted
+          }));
+        } catch (_) { return []; }
+      })(),
+      remoteTrackPresent: !!peer.remoteTrack,
+      audioElementPresent: remoteAudioEls.has(peer.id),
+      audioPaused: remoteAudioEls.has(peer.id) ? remoteAudioEls.get(peer.id).paused : null,
+      audioMuted: remoteAudioEls.has(peer.id) ? remoteAudioEls.get(peer.id).muted : null,
+      audioPlayError: peer.audioPlayError || null,
+      volume: Math.round(peer.volume || 0),
+      bytesSent: 0,
+      bytesReceived: 0,
+      candidateType: null,
+      remoteCandidateType: null,
+      route: 'unknown',
+      selectedCandidatePair: null,
+      statsAudioLevel: null
+    };
+    try {
+      const stats = await pc.getStats();
+      const candidates = new Map();
+      let selectedPair = null;
+      let sendBytes = 0;
+      let recvBytes = 0;
+      let audioLevel = null;
+      stats.forEach(report => {
+        if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+          candidates.set(report.id, report);
+        }
+        if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+          if (!selectedPair || report.nominated || report.selected) selectedPair = report;
+        }
+        if (report.type === 'outbound-rtp' && report.kind === 'audio' && Number.isFinite(report.bytesSent)) {
+          sendBytes += report.bytesSent;
+        }
+        if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+          if (Number.isFinite(report.bytesReceived)) recvBytes += report.bytesReceived;
+          if (typeof report.audioLevel === 'number') audioLevel = report.audioLevel;
+        }
+      });
+      const localCand = selectedPair ? candidates.get(selectedPair.localCandidateId) : null;
+      const remoteCand = selectedPair ? candidates.get(selectedPair.remoteCandidateId) : null;
+      const localType = localCand && localCand.candidateType ? localCand.candidateType : null;
+      const remoteType = remoteCand && remoteCand.candidateType ? remoteCand.candidateType : null;
+      out.selectedCandidatePair = selectedPair ? {
+        state: selectedPair.state,
+        nominated: !!selectedPair.nominated,
+        bytesSent: Number.isFinite(selectedPair.bytesSent) ? selectedPair.bytesSent : sendBytes,
+        bytesReceived: Number.isFinite(selectedPair.bytesReceived) ? selectedPair.bytesReceived : recvBytes
+      } : null;
+      out.bytesSent = selectedPair && Number.isFinite(selectedPair.bytesSent) ? selectedPair.bytesSent : sendBytes;
+      out.bytesReceived = selectedPair && Number.isFinite(selectedPair.bytesReceived) ? selectedPair.bytesReceived : recvBytes;
+      out.candidateType = localType;
+      out.remoteCandidateType = remoteType;
+      out.route = (localType === 'relay' || remoteType === 'relay') ? 'relay' : (localType ? 'direct' : 'unknown');
+      out.statsAudioLevel = audioLevel;
+    } catch (err) {
+      out.statsError = String(err && err.message || err);
+    }
+    return out;
+  }
+
+  async function buildVoiceDiagnostics() {
+    await refreshVoicePermissionState();
+    const peers = [];
+    for (const peer of voicePeers.values()) {
+      if (!peer || peer.closed) continue;
+      peers.push(await collectPeerVoiceDiagnostics(peer));
+    }
+    const localTracks = getStreamAudioTracks(micStream);
+    return {
+      ts: Date.now(),
+      online: appMode === 'online',
+      roomId: onlineRoomId,
+      streamReady,
+      speakerOn: voicePlaybackOn(),
+      micActive,
+      micPending,
+      micPermission: voiceDiag.permissionState,
+      micError: voiceDiag.lastMicError,
+      localTrack: localTracks.map(t => ({
+        id: t.id,
+        kind: t.kind,
+        label: t.label || '',
+        enabled: !!t.enabled,
+        muted: !!t.muted,
+        readyState: t.readyState
+      })),
+      localVolume: Math.round(voiceLocalVolume || 0),
+      iceConfig: voiceIceConfig ? {
+        turnEnabled: !!voiceIceConfig.turnEnabled,
+        ttlSeconds: voiceIceConfig.ttlSeconds,
+        fallback: !!voiceIceConfig.fallback,
+        fetchedAt: voiceIceConfig.fetchedAt,
+        serverUrls: voiceIceConfig.iceServers.map(s => ({
+          urls: s.urls,
+          hasCredential: !!s.credential
+        }))
+      } : null,
+      iceConfigError: voiceDiag.iceConfigError,
+      serverMicOn: onlineLastMeta && onlineLastMeta.seats && onlineLastMeta.seats[onlineSeat] ? !!onlineLastMeta.seats[onlineSeat].micOn : null,
+      seats: onlineLastMeta && Array.isArray(onlineLastMeta.seats)
+        ? onlineLastMeta.seats.map((s, i) => s ? {
+          seat: i,
+          clientId: s.clientId,
+          micOn: !!s.micOn,
+          recvOn: s.recvOn !== false,
+          connected: s.connected !== false
+        } : null)
+        : [],
+      peers,
+      audioPlayFailures: [...voicePlayFailures.entries()].map(([id, f]) => Object.assign({ remoteClientId: id }, f)),
+      recentAudioPlayFailures: voiceDiag.audioPlayFailures.slice(-10),
+      playPromptVisible: !!(el.btnVoiceResume && !el.btnVoiceResume.classList.contains('hidden')),
+      lastSignalError: voiceDiag.lastSignalError,
+      lastOfferError: voiceDiag.lastOfferError,
+      lastReplaceTrackError: voiceDiag.lastReplaceTrackError,
+      iceErrors: voiceDiag.iceErrors.slice(-10)
+    };
+  }
+
+  async function refreshVoiceDebugModal() {
+    if (!el.voiceDebugBody) return null;
+    try {
+      const diag = await buildVoiceDiagnostics();
+      el.voiceDebugBody.textContent = JSON.stringify(diag, null, 2);
+      return diag;
+    } catch (err) {
+      el.voiceDebugBody.textContent = '诊断采集失败: ' + String(err && err.message || err);
+      return null;
+    }
+  }
+
+  function openVoiceDebugModal() {
+    if (!el.voiceDebugModal) return;
+    el.voiceDebugModal.classList.remove('hidden');
+    refreshVoiceDebugModal();
+    if (voiceDebugRefreshTimer) clearInterval(voiceDebugRefreshTimer);
+    voiceDebugRefreshTimer = setInterval(() => {
+      if (el.voiceDebugModal && !el.voiceDebugModal.classList.contains('hidden')) refreshVoiceDebugModal();
+    }, 1000);
+  }
+
+  function closeVoiceDebugModal() {
+    if (voiceDebugRefreshTimer) {
+      clearInterval(voiceDebugRefreshTimer);
+      voiceDebugRefreshTimer = null;
+    }
+    if (el.voiceDebugModal) el.voiceDebugModal.classList.add('hidden');
+  }
+
 
   /* ------------------------ 相同牌高亮与听牌预览 ------------------------ */
 
@@ -2915,7 +4305,7 @@
   /* ------------------------ 出牌 20s 黄色小闹钟 ------------------------ */
 
   function playClockRingTick() {
-    if (voiceAudioMuted) return;
+    if (!profile.sfxEnabled) return;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -3731,6 +5121,7 @@
   }
 
   function startLocalGame() {
+    tryNativeLandscapeFromGesture();
     clearLocalTimer();
     closeOnlineStream();
     stopVoiceSession(false);
@@ -3939,8 +5330,10 @@
         const reconnected = !streamReady;
         streamReady = true;
         onlineLastMeta = msg;
-        if (reconnected && (micActive || msg.seats[onlineSeat]?.micOn)) publishMic();
+        if (reconnected) publishMic();
         syncPeers();
+        syncAllRemoteAudio('room');
+        flushAllPendingOutgoingIce();
         if (msg.status === 'WAITING') {
           setActiveView('waiting');
           renderWaitingRoom(msg);
@@ -4005,16 +5398,25 @@
           el.seatBadges[rel].classList.toggle('mic-on', !!vs.micOn);
         }
         const seat = onlineLastMeta?.seats[vs.seat];
-        if (seat && seat.clientId === vs.clientId) seat.micOn = !!vs.micOn;
-        if (onlineLastState?.players[vs.seat]) onlineLastState.players[vs.seat].micOn = !!vs.micOn;
-        if (!vs.micOn) closePeer(vs.clientId);
-        syncPeers();
+        if (seat && seat.clientId === vs.clientId) {
+          seat.micOn = !!vs.micOn;
+          if (typeof vs.recvOn === 'boolean') seat.recvOn = vs.recvOn;
+        }
+        if (onlineLastMeta?.seats?.[vs.seat] && onlineLastMeta.seats[vs.seat].clientId === vs.clientId && typeof vs.recvOn === 'boolean') {
+          onlineLastMeta.seats[vs.seat].recvOn = vs.recvOn;
+        }
+        if (onlineLastState?.players[vs.seat]) {
+          onlineLastState.players[vs.seat].micOn = !!vs.micOn;
+        }
+        if (!vs.micOn) clearSpeakingForClient(vs.clientId);
+        syncRemoteAudio(vs.clientId, 'voice-state');
       } catch (_) {}
     });
 
     es.addEventListener('voice_signal', e => {
       try {
-        handleIncomingVoiceSignal(JSON.parse(e.data)).catch(() => {});
+        const payload = JSON.parse(e.data);
+        enqueueIncomingVoiceSignal(payload && payload.fromClientId, payload && payload.signal);
       } catch (_) {}
     });
 
@@ -4022,6 +5424,7 @@
       if (onlineEventSource !== es) return;
       streamReady = false;
       closeAllPeers();
+      syncAllRemoteAudio('stream-error');
       stopTurnClock();
       if (onlineLastMeta?.status === 'WAITING') renderWaitingRoom(onlineLastMeta);
       el.btnNextRound.disabled = true;
@@ -4048,6 +5451,7 @@
 
   async function enterRoom(code, silent = false) {
     if (entering || appMode !== 'hall') return;
+    if (!silent) tryNativeLandscapeFromGesture();
     entering = true;
     const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin];
     controls.forEach(b => { b.disabled = true; });
@@ -4472,18 +5876,32 @@
   });
 
   // 对话大厅 & 语音
+  function openChatPanel() {
+    el.chatPanel.classList.remove('hidden');
+    chatUnread = 0;
+    el.chatUnreadBadge.classList.add('hidden');
+    scheduleChatKeyboardLayout();
+  }
+
+  function closeChatPanel() {
+    endChatKeyboardState({ blur: true });
+    el.chatPanel.classList.add('hidden');
+    const stillFocused = document.activeElement === el.chatInput
+      || !!(document.activeElement && el.chatForm && el.chatForm.contains(document.activeElement));
+    if (!stillFocused) endChatKeyboardState();
+  }
+
   el.btnMic.addEventListener('click', toggleMicrophone);
   el.roundMic.addEventListener('click', toggleMicrophone);
-  el.roundMute.addEventListener('click', () => el.btnVoiceAudioToggle.click());
+  el.roundMute.addEventListener('click', toggleVoicePlayback);
+  if (el.btnVoiceAudioToggle) el.btnVoiceAudioToggle.addEventListener('click', toggleVoicePlayback);
+  if (el.btnSpeaker) el.btnSpeaker.addEventListener('click', toggleVoicePlayback);
+  if (el.btnVoiceResume) el.btnVoiceResume.addEventListener('click', () => resumeVoicePlayback('button'));
   el.btnChatToggle.addEventListener('click', () => {
-    const opening = el.chatPanel.classList.contains('hidden');
-    el.chatPanel.classList.toggle('hidden', !opening);
-    if (opening) {
-      chatUnread = 0;
-      el.chatUnreadBadge.classList.add('hidden');
-    }
+    if (isChatPanelOpen()) closeChatPanel();
+    else openChatPanel();
   });
-  el.btnCloseChat.addEventListener('click', () => el.chatPanel.classList.add('hidden'));
+  el.btnCloseChat.addEventListener('click', closeChatPanel);
   if (el.btnBgmToggle) {
     el.btnBgmToggle.addEventListener('click', () => {
       if (AudioAPI) AudioAPI.unlock();
@@ -4494,18 +5912,111 @@
       showToast(profile.bgmEnabled ? '已开启背景音乐' : '已关闭背景音乐');
     });
   }
-  el.btnVoiceAudioToggle.addEventListener('click', () => {
-    voiceAudioMuted = !voiceAudioMuted;
-    el.btnVoiceAudioToggle.classList.toggle('muted', voiceAudioMuted);
-    el.btnVoiceAudioToggle.textContent = voiceAudioMuted ? '🔇' : '🔊';
-    for (const audio of remoteAudioEls.values()) audio.muted = voiceAudioMuted;
-    if (AudioAPI) AudioAPI.setMuted(voiceAudioMuted);
-    syncVoiceButtons();
-    showToast(voiceAudioMuted ? '已静音语音播报' : '已开启语音播报');
-  });
   el.tabEmote.addEventListener('click', () => switchChatTab('emote'));
   el.tabQuick.addEventListener('click', () => switchChatTab('quick'));
   el.tabChat.addEventListener('click', () => switchChatTab('chat'));
+
+  // 语音自动播放恢复、网络切换与退出清理
+  function maybeResumeVoiceOnGesture() {
+    if (!onlineRoomId || appMode !== 'online' || !streamReady || !voicePlaybackOn()) return;
+    if (voicePlayFailures.size > 0) {
+      resumeVoicePlayback('gesture');
+      return;
+    }
+    if (voiceAudioCtx && voiceAudioCtx.state === 'suspended') {
+      try { voiceAudioCtx.resume().catch(() => {}); } catch (_) {}
+    }
+  }
+  document.addEventListener('pointerdown', maybeResumeVoiceOnGesture, { passive: true, capture: true });
+  document.addEventListener('keydown', maybeResumeVoiceOnGesture, { capture: true });
+  window.addEventListener('online', () => {
+    if (!onlineRoomId || appMode !== 'online') return;
+    if (streamReady) publishMic();
+    syncPeers();
+    syncAllRemoteAudio('online');
+    flushAllPendingOutgoingIce();
+    if (voicePlayFailures.size) resumeVoicePlayback('online');
+  });
+  window.addEventListener('offline', () => {
+    if (onlineRoomId && appMode === 'online') showToast('网络已断开，等待恢复', 2200);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!onlineRoomId || appMode !== 'online' || !streamReady) return;
+    syncPeers();
+    syncAllRemoteAudio('visibility');
+    flushAllPendingOutgoingIce();
+    if (voicePlayFailures.size) resumeVoicePlayback('visibility');
+    if (voiceAudioCtx && voiceAudioCtx.state === 'suspended') {
+      try { voiceAudioCtx.resume().catch(() => {}); } catch (_) {}
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    stopVoiceSession(false);
+  });
+
+  // 语音诊断弹窗
+  if (el.btnVoiceDebug) {
+    el.btnVoiceDebug.addEventListener('click', openVoiceDebugModal);
+  }
+  if (el.btnCloseVoiceDebug) {
+    el.btnCloseVoiceDebug.addEventListener('click', closeVoiceDebugModal);
+  }
+  if (el.voiceDebugModal) {
+    el.voiceDebugModal.addEventListener('click', e => {
+      if (e.target === el.voiceDebugModal) closeVoiceDebugModal();
+    });
+  }
+  if (el.btnRefreshVoiceDebug) {
+    el.btnRefreshVoiceDebug.addEventListener('click', () => refreshVoiceDebugModal());
+  }
+  if (el.btnCopyVoiceDebug) {
+    el.btnCopyVoiceDebug.addEventListener('click', async () => {
+      const text = el.voiceDebugBody ? el.voiceDebugBody.textContent : '';
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+        else if (!document.execCommand('copy')) throw new Error('copy unavailable');
+        showToast('诊断信息已复制');
+      } catch (_) {
+        showToast('复制失败，请手动选择文本');
+      }
+    });
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && el.voiceDebugModal && !el.voiceDebugModal.classList.contains('hidden')) {
+      closeVoiceDebugModal();
+    }
+  });
+
+  // 聊天输入框：软键盘适配与输入法组合键保护
+  el.chatInput.addEventListener('pointerdown', () => {
+    if (!chatBaseline) captureChatBaseline();
+  }, { passive: true });
+  el.chatInput.addEventListener('focus', prepareChatKeyboard);
+  el.chatInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement === el.chatInput) return;
+      const active = document.activeElement;
+      if (active && el.chatForm && el.chatForm.contains(active)) {
+        scheduleChatKeyboardLayout();
+        return;
+      }
+      endChatKeyboardState();
+    }, 0);
+  });
+  el.chatInput.addEventListener('compositionstart', () => {
+    chatComposing = true;
+  });
+  el.chatInput.addEventListener('compositionend', () => {
+    chatComposing = false;
+    lastChatCompositionEndAt = Date.now();
+  });
+  el.chatInput.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    if (event.isComposing || chatComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    submitChatInput();
+  });
 
   // 点击头像：回放模式切换视角；对局模式他家弹出互动道具菜单
   [0, 1, 2, 3].forEach(rel => {
@@ -4521,11 +6032,7 @@
   });
   el.chatForm.addEventListener('submit', e => {
     e.preventDefault();
-    const val = el.chatInput.value;
-    if (!val.trim()) return;
-    el.chatInput.value = '';
-    sendChatMessage(val, null);
-    switchChatTab('chat');
+    submitChatInput();
   });
 
   el.btnCopyCode.addEventListener('click', () => {
@@ -4557,6 +6064,7 @@
 
   el.btnStartRoom.addEventListener('click', async () => {
     if (!onlineRoomId || !streamReady || el.btnStartRoom.disabled) return;
+    tryNativeLandscapeFromGesture();
     el.btnStartRoom.disabled = true;
     try { await apiPost('/api/room/start'); }
     catch (err) {
@@ -4639,7 +6147,7 @@
   });
 
   if (el.btnRotateLandscape) {
-    el.btnRotateLandscape.addEventListener('click', enterLandscapeFullscreen);
+    el.btnRotateLandscape.addEventListener('click', () => enterLandscapeFullscreen());
   }
   el.btnDismissRotate.addEventListener('click', () => el.rotateHint.classList.add('hidden'));
 
@@ -5703,6 +7211,7 @@
       showToast('该牌谱缺少回放步骤');
       return;
     }
+    tryNativeLandscapeFromGesture();
     stopReplayPlayback();
     stopTurnClock();
     clearAutoAssistTimer();
@@ -5726,6 +7235,7 @@
     if (el.furitenBadge) el.furitenBadge.classList.add('hidden');
     if (el.assistDrawer) el.assistDrawer.classList.add('hidden');
     if (el.commDock) el.commDock.classList.add('hidden');
+    endChatKeyboardState({ blur: true });
     el.chatPanel.classList.add('hidden');
 
     el.mahjongTable.classList.add('is-replay-mode');
@@ -5955,12 +7465,6 @@
   ensureBackendReady({ interactive: false });
   renderChatMessages();
 
-  // 移动端尝试静默锁定系统横屏（PWA/支持环境立即生效，普通浏览器由 CSS 自动横屏无缝兜底）
-  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
-    tryAutoLockLandscape();
-    window.addEventListener('pointerdown', tryAutoLockLandscape, { once: true, passive: true });
-  }
-
   let hasRoomParam = false;
   try {
     const params = new URLSearchParams(location.search);
@@ -5975,7 +7479,23 @@
   window.__YIHUANG_APP__ = {
     getLocalGame: () => localGame,
     renderFromLocal: () => renderLocalState(),
-    startLocalGame
+    startLocalGame,
+    getVoiceDiagnostics: buildVoiceDiagnostics,
+    refreshVoiceDebugModal,
+    openVoiceDebugModal,
+    closeVoiceDebugModal,
+    retryVoicePlayback: () => resumeVoicePlayback('api'),
+    getVoiceState: () => ({
+      micActive,
+      micPending,
+      speakerOn: voicePlaybackOn(),
+      peers: [...voicePeers.keys()],
+      audioIds: [...remoteAudioEls.keys()],
+      playFailures: [...voicePlayFailures.keys()],
+      nativeLandscapeLocked
+    }),
+    isAutoLandscapeRotated,
+    enterLandscapeFullscreen
   };
 
   setActiveView('hall');

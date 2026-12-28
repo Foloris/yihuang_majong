@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228m">
+  <link rel="stylesheet" href="./css/style.css?v=20261228p">
 </head>
 <body>
   <div id="appShell">
@@ -39,6 +39,7 @@
         <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关大厅音乐" aria-pressed="true">♪ 音乐</button>
         <button id="btnRules" class="top-btn" type="button">规则</button>
         <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
+        <button id="btnVoiceDebug" class="top-btn" type="button">语音诊断</button>
         <button id="btnBackHall" class="top-btn top-btn-warn hidden" type="button">返回大厅</button>
         <div id="rotateHint" class="rotate-hint">
           <span>建议横屏游玩，体验更佳</span>
@@ -344,6 +345,19 @@
             </svg>
           </button>
 
+          <button id="btnSpeaker" class="dock-btn dock-speaker active" type="button" title="接收玩家语音（开启）" aria-label="开启或关闭接收玩家语音" aria-pressed="true">
+            <svg class="dock-icon icon-speaker-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+            <svg class="dock-icon icon-speaker-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <line x1="23" y1="9" x2="17" y2="15"/>
+              <line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+          </button>
+
           <button id="btnChatToggle" class="dock-btn dock-chat" type="button" title="对话大厅" aria-label="打开对话大厅">
             <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
@@ -357,7 +371,7 @@
           <div class="chat-panel-head">
             <span class="chat-panel-title">对话大厅</span>
             <div class="chat-head-actions">
-              <button id="btnVoiceAudioToggle" class="chat-icon-btn" type="button" title="开关语音播报">🔊</button>
+              <button id="btnVoiceAudioToggle" class="chat-icon-btn" type="button" title="开关接收玩家语音" aria-label="开关接收玩家语音" aria-pressed="true">🔊</button>
               <button id="btnCloseChat" class="chat-icon-btn" type="button" title="收起">×</button>
             </div>
           </div>
@@ -377,7 +391,7 @@
           </div>
 
           <form id="chatForm" class="chat-input-bar" autocomplete="off">
-            <input id="chatInput" class="chat-input" type="text" maxlength="80" placeholder="输入消息...">
+            <input id="chatInput" class="chat-input" type="text" maxlength="80" placeholder="输入消息..." enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false">
             <button id="btnSendChat" class="chat-send-btn" type="submit">发送</button>
           </form>
         </aside>
@@ -553,6 +567,11 @@
             <label class="profile-check-row">
               <input id="profileBgmToggle" type="checkbox" checked>
               <span>大厅背景音乐</span>
+            </label>
+
+            <label class="profile-check-row">
+              <input id="profileVoiceToggle" type="checkbox" checked>
+              <span>接收玩家语音</span>
             </label>
 
             <label class="profile-check-row">
@@ -893,9 +912,10 @@
     </div>
     <div id="fullscreenHelp" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fullscreenTitle">
       <div class="modal-card">
-        <h2 id="fullscreenTitle">当前窗口未能全屏</h2>
-        <p>请点右上角「···」，选择「在浏览器打开」，再点页面上方的全屏按钮。</p>
-        <p>也可以在系统浏览器中选择「添加到主屏幕」或「安装应用」，以后从桌面图标打开。</p>
+        <h2 id="fullscreenTitle">当前窗口未能全屏 / 横屏</h2>
+        <p>请点右上角「···」，选择「在浏览器打开」，再点页面上的全屏按钮；进入牌桌时会自动尝试横屏全屏。</p>
+        <p>若手机系统键盘或浏览器不允许锁定横屏，请在系统浏览器中选择「添加到主屏幕」或「安装应用」（PWA 已声明全屏与横屏），以后从桌面图标打开；也可在手机系统设置中开启自动旋转后横屏握持。</p>
+        <p>聊天输入时页面会依据可视键盘区域自动上移输入框，不会退出全屏或强制竖屏。</p>
         <input id="fullscreenUrl" readonly aria-label="当前网页链接">
         <div class="modal-actions">
           <button id="dismissFullscreenHelp" type="button" class="btn-modal-secondary">继续游戏</button>
@@ -903,6 +923,24 @@
         </div>
       </div>
     </div>
+    <!-- 语音自动播放恢复按钮（浏览器阻止自动播放时显示） -->
+    <button id="btnVoiceResume" class="voice-resume-btn hidden" type="button">点击恢复语音</button>
+
+    <!-- 语音诊断弹窗 -->
+    <div id="voiceDebugModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="voiceDebugTitle">
+      <div class="modal-card modal-md">
+        <div class="modal-head">
+          <h2 id="voiceDebugTitle" class="modal-title">语音诊断</h2>
+          <button id="btnCloseVoiceDebug" class="btn-close-x" type="button" aria-label="关闭">×</button>
+        </div>
+        <pre id="voiceDebugBody" class="voice-debug-body">正在采集...</pre>
+        <div class="modal-actions">
+          <button id="btnCopyVoiceDebug" type="button" class="btn-modal-secondary">复制诊断信息</button>
+          <button id="btnRefreshVoiceDebug" type="button" class="btn-modal-primary">刷新</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 轻提示 Toast（置于 #appShell 内以跟随手机自动横屏旋转） -->
     <div id="toastTip" class="toast-tip hidden" role="status" aria-live="polite"></div>
   </div>
@@ -910,11 +948,11 @@
   <!-- 隐藏的远端语音播放容器 -->
   <div id="remoteAudioContainer" class="hidden" aria-hidden="true"></div>
 
-  <script src="./config.js?v=20261228b"></script>
-  <script src="./js/fair.js?v=20261228b"></script>
-  <script src="./js/yihuang.js?v=20261228b"></script>
-  <script src="./js/sound.js?v=20261228b"></script>
-  <script src="./training/policy.js?v=20261228h"></script>
-  <script src="./js/ui.js?v=20261228m"></script>
+  <script src="./config.js?v=20261228n"></script>
+  <script src="./js/fair.js?v=20261228n"></script>
+  <script src="./js/yihuang.js?v=20261228n"></script>
+  <script src="./js/sound.js?v=20261228n"></script>
+  <script src="./training/policy.js?v=20261228n"></script>
+  <script src="./js/ui.js?v=20261228o"></script>
 </body>
 </html>

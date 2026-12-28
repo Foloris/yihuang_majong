@@ -362,6 +362,23 @@ html, body {
     --safe-top: env(safe-area-inset-right);
     --safe-right: env(safe-area-inset-bottom);
   }
+
+  /* 原生横屏已生效时不再叠加 CSS 旋转，避免双重旋转与坐标错位。 */
+  html.native-landscape-active #appShell {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    transform: none;
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    --safe-top: env(safe-area-inset-top);
+    --safe-right: env(safe-area-inset-right);
+  }
   .settings-panel {
     max-height: calc(100vw - var(--menu-size) - 2 * var(--menu-edge) - 8px - var(--safe-top) - env(safe-area-inset-left));
   }
@@ -911,7 +928,7 @@ html, body {
 
 .opp-wall-left,
 .opp-wall-right {
-  width: var(--opp-side-w);
+  width: calc(.9 * var(--opp-side-w));
   height: auto;
 }
 
@@ -1822,6 +1839,19 @@ html, body {
   box-shadow: 0 0 16px rgba(34, 197, 94, 0.95);
 }
 
+.dock-speaker .icon-speaker-on { display: none; }
+.dock-speaker .icon-speaker-off { display: block; color: #64748b; }
+.dock-speaker.active {
+  background: linear-gradient(160deg, #0ea5e9 0%, #0369a1 100%);
+  border-color: #7dd3fc;
+  color: #fff;
+}
+.dock-speaker.active .icon-speaker-on { display: block; }
+.dock-speaker.active .icon-speaker-off { display: none; }
+.dock-speaker.speaking {
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.95);
+}
+
 .unread-badge {
   position: absolute;
   top: -4px;
@@ -1923,6 +1953,42 @@ html, body {
   min-height: 140px;
   overflow-y: auto;
   padding: 8px;
+}
+
+/* 软键盘弹出时压缩面板并保持在可视区域上方，输入框与发送按钮始终可见。 */
+.chat-panel.chat-keyboard-open {
+  z-index: 60;
+  box-shadow: 0 -8px 28px rgba(15, 32, 42, 0.3);
+}
+.chat-panel.chat-keyboard-open .chat-pane {
+  min-height: 0;
+}
+.chat-panel.chat-keyboard-open .chat-input-bar {
+  flex-shrink: 0;
+  padding: 5px 6px;
+}
+.chat-panel.chat-keyboard-open .chat-input {
+  font-size: 16px;
+  min-height: 34px;
+}
+.chat-panel.chat-keyboard-compact .chat-panel-head {
+  padding: 4px 8px;
+}
+.chat-panel.chat-keyboard-compact .chat-panel-title {
+  font-size: 12.5px;
+}
+.chat-panel.chat-keyboard-compact .chat-tabs {
+  flex-shrink: 0;
+}
+.chat-panel.chat-keyboard-compact .chat-tab {
+  height: 26px;
+  font-size: 11px;
+}
+.chat-panel.chat-keyboard-compact .chat-pane {
+  padding: 4px 6px;
+}
+#appShell.chat-keyboard-open {
+  overflow: visible;
 }
 
 .emote-pane {
@@ -2213,8 +2279,8 @@ html, body {
 
 .hand-tile {
   position: relative;
-  width: var(--hand-w);
-  height: var(--hand-h);
+  width: calc(.9 * var(--hand-w));
+  height: calc(.9 * var(--hand-h));
   border-radius: 5px;
   background: linear-gradient(180deg, #ffffff 0%, #f1ece0 82%, #d8d0bf 100%);
   border: 1px solid #8c8474;
@@ -2242,8 +2308,8 @@ html, body {
 
 /* 预留摸牌空位：确保摸牌/切牌时左侧手牌完全不动 */
 .hand-draw-placeholder {
-  width: var(--hand-w);
-  height: var(--hand-h);
+  width: calc(.9 * var(--hand-w));
+  height: calc(.9 * var(--hand-h));
   margin-left: var(--draw-gap);
   visibility: hidden;
   pointer-events: none;
@@ -3725,6 +3791,41 @@ html, body {
   border-color: #d97706;
 }
 
+.voice-resume-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
+  transform: translateX(-50%);
+  z-index: 65;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1.5px solid #fde68a;
+  background: linear-gradient(160deg, #f59e0b, #b45309);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  cursor: pointer;
+}
+.voice-resume-btn:hover {
+  filter: brightness(1.06);
+}
+.voice-debug-body {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #0f1e2e;
+  color: #dbeafe;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  max-height: min(52vh, 360px);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
 .profile-check-row {
   display: flex;
   align-items: center;
@@ -4700,19 +4801,29 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   /* 侧手牌在外侧名片与内侧操作栏之间，头像与听牌跟着牌列移动。 */
   --rail: 20.5%;
   grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail);
-  grid-template-rows: 9% minmax(0, 1fr) 30.5%;
+  grid-template-rows: 13% minmax(0, 1fr) 22%;
   --hand-w: min(4.9cqw, 11.1cqh);
   --hand-h: calc(1.36 * var(--hand-w));
   --draw-gap: calc(.32 * var(--hand-w));
   --hand-pad: max(5px, 1.4cqh);
-  --opp-top-w: min(3.02cqw, 6.24cqh);
-  --opp-top-h: min(3.9cqw, 7.6cqh);
-  --opp-side-w: min(6.55cqw, 9.5cqh);
-  --side: min(3.6cqw, 4.8cqh);
+  /* 顶部牌墙高度保持放大后的尺寸，左右牌墙按牌背可见面积校正宽度。 */
+  --opp-wall-h: min(6.55cqw, 9.5cqh);
+  --opp-side-w: min(6.55cqw, 10.75cqh);
+  /* 明牌/副露按四家最紧的侧边牌列统一缩放，避免对家与左右牌面大小不一。 */
+  --side-fit-4g: 4.8cqh;
+  --side-fit-2k: 4.8cqh;
+  --side-fit-3k: 4.8cqh;
+  --side-fit-l2: 4.8cqh;
+  --side-fit-l4: 4.8cqh;
+  --side-fit-l3k: 4.8cqh;
+  --side: min(3.6cqw, 4.8cqh, var(--side-fit-4g), var(--side-fit-2k), var(--side-fit-3k), var(--side-fit-l2), var(--side-fit-l4), var(--side-fit-l3k));
+  /* 对家与左右手牌使用同一比例的牌面，避免横竖方向视觉大小不一致。 */
+  --opp-top-w: var(--side);
+  --opp-top-h: calc(4 * var(--side) / 3);
   --meld-w: var(--opp-top-w);
   --meld-h: var(--opp-top-h);
   /* 牌河无缝排布，六张牌的短边之和就是正方形表盘的边长。 */
-  --rv-w: min(3.15cqw, 4.35cqh);
+  --rv-w: min(3.15cqw, 3.3cqh);
   --rv-h: calc(1.21 * var(--rv-w));
   --rv-span: calc(6 * var(--rv-w));
   --console-size: var(--rv-span);
@@ -4724,7 +4835,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 
 #mahjongTable .seat-top { padding: 0; align-items: center; }
-#mahjongTable .opp-wall-top { height: min(5.3cqw, 7.5cqh); }
+#mahjongTable .opp-wall-top { height: calc(1.1 * var(--opp-wall-h)); }
 /* 实战与回放共用间距，手牌与副露之间略宽于两组副露之间。 */
 #mahjongTable .seat-top-row { gap: calc(.4 * var(--opp-top-w)); }
 #mahjongTable :is(.seat-left, .seat-right) {
@@ -4737,15 +4848,16 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #mahjongTable .seat-left { align-items: flex-end; }
 #mahjongTable .seat-right { align-items: flex-start; }
 #mahjongTable :is(.hand-left, .hand-right) { padding: 0; }
+#mahjongTable :is(.opp-wall-left, .opp-wall-right) { max-height: none; }
 #mahjongTable .meld-strip { gap: calc(.26 * var(--meld-w)); }
-#mahjongTable .opp-open-tile { width: var(--opp-top-w); height: var(--opp-top-h); }
+#mahjongTable .opp-open-tile { width: calc(1.1 * var(--opp-top-w)); height: calc(1.1 * var(--opp-top-h)); }
 /* 两侧手牌和副露使用同一个旋转后的尺寸，图案也占用相同的内框。 */
-#mahjongTable .opp-open-tile.is-side { width: var(--meld-h); height: var(--meld-w); }
+#mahjongTable .opp-open-tile.is-side { width: calc(.9 * var(--meld-h)); height: calc(.9 * var(--meld-w)); }
 #mahjongTable :is(.opp-open-tile, .meld-tile) img { width: 100%; height: 100%; }
 #mahjongTable .opp-open-tile.is-side img {
   flex: none;
-  width: calc(var(--meld-w) - 2px);
-  height: calc(var(--meld-h) - 2px);
+  width: calc(.9 * var(--meld-w) - 2px);
+  height: calc(.9 * var(--meld-h) - 2px);
 }
 #mahjongTable .seat-bottom { padding: 0 0 var(--hand-pad); }
 #mahjongTable .seat-bottom-row { flex-direction: row; padding: 0; gap: calc(.4 * var(--hand-w)); }
@@ -4757,7 +4869,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 
 /* 回放手牌内部紧排，保留新摸牌标记。 */
 #mahjongTable.is-replay-mode {
-  --draw-gap: 0px;
+  --draw-gap: calc(.3 * var(--hand-w));
   /* 工具栏和名片沿用原来的高度基准，只缩小底部牌行，腾出概率栏。 */
   --replay-tile-w: calc(.82 * var(--hand-w));
 }
@@ -4771,9 +4883,12 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   --hand-w: calc(.90 * var(--replay-tile-w));
 }
 #mahjongTable.is-replay-mode .melds-bottom {
-  --meld-w: var(--hand-w);
-  --meld-h: var(--hand-h);
+  --meld-w: calc(.9 * var(--hand-w));
+  --meld-h: calc(.9 * var(--hand-h));
 }
+#mahjongTable.is-replay-mode .opp-open-top .opp-open-draw-gap { margin-right: calc(.3 * var(--side)); }
+#mahjongTable.is-replay-mode .opp-open-left .opp-open-draw-gap { margin-top: calc(.3 * var(--side)); }
+#mahjongTable.is-replay-mode .opp-open-right .opp-open-draw-gap { margin-bottom: calc(.3 * var(--side)); }
 #mahjongTable.is-replay-mode .hand-tile { overflow: visible; }
 #mahjongTable .rep-pick, #mahjongTable .rep-played {
   position: absolute;
@@ -4838,14 +4953,17 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   }
   #mahjongTable .seat-top:has(.meld-kakan-stack) { align-items: flex-start; padding-top: .6cqh; }
   /* 为长牌列预留摸牌和组间距，手牌与副露一起适配上下边界。 */
-  #mahjongTable :is(.seat-left, .seat-right):has(.meld-group:nth-child(4)) {
-    --side: min(3.6cqw, 4.65cqh);
+  #mahjongTable:has(.seat-left .meld-group:nth-child(4)),
+  #mahjongTable:has(.seat-right .meld-group:nth-child(4)) {
+    --side-fit-4g: 4.65cqh;
   }
-  #mahjongTable :is(.seat-left, .seat-right):has(.meld-group:nth-child(2)):has(.meld-group > :nth-child(4)) {
-    --side: min(3.6cqw, 4.42cqh);
+  #mahjongTable:has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)),
+  #mahjongTable:has(.seat-right .meld-group:nth-child(2)):has(.seat-right .meld-group > :nth-child(4)) {
+    --side-fit-2k: 4.42cqh;
   }
-  #mahjongTable :is(.seat-left, .seat-right):has(.meld-group:nth-child(3)):has(.meld-group > :nth-child(4)) {
-    --side: min(3.6cqw, 3.76cqh);
+  #mahjongTable:has(.seat-left .meld-group:nth-child(3)):has(.seat-left .meld-group > :nth-child(4)),
+  #mahjongTable:has(.seat-right .meld-group:nth-child(3)):has(.seat-right .meld-group > :nth-child(4)) {
+    --side-fit-3k: 3.76cqh;
   }
 }
 #mahjongTable .center-arena {
@@ -5022,7 +5140,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 @media (orientation: landscape), (orientation: portrait) and (max-width: 760px) {
   #mahjongTable:not(.is-replay-mode) {
     --hand-w: min(4.9cqw, 11.45cqh);
-    grid-template-rows: 8% minmax(0, 1fr) 32%;
+    grid-template-rows: 13% minmax(0, 1fr) 22%;
   }
   #mahjongTable .tenpai-info-btn { bottom: calc(var(--hand-h) + 3cqh); right: 2%; }
   #mahjongTable .furiten-badge { bottom: calc(var(--hand-h) + 4cqh); right: calc(2% + 42px); }
@@ -5035,17 +5153,18 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   #mahjongTable:has(.rep-ratings:not(.hidden)) .seat-left {
     height: max-content;
     align-self: center;
-    transform: translateY(min(0px, 32cqh - 50%));
+    transform: translateY(min(0px, 25cqh - 50%));
   }
-  #mahjongTable:has(.rep-ratings:not(.hidden)) .seat-left:is(:has(.meld-group:nth-child(2)), :has(.meld-group > :nth-child(4))) {
-    --side: min(3.6cqw, 4.4cqh);
+  #mahjongTable.is-replay-mode:has(.rep-ratings:not(.hidden)):has(.seat-left .meld-group:nth-child(2)),
+  #mahjongTable.is-replay-mode:has(.rep-ratings:not(.hidden)):has(.seat-left .meld-group > :nth-child(4)) {
+    --side-fit-l2: 4.4cqh;
   }
-  #mahjongTable:has(.rep-ratings:not(.hidden)) .seat-left:has(.meld-group:nth-child(4)),
-  #mahjongTable:has(.rep-ratings:not(.hidden)) .seat-left:has(.meld-group:nth-child(2)):has(.meld-group > :nth-child(4)) {
-    --side: min(3.6cqw, 4.05cqh);
+  #mahjongTable.is-replay-mode:has(.rep-ratings:not(.hidden)):has(.seat-left .meld-group:nth-child(4)),
+  #mahjongTable.is-replay-mode:has(.rep-ratings:not(.hidden)):has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)) {
+    --side-fit-l4: 4.05cqh;
   }
-  #mahjongTable:has(.rep-ratings:not(.hidden)) .seat-left:has(.meld-group:nth-child(3)):has(.meld-group > :nth-child(4)) {
-    --side: min(3.6cqw, 3.38cqh);
+  #mahjongTable.is-replay-mode:has(.rep-ratings:not(.hidden)):has(.seat-left .meld-group:nth-child(3)):has(.seat-left .meld-group > :nth-child(4)) {
+    --side-fit-l3k: 3.38cqh;
   }
   #mahjongTable .rep-right-stack:has(.rep-diff-nav:not(.hidden)) {
     width: 6.8cqw;
@@ -5121,11 +5240,14 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 /* 桌面端按高度限制牌张，给三排弃牌与下方操作条留出间距。 */
 @media (orientation: landscape) and (min-height: 560px) {
   #mahjongTable, #mahjongTable:not(.is-replay-mode) {
-    grid-template-rows: 9% minmax(0, 1fr) 28%;
-    --rv-w: min(3.2cqw, 4.52cqh);
+    grid-template-rows: 12% minmax(0, 1fr) 21%;
+    --rv-w: min(3.2cqw, 4.15cqh);
     --avatar: min(4cqw, 7.5cqh);
     --label: clamp(12px, min(1.22cqw, 2.5cqh), 22px);
     --hand-w: min(4.9cqw, 9.85cqh);
+  }
+  #mahjongTable.is-replay-mode {
+    --rv-w: min(3.2cqw, 3.9cqh);
   }
   #mahjongTable .replay-bar {
     --key: min(3.45cqw, 6cqh);
@@ -5136,7 +5258,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 /* 接近 4:3 的显示器有更多上下空间，牌河和手牌之间保留一排控件。 */
 @media (orientation: landscape) and (min-height: 560px) and (max-aspect-ratio: 3/2) {
   #mahjongTable, #mahjongTable:not(.is-replay-mode) {
-    grid-template-rows: 10% minmax(0, 1fr) 26.5%;
+    grid-template-rows: 13.5% minmax(0, 1fr) 22.5%;
   }
   #mahjongTable .replay-bar { --key: 3.7cqw; }
 }
@@ -5145,13 +5267,15 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 @media (orientation: portrait) and (min-width: 761px) {
   #mahjongTable {
     grid-template-columns: 10% minmax(0, 1fr) 10%;
-    grid-template-rows: 22% minmax(0, 1fr) 35%;
+    grid-template-rows: 22% minmax(0, 1fr) 31%;
     --hand-w: min(6.48cqw, 4.4cqh);
     --hand-pad: max(5px, 1cqh);
-    --opp-top-w: min(5.3cqw, 3.9cqh);
-    --opp-top-h: min(6.6cqw, 4.7cqh);
-    --side: min(6cqw, 2.92cqh);
-    --opp-side-w: min(8cqw, 4.4cqh);
+    --side-fit-t: 2.92cqh;
+    --side: min(6cqw, var(--side-fit-t));
+    --opp-top-w: var(--side);
+    --opp-top-h: calc(4 * var(--side) / 3);
+    --opp-wall-h: min(6.625cqw, 9.375cqh);
+    --opp-side-w: calc(1.1323 * var(--opp-wall-h));
     --rv-w: min(5.1cqw, 3.05cqh);
     --avatar: min(8cqw, 4cqh);
     --label: clamp(10px, min(3.2cqw, 1.75cqh), 18px);
@@ -5160,11 +5284,12 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
     --tab: min(9cqw, 6cqh);
   }
   #mahjongTable .seat-top { align-items: flex-end; padding-bottom: .9cqh; }
-  #mahjongTable .opp-wall-top { height: var(--opp-top-h); }
+  #mahjongTable .opp-wall-top { height: calc(1.1 * var(--opp-wall-h)); }
   #mahjongTable .seat-left { align-items: flex-start; padding-left: .8cqw; }
   #mahjongTable .seat-right { align-items: flex-end; padding-right: .8cqw; }
-  #mahjongTable :is(.seat-left, .seat-right):has(.meld-group:nth-child(2)):has(.meld-group > :nth-child(4)) {
-    --side: min(6cqw, 2.64cqh);
+  #mahjongTable:has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)),
+  #mahjongTable:has(.seat-right .meld-group:nth-child(2)):has(.seat-right .meld-group > :nth-child(4)) {
+    --side-fit-t: 2.64cqh;
   }
   #mahjongTable .hand-bottom { gap: .28cqw; }
   #mahjongTable .melds-bottom { --meld-w: calc(.68 * var(--hand-w)); --meld-h: calc(.68 * var(--hand-h)); }

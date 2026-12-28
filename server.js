@@ -57,7 +57,7 @@ function getCorsHeaders(req) {
     'Access-Control-Max-Age': '86400'
   };
 }
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHmac } = require('node:crypto');
 const { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
 const DEFAULT_AI_AVATARS = [
   './img/avatars/av2.svg',
@@ -153,6 +153,75 @@ function sanitizeChatText(text) {
   return String(text || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
 }
 
+function parseUrlList(raw) {
+  return String(raw || '').split(',')
+    .map(s => s.trim())
+    .filter(s => /^(stun|stuns|turn|turns):[^\s,]+$/i.test(s));
+}
+
+function buildVoiceIceServers(clientId = 'client') {
+  const servers = [];
+  const stunUrls = parseUrlList(process.env.STUN_URLS);
+  const effectiveStun = process.env.STUN_URLS !== undefined
+    ? stunUrls
+    : ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
+  if (effectiveStun.length) servers.push({ urls: effectiveStun.length === 1 ? effectiveStun[0] : effectiveStun });
+
+  const turnUrls = parseUrlList(process.env.TURN_URLS);
+  const turnSecret = String(process.env.TURN_SECRET || process.env.TURN_STATIC_AUTH_SECRET || '').trim();
+  const ttlRaw = Number(process.env.TURN_TTL_SECONDS || 3600);
+  const ttlSeconds = Number.isFinite(ttlRaw) ? Math.min(86400, Math.max(60, Math.round(ttlRaw))) : 3600;
+  if (turnUrls.length && turnSecret) {
+    const safeId = String(clientId || 'client').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64) || 'client';
+    const username = `${Math.floor(Date.now() / 1000) + ttlSeconds}:${safeId}`;
+    const credential = createHmac('sha1', turnSecret).update(username).digest('base64');
+    servers.push({
+      urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+      username,
+      credential
+    });
+  }
+  return { servers, ttlSeconds, turnEnabled: servers.some(s => !!s.credential) };
+}
+
+function isValidVoiceSignal(signal) {
+  if (!signal || typeof signal !== 'object' || Array.isArray(signal)) return false;
+  const keys = Object.keys(signal);
+  if (!keys.length || keys.some(k => !['sdp', 'candidate', 'restart', 'renegotiate'].includes(k))) return false;
+  if (signal.restart !== undefined && typeof signal.restart !== 'boolean') return false;
+  if (signal.renegotiate !== undefined && typeof signal.renegotiate !== 'boolean') return false;
+  if (signal.sdp !== undefined) {
+    const sdp = signal.sdp;
+    if (!sdp || typeof sdp !== 'object' || Array.isArray(sdp)) return false;
+    if (!['offer', 'answer', 'pranswer', 'rollback'].includes(sdp.type)) return false;
+    if (sdp.type !== 'rollback' && (typeof sdp.sdp !== 'string' || !sdp.sdp.length || sdp.sdp.length > 60000)) return false;
+    if (Object.keys(sdp).some(k => !['type', 'sdp'].includes(k))) return false;
+  }
+  if (signal.candidate !== undefined && signal.candidate !== null) {
+    const c = signal.candidate;
+    if (typeof c !== 'object' || Array.isArray(c)) return false;
+    if (typeof c.candidate !== 'string' || c.candidate.length > 4096) return false;
+    if (c.sdpMid !== undefined && c.sdpMid !== null && (typeof c.sdpMid !== 'string' || c.sdpMid.length > 256)) return false;
+    if (c.sdpMLineIndex !== undefined && c.sdpMLineIndex !== null &&
+      (!Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0 || c.sdpMLineIndex > 64)) return false;
+    if (c.usernameFragment !== undefined && c.usernameFragment !== null && typeof c.usernameFragment !== 'string') return false;
+  }
+  return signal.sdp !== undefined || signal.candidate !== undefined || signal.restart || signal.renegotiate;
+}
+
+function checkVoiceSignalRate(room, clientId, now) {
+  if (!room.voiceSignalTimes) room.voiceSignalTimes = new Map();
+  const times = room.voiceSignalTimes.get(clientId) || [];
+  while (times.length && now - times[0] > 5000) times.shift();
+  if (times.length >= 300) {
+    room.voiceSignalTimes.set(clientId, times);
+    return false;
+  }
+  times.push(now);
+  room.voiceSignalTimes.set(clientId, times);
+  return true;
+}
+
 function serializeRoomMeta(room) {
   return {
     roomId: room.roomId,
@@ -164,6 +233,7 @@ function serializeRoomMeta(room) {
       name: s.name,
       avatar: s.avatar || './img/avatars/av1.svg',
       micOn: !!s.micOn,
+      recvOn: s.recvOn !== false,
       ready: s.connected && (s.clientId === room.hostClientId || !!s.ready),
       auto: !!s.auto,
       connected: !!s.connected
@@ -294,7 +364,7 @@ function assignSeat(room, index, body, clientId) {
   closeStream(room, clientId, 'replaced');
   const seat = room.seats[index] = {
     clientId, sessionId: randomUUID(), name: sanitizeName(body.name),
-    avatar: sanitizeAvatar(body.avatar), connected: false, micOn: false,
+    avatar: sanitizeAvatar(body.avatar), connected: false, micOn: false, recvOn: true,
     ready: false, auto: false, offlineSince: Date.now()
   };
   room.nextRoundReady.delete(index);
@@ -320,6 +390,16 @@ const server = http.createServer(async (req, res) => {
   try {
     if ((pathname === '/health' || pathname === '/api/health') && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, game: 'yihuang-mahjong', rooms: rooms.size });
+    }
+
+    if ((pathname === '/api/voice/ice-config' || pathname === '/api/room/ice-config') && req.method === 'GET') {
+      const ice = buildVoiceIceServers(parsed.searchParams.get('clientId') || 'client');
+      return sendJson(res, 200, {
+        iceServers: ice.servers,
+        ttlSeconds: ice.ttlSeconds,
+        turnEnabled: ice.turnEnabled,
+        generatedAt: Date.now()
+      });
     }
 
     if (pathname === '/api/room/create' && req.method === 'POST') {
@@ -445,11 +525,13 @@ const server = http.createServer(async (req, res) => {
 
         if (!room.lastInteractAt) room.lastInteractAt = new Map();
         const now = Date.now();
-        const prev = room.lastInteractAt.get(clientId) || 0;
-        if (now - prev < 650) {
+        const isBomb = propId === 'bomb';
+        const times = isBomb ? (room.lastBombAt ??= new Map()) : room.lastInteractAt;
+        const prev = times.get(clientId) || 0;
+        if (now - prev < (isBomb ? 100 : 650)) {
           return sendJson(res, 429, { error: '操作太快啦，稍后再试' });
         }
-        room.lastInteractAt.set(clientId, now);
+        times.set(clientId, now);
 
         const ev = {
           fromSeat: seatIdx,
@@ -463,35 +545,52 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/room/voice-state') {
-        if (body.revision <= (member.voiceRevision || 0)) return sendJson(res, 200, { ok: true });
-        member.voiceRevision = body.revision;
+        const rev = Number(body.revision);
+        if (Number.isFinite(rev) && rev <= (member.voiceRevision || 0)) {
+          return sendJson(res, 200, { ok: true, micOn: !!room.seats[seatIdx].micOn, recvOn: room.seats[seatIdx].recvOn !== false });
+        }
+        member.voiceRevision = Number.isFinite(rev) ? rev : (member.voiceRevision || 0) + 1;
         const micOn = !!body.micOn;
         room.seats[seatIdx].micOn = micOn;
+        if (typeof body.recvOn === 'boolean') room.seats[seatIdx].recvOn = body.recvOn;
 
-        broadcastEvent(room, 'voice_state', { seat: seatIdx, clientId, micOn });
-        return sendJson(res, 200, { ok: true, micOn });
+        broadcastEvent(room, 'voice_state', {
+          seat: seatIdx,
+          clientId,
+          micOn,
+          recvOn: room.seats[seatIdx].recvOn !== false,
+          revision: member.voiceRevision
+        });
+        return sendJson(res, 200, { ok: true, micOn, recvOn: room.seats[seatIdx].recvOn !== false });
       }
 
       if (pathname === '/api/room/voice-signal') {
         const targetClientId = String(body.targetClientId || '').trim();
-        if (!member.micOn || !room.seats.some(s => s?.clientId === targetClientId && s.micOn)) {
-          return sendJson(res, 409, { error: '语音连接已关闭' });
+        if (!targetClientId || targetClientId === clientId) {
+          return sendJson(res, 400, { error: '缺少信令参数' });
         }
-        if (!targetClientId || !body.signal) return sendJson(res, 400, { error: '缺少信令参数' });
+        const targetIdx = room.seats.findIndex(s => s && s.clientId === targetClientId);
+        if (targetIdx < 0) return sendJson(res, 403, { error: '目标玩家不在房间' });
+        if (!body.signal || !isValidVoiceSignal(body.signal)) return sendJson(res, 400, { error: '无效的信令参数' });
+        if (JSON.stringify(body.signal).length > 65536) return sendJson(res, 413, { error: '信令过大' });
+        const now = Date.now();
+        if (!checkVoiceSignalRate(room, clientId, now)) return sendJson(res, 429, { error: '信令过于频繁' });
 
         const targetRes = room.clients.get(targetClientId);
-        if (targetRes) {
-          try {
-            targetRes.write(`event: voice_signal\ndata: ${JSON.stringify({
-              fromClientId: clientId,
-              fromSeat: seatIdx,
-              signal: body.signal
-            })}\n\n`);
-          } catch (_) {
-            targetRes.destroy();
-          }
+        if (!room.seats[targetIdx].connected || !targetRes) {
+          return sendJson(res, 409, { error: '目标玩家暂未连接' });
         }
-        return sendJson(res, 200, { ok: true });
+        try {
+          targetRes.write(`event: voice_signal\ndata: ${JSON.stringify({
+            fromClientId: clientId,
+            fromSeat: seatIdx,
+            signal: body.signal
+          })}\n\n`);
+        } catch (_) {
+          targetRes.destroy();
+          return sendJson(res, 409, { error: '目标玩家暂未连接' });
+        }
+        return sendJson(res, 200, { ok: true, delivered: true });
       }
 
       if (pathname === '/api/room/ready') {
@@ -685,7 +784,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-module.exports = { server, rooms, syncRoom };
+module.exports = { server, rooms, syncRoom, buildVoiceIceServers, isValidVoiceSignal };
 
 if (require.main === module) server.listen(PORT, HOST, () => {
   console.log(`宜黄麻将独立服务器已启动: http://127.0.0.1:${PORT} (监听 ${HOST}:${PORT})`);
