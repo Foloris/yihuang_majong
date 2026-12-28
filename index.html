@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228u">
+  <link rel="stylesheet" href="./css/style.css?v=20261228v">
 </head>
 <body>
   <div id="appShell">
@@ -523,7 +523,13 @@
 
             <div class="rep-seg">
               <button id="btnRepPrevRound" class="rep-nav-btn" type="button" title="上一局" aria-label="上一局"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h2v16H5zM20 4L9 12l11 8z"/></svg></button>
-              <select id="repRoundSelect" class="rep-round-select" aria-label="选择小局"></select>
+              <div id="repRoundPicker" class="rep-round-picker">
+                <button id="btnRepRoundSelect" class="rep-round-select rep-round-trigger" type="button" aria-label="选择小局" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="repRoundLabel">第 1 局</span>
+                  <svg class="rep-round-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+                </button>
+                <div id="repRoundMenu" class="rep-round-menu hidden" role="listbox" aria-label="小局结算列表"></div>
+              </div>
               <button id="btnRepNextRound" class="rep-nav-btn" type="button" title="下一局" aria-label="下一局"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4h2v16h-2zM4 4l11 8-11 8z"/></svg></button>
             </div>
 
@@ -881,6 +887,6 @@
   <script src="./js/yihuang.js?v=20261228n"></script>
   <script src="./js/sound.js?v=20261228n"></script>
   <script src="./training/policy.js?v=20261228n"></script>
-  <script src="./js/ui.js?v=20261228u"></script>
+  <script src="./js/ui.js?v=20261228v"></script>
 </body>
 </html>

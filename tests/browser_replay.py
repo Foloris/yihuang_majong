@@ -261,7 +261,7 @@ try:
     p.wait_for_timeout(2200)
     for w,h in [(1280,720),(844,390),(390,844),(667,375),(1920,1080),(360,640),(2560,1400),(320,568),(1024,768),(768,1024),(1366,768)]:
         snap(w,h,w in (360,390,1280,844))
-        bad=p.evaluate("""()=>[...document.querySelectorAll('#replayBar button,#repRoundSelect,#replayScrub,.rep-diamond-btn,#btnSettings,#btnRepExit,#btnRepWrenchTab,#btnRepMaka,#repRatings,#repDiffNav button')].filter(e=>{
+        bad=p.evaluate("""()=>[...document.querySelectorAll('#replayBar button,#btnRepRoundSelect,#replayScrub,.rep-diamond-btn,#btnSettings,#btnRepExit,#btnRepWrenchTab,#btnRepMaka,#repRatings,#repDiffNav button')].filter(e=>{
             const r=e.getBoundingClientRect()
             return r.x<0||r.right>innerWidth||!e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
         }).map(e=>e.id)""")

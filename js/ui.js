@@ -342,7 +342,10 @@
     replayBar: document.getElementById('replayBar'),
     btnRepWall: document.getElementById('btnRepWall'),
     btnRepPrevRound: document.getElementById('btnRepPrevRound'),
-    repRoundSelect: document.getElementById('repRoundSelect'),
+    repRoundPicker: document.getElementById('repRoundPicker'),
+    btnRepRoundSelect: document.getElementById('btnRepRoundSelect'),
+    repRoundLabel: document.getElementById('repRoundLabel'),
+    repRoundMenu: document.getElementById('repRoundMenu'),
     btnRepNextRound: document.getElementById('btnRepNextRound'),
     btnRepPrevJun: document.getElementById('btnRepPrevJun'),
     replayJunBadge: document.getElementById('replayJunBadge'),
@@ -5951,7 +5954,9 @@
   }
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
+    if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')) {
+      toggleRepRoundMenu(false);
+    } else if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
       toggleWallOverlay(false);
     } else if (el.voiceDebugModal && !el.voiceDebugModal.classList.contains('hidden')) {
       closeVoiceDebugModal();
@@ -6158,6 +6163,10 @@
       tenpaiPinned = false;
       el.btnTenpaiInfo.classList.remove('pinned');
       el.waitBar.classList.add('hidden');
+    }
+    if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')
+      && (!el.repRoundPicker || !el.repRoundPicker.contains(e.target))) {
+      toggleRepRoundMenu(false);
     }
     if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')
       && !el.wallOverlay.contains(e.target)
@@ -6761,6 +6770,181 @@
     return { uid, id: Math.floor(uid / 4), aka: false };
   }
 
+  function fmtRoundDelta(v) {
+    const n = Number(v) || 0;
+    return n > 0 ? `+${n}` : String(n);
+  }
+
+  function buildRoundMenuRows(rec) {
+    const names = Array.isArray(rec.names) ? rec.names : ['东家', '南家', '西家', '北家'];
+    const res = rec.result || {};
+    const deltas = Array.isArray(rec.deltas)
+      ? rec.deltas
+      : (Array.isArray(res.deltas) ? res.deltas : [0, 0, 0, 0]);
+    const rows = [];
+
+    if (res.type === 'exhaustive_draw' || !res.type) {
+      const order = [0, 1, 2, 3].map(seat => ({ seat, delta: Number(deltas[seat]) || 0 }))
+        .sort((a, b) => b.delta - a.delta || a.seat - b.seat);
+      order.forEach((item, i) => {
+        rows.push({
+          tag: i === 0 ? '荒牌流局' : '',
+          tagCls: 'is-draw',
+          name: names[item.seat] || `玩家${item.seat + 1}`,
+          delta: item.delta,
+          divider: false
+        });
+      });
+      return rows;
+    }
+
+    const winners = Array.isArray(res.winners) ? res.winners : [];
+    const winnerSeats = new Set(winners.map(w => w.seat));
+    const winnerItems = winners.map(w => ({ seat: w.seat, delta: Number(deltas[w.seat]) || 0 }))
+      .sort((a, b) => b.delta - a.delta || a.seat - b.seat);
+
+    if (res.isTsumo) {
+      winnerItems.forEach((item, i) => {
+        rows.push({
+          tag: i === 0 ? '自摸' : '',
+          tagCls: 'is-tsumo',
+          name: names[item.seat] || `玩家${item.seat + 1}`,
+          delta: item.delta,
+          divider: false
+        });
+      });
+      // 若有杠分/前烧等导致其他三家变动不一致，则将有变动的其他家按从高到低一并列出（不加标签）
+      const others = [0, 1, 2, 3].filter(s => !winnerSeats.has(s))
+        .map(seat => ({ seat, delta: Number(deltas[seat]) || 0 }));
+      const allSameLoser = others.length === 3 && others.every(o => o.delta === others[0].delta);
+      if (!allSameLoser) {
+        const changed = others.filter(o => o.delta !== 0).sort((a, b) => b.delta - a.delta || a.seat - b.seat);
+        changed.forEach((item, i) => {
+          rows.push({
+            tag: '',
+            tagCls: '',
+            name: names[item.seat] || `玩家${item.seat + 1}`,
+            delta: item.delta,
+            divider: i === 0
+          });
+        });
+      }
+      return rows;
+    }
+
+    // 荣胡 / 抢杠：若仅有胡牌者与放铳者变动，按「胡牌 / 分割线 / 放铳」；若另有杠分/前烧变动，则所有变动家按分从高到低排（仅标注胡牌/放铳）
+    const loserSeat = Number.isInteger(res.loserSeat) ? res.loserSeat : -1;
+    const extraChanged = [0, 1, 2, 3]
+      .filter(s => !winnerSeats.has(s) && s !== loserSeat)
+      .map(seat => ({ seat, delta: Number(deltas[seat]) || 0 }))
+      .filter(x => x.delta !== 0);
+
+    if (extraChanged.length === 0) {
+      winnerItems.forEach((item, i) => {
+        rows.push({
+          tag: i === 0 ? '胡牌' : '',
+          tagCls: 'is-win',
+          name: names[item.seat] || `玩家${item.seat + 1}`,
+          delta: item.delta,
+          divider: false
+        });
+      });
+      if (loserSeat >= 0 && !winnerSeats.has(loserSeat)) {
+        rows.push({
+          tag: '放铳',
+          tagCls: 'is-deal',
+          name: names[loserSeat] || `玩家${loserSeat + 1}`,
+          delta: Number(deltas[loserSeat]) || 0,
+          divider: winnerItems.length > 0
+        });
+      }
+      return rows;
+    }
+
+    const allChanged = [0, 1, 2, 3]
+      .map(seat => ({ seat, delta: Number(deltas[seat]) || 0 }))
+      .filter(x => winnerSeats.has(x.seat) || x.seat === loserSeat || x.delta !== 0)
+      .sort((a, b) => b.delta - a.delta || a.seat - b.seat);
+    let winTagged = false;
+    allChanged.forEach(item => {
+      let tag = '';
+      let tagCls = '';
+      if (winnerSeats.has(item.seat)) {
+        if (!winTagged) { tag = '胡牌'; tagCls = 'is-win'; winTagged = true; }
+      } else if (item.seat === loserSeat) {
+        tag = '放铳';
+        tagCls = 'is-deal';
+      }
+      rows.push({
+        tag,
+        tagCls,
+        name: names[item.seat] || `玩家${item.seat + 1}`,
+        delta: item.delta,
+        divider: false
+      });
+    });
+    return rows;
+  }
+
+  function renderRepRoundMenu() {
+    if (!el.repRoundMenu || !replayMatch) return;
+    el.repRoundMenu.innerHTML = '';
+    replayMatch.rounds.forEach((r, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rep-round-item' + (i === replayRoundIdx ? ' is-active' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(i === replayRoundIdx));
+
+      const head = document.createElement('div');
+      head.className = 'rep-round-item-head';
+      head.textContent = r.roundLabel || `第 ${i + 1} 局`;
+      btn.appendChild(head);
+
+      const body = document.createElement('div');
+      body.className = 'rep-round-item-body';
+      for (const row of buildRoundMenuRows(r)) {
+        const line = document.createElement('div');
+        line.className = 'rep-round-row' + (row.divider ? ' has-divider' : '');
+        const tag = document.createElement('span');
+        tag.className = 'rep-round-tag ' + (row.tagCls || '');
+        tag.textContent = row.tag;
+        const name = document.createElement('span');
+        name.className = 'rep-round-player';
+        name.textContent = row.name;
+        const delta = document.createElement('span');
+        delta.className = 'rep-round-delta ' + (row.delta > 0 ? 'is-pos' : (row.delta < 0 ? 'is-neg' : ''));
+        delta.textContent = fmtRoundDelta(row.delta);
+        line.appendChild(tag);
+        line.appendChild(name);
+        line.appendChild(delta);
+        body.appendChild(line);
+      }
+      btn.appendChild(body);
+      btn.addEventListener('click', () => {
+        toggleRepRoundMenu(false);
+        selectReplayRound(i);
+      });
+      el.repRoundMenu.appendChild(btn);
+    });
+  }
+
+  function toggleRepRoundMenu(forceOpen) {
+    if (!el.repRoundMenu || !el.btnRepRoundSelect) return;
+    const willOpen = typeof forceOpen === 'boolean'
+      ? forceOpen
+      : el.repRoundMenu.classList.contains('hidden');
+    if (willOpen) {
+      renderRepRoundMenu();
+      el.repRoundMenu.classList.remove('hidden');
+      const active = el.repRoundMenu.querySelector('.rep-round-item.is-active');
+      if (active) active.scrollIntoView({ block: 'nearest' });
+    } else {
+      el.repRoundMenu.classList.add('hidden');
+    }
+    el.btnRepRoundSelect.setAttribute('aria-expanded', String(willOpen));
+  }
+
   function syncReplayControlsUI() {
     if (el.btnRepOptOpenHands) {
       el.btnRepOptOpenHands.classList.toggle('is-on', replayOpenHands);
@@ -6796,15 +6980,13 @@
       const st = el.btnRepTenpaiToggle.querySelector('.rep-diamond-state');
       if (st) st.textContent = replayTenpaiOn ? 'ON' : 'OFF';
     }
-    if (el.repRoundSelect && replayMatch) {
-      el.repRoundSelect.innerHTML = '';
-      replayMatch.rounds.forEach((r, i) => {
-        const opt = document.createElement('option');
-        opt.value = String(i);
-        opt.textContent = r.roundLabel || `第 ${i + 1} 局`;
-        el.repRoundSelect.appendChild(opt);
-      });
-      el.repRoundSelect.value = String(replayRoundIdx);
+    if (el.repRoundLabel && replayMatch && replayMatch.rounds[replayRoundIdx]) {
+      const r = replayMatch.rounds[replayRoundIdx];
+      el.repRoundLabel.textContent = r.roundLabel || `第 ${replayRoundIdx + 1} 局`;
+    }
+    if (!inReplayMode || !replayToolbarOn) toggleRepRoundMenu(false);
+    if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')) {
+      renderRepRoundMenu();
     }
     for (let rel = 0; rel < 4; rel++) {
       if (el.seatBadges[rel]) el.seatBadges[rel].classList.toggle('is-rep-view', inReplayMode && rel === 0);
@@ -7132,6 +7314,7 @@
     replayToolbarOn = true;
 
     toggleWallOverlay(false);
+    toggleRepRoundMenu(false);
     el.roundModal.classList.add('hidden');
     el.actionBar.classList.add('hidden');
     el.waitBar.classList.add('hidden');
@@ -7160,6 +7343,7 @@
   function exitReplayMode() {
     stopReplayPlayback();
     toggleWallOverlay(false);
+    toggleRepRoundMenu(false);
     inReplayMode = false;
     replayMatch = null;
     replayRecord = null;
@@ -7303,7 +7487,7 @@
   el.btnRepNextDiff.addEventListener('click', () => jumpReplayDifference(1));
   if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => selectReplayRound(replayRoundIdx - 1));
   if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => selectReplayRound(replayRoundIdx + 1));
-  if (el.repRoundSelect) el.repRoundSelect.addEventListener('change', () => selectReplayRound(Number(el.repRoundSelect.value) || 0));
+  if (el.btnRepRoundSelect) el.btnRepRoundSelect.addEventListener('click', e => { e.stopPropagation(); toggleRepRoundMenu(); });
   if (el.btnRepPrevJun) el.btnRepPrevJun.addEventListener('click', () => jumpReplayJun(-1));
   if (el.btnRepNextJun) el.btnRepNextJun.addEventListener('click', () => jumpReplayJun(1));
   if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => stepReplayUnit(-1));
