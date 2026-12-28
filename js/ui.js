@@ -353,9 +353,6 @@
     btnRepPrev: document.getElementById('btnRepPrev'),
     btnRepPlay: document.getElementById('btnRepPlay'),
     btnRepNext: document.getElementById('btnRepNext'),
-    btnRepSpeed: document.getElementById('btnRepSpeed'),
-    replayScrub: document.getElementById('replayScrub'),
-    replayStepText: document.getElementById('replayStepText'),
 
     wallOverlay: document.getElementById('wallOverlay'),
     btnCloseWallOverlay: document.getElementById('btnCloseWallOverlay'),
@@ -7118,31 +7115,16 @@
 
   function renderReplayAdvice(state, step) {
     clearReplayChoices();
-    el.replayAdvice.classList.toggle('hidden', !replayAdviceOn);
+    if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
     if (!replayAdviceOn) return;
     const seat = state.currentSeat;
     const rel = (seat - replayViewSeat + 4) % 4;
-    if (state.phase === 'ROUND_END') {
-      el.replayAdvice.textContent = 'AI · 本局结束';
-      return;
-    }
-    if (!['draw', 'pon'].includes(step.kind)) {
-      el.replayAdvice.textContent = 'AI · 等待摸牌';
-      return;
-    }
-    if (rel && !replayOpenHands) {
-      el.replayAdvice.textContent = 'AI · 已隐藏他家手牌';
-      return;
-    }
-    if (!replayModel || !window.YihuangPolicy) {
-      el.replayAdvice.textContent = 'AI · 模型加载中';
+    if (state.phase === 'ROUND_END' || !['draw', 'pon'].includes(step.kind) || (rel && !replayOpenHands) || !replayModel || !window.YihuangPolicy) {
       return;
     }
     const options = optionsForStep(replayRecord, step, state);
     const action = options[0]?.action;
-    if (!action) { el.replayAdvice.textContent = 'AI · 牌谱不完整'; return; }
-    const verb = {tsumo: '自摸', ankan: '暗杠', kakan: '补杠', discard: '打'}[action.type];
-    el.replayAdvice.textContent = 'AI · ' + verb + (action.type === 'tsumo' ? '' : YH.tileName(action.tileId));
+    if (!action) return;
     const handNodes = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile');
     if (rel === 0) markReplayDiscards(handNodes, options, replayRecord.steps[replayStepIdx + 1]);
     if (action.type === 'discard' && rel !== 0) {
@@ -7493,14 +7475,6 @@
   if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => stepReplayUnit(-1));
   if (el.btnRepNext) el.btnRepNext.addEventListener('click', () => stepReplayUnit(1));
   if (el.btnRepPlay) el.btnRepPlay.addEventListener('click', () => { if (replayPlaying) stopReplayPlayback(); else startReplayPlayback(); });
-  if (el.replayScrub) el.replayScrub.addEventListener('input', () => { stopReplayPlayback(); renderReplayStep(Number(el.replayScrub.value) || 0); });
-  if (el.btnRepSpeed) {
-    el.btnRepSpeed.addEventListener('click', () => {
-      replaySpeed = replaySpeed === 0.5 ? 1 : (replaySpeed === 1 ? 2 : 0.5);
-      el.btnRepSpeed.textContent = `${replaySpeed}x`;
-      if (replayPlaying) startReplayPlayback();
-    });
-  }
   if (el.btnRepWall) {
     el.btnRepWall.addEventListener('click', () => toggleWallOverlay());
   }

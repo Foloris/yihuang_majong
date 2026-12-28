@@ -3103,44 +3103,75 @@ html, body {
   gap: 10px;
   z-index: 66;
 }
-/* 差异导航占用工具栏右侧的空位，不改变听牌和 AI 开关的位置。 */
+/* 参考 MAKA 样式：菱形蓝钻图标 + 深色圆角小字标签，横向并排在右下空位，避开右手牌与工具栏 */
 .rep-diff-nav {
   position: absolute;
-  right: calc(100% + .85cqw);
+  right: calc(100% + 1cqw);
   bottom: 0;
-  width: 10.4cqw;
   display: flex;
-  flex-direction: column;
-  gap: min(.55cqw, 1.2cqh);
+  flex-direction: row;
+  align-items: flex-end;
+  gap: calc(.22 * var(--corner));
 }
 .rep-diff-nav button {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(.16 * var(--corner));
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: #e8f5ff;
+  white-space: nowrap;
+}
+.rep-diff-diamond {
+  width: calc(.84 * var(--corner));
+  height: calc(.84 * var(--corner));
+  transform: rotate(45deg);
+  border-radius: 18%;
+  border: 2px solid #96e4ff;
+  background: linear-gradient(135deg, #74ccff 0%, #3a9be8 52%, #1d6eb8 100%);
+  box-shadow: 0 3px 10px rgba(7, 24, 48, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: .28em;
-  padding: 0;
-  height: min(5.5cqw, 8.5cqh);
-  border: 1px solid #72d4ff;
-  border-radius: .64em;
-  background: linear-gradient(#245b88, #123454);
-  box-shadow: inset 0 1px #ffffff35, 0 2px 5px #061a3080;
-  font-size: clamp(10px, min(1.55cqw, 3.2cqh), 26px);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.rep-diff-diamond svg {
+  width: 64%;
+  height: 64%;
+  transform: rotate(-45deg);
+  fill: #0d2b4e;
+}
+.rep-diff-label {
+  padding: 1px 0.48em;
+  border-radius: 99px;
+  background: rgba(16, 36, 62, 0.88);
+  border: 1px solid rgba(130, 186, 232, 0.35);
+  font-size: clamp(9px, calc(var(--ctrl) * .8), 14px);
   font-weight: 700;
-  color: #f4fbff;
-  white-space: nowrap;
-  cursor: pointer;
+  line-height: 1.28;
+  letter-spacing: 0.02em;
+  color: #eef6ff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
 }
-.rep-diff-nav svg { width: 1.2em; height: 1.2em; fill: #94eaff; }
-.rep-diff-nav button:enabled:hover { background: #296d9c; }
-.rep-diff-nav button:enabled:active { transform: translateY(1px); }
+.rep-diff-nav button:enabled:hover .rep-diff-diamond { filter: brightness(1.12); transform: rotate(45deg) scale(1.06); }
+.rep-diff-nav button:enabled:active .rep-diff-diamond { transform: rotate(45deg) scale(0.96); }
 .rep-diff-nav button:disabled {
-  background: #12263bd9;
-  border-color: #647e94;
-  color: #95aabc;
-  box-shadow: none;
   cursor: default;
+  opacity: 0.55;
 }
-.rep-diff-nav button:disabled svg { fill: currentColor; }
+.rep-diff-nav button:disabled .rep-diff-diamond {
+  background: linear-gradient(135deg, #3c546e 0%, #1f344d 100%);
+  border-color: #6b849e;
+  box-shadow: none;
+}
+.rep-diff-nav button:disabled .rep-diff-diamond svg { fill: #9bb1c8; }
+.rep-diff-nav button:disabled .rep-diff-label {
+  color: #9cb0c4;
+  border-color: rgba(110, 134, 158, 0.3);
+}
 .rep-maka-btn {
   display: flex;
   flex-direction: column;
@@ -5237,13 +5268,15 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 #mahjongTable .badge-rel-0 .badge-tenpai-box { top: auto; bottom: calc(100% + .35em); }
 #mahjongTable .replay-bar {
-  left: calc(var(--rail) + 9.85%);
-  right: var(--rail);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--rail) - 12px);
   bottom: calc(var(--hand-pad) + var(--hand-h) + 2cqh);
-  max-width: none;
   font-size: min(1.4cqw, 3.3cqh);
-  --key: min(3.45cqw, 7cqh);
-  padding: .25em .5em;
+  --key: min(3.35cqw, 6.6cqh);
+  padding: .22em .38em;
 }
 /* 回放控制条下移，紧贴 AI 概率标签上方，彻底避开底家三排牌河。 */
 #mahjongTable.is-replay-mode .replay-bar {
@@ -5252,6 +5285,9 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #mahjongTable.is-replay-mode .badge-rel-0,
 #mahjongTable.is-replay-mode .rep-ratings {
   bottom: calc(var(--hand-pad) + 4 * var(--side) / 3 + max(18px, .46 * var(--side) + 6px));
+}
+#mahjongTable .rep-divider {
+  margin: 0 .1em;
 }
 #mahjongTable .replay-scrub-strip { font-size: .87em; line-height: 1.1; margin-top: .16em; }
 #mahjongTable .replay-scrub { height: 1.1em; }
@@ -5283,12 +5319,11 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #mahjongTable :is(.river-left, .river-right) .river-line:has(> :nth-child(11)) {
   --rv-w: min(2.45cqw, 3cqh);
 }
-#mahjongTable .rep-seg { gap: .18em; }
-#mahjongTable .replay-main-strip { gap: .18em; }
-#mahjongTable .replay-main-strip .rep-wall-btn { min-width: 2.9em; }
-#mahjongTable .replay-main-strip .rep-round-select { width: 5.1em; }
-#mahjongTable .replay-main-strip .rep-speed-btn { min-width: 2.8em; }
-#mahjongTable .replay-main-strip .rep-jun-badge { min-width: 3em; }
+#mahjongTable .rep-seg { gap: .14em; }
+#mahjongTable .replay-main-strip { gap: .14em; }
+#mahjongTable .replay-main-strip .rep-wall-btn { min-width: 2.75em; }
+#mahjongTable .replay-main-strip .rep-round-select { width: 5em; }
+#mahjongTable .replay-main-strip .rep-jun-badge { min-width: 2.85em; }
 
 @media (orientation: landscape), (orientation: portrait) and (max-width: 760px) {
   #mahjongTable:not(.is-replay-mode) {
@@ -5320,7 +5355,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
     --side-fit-l3k: 3.38cqh;
   }
   #mahjongTable .rep-right-stack:has(.rep-diff-nav:not(.hidden)) {
-    width: 6.8cqw;
+    width: auto;
     right: 1.55cqw;
   }
   /* 长副露只在接近差异按钮时左移，摸牌占位也计入宽度。 */
