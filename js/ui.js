@@ -4391,7 +4391,7 @@
 
     let relSeat = null;
     if (Number.isInteger(absSeat)) {
-      const viewerSeat = appMode === 'online' ? onlineSeat : 0;
+      const viewerSeat = inReplayMode ? replayViewSeat : (appMode === 'online' ? onlineSeat : 0);
       relSeat = (absSeat - viewerSeat + 4) % 4;
     }
 
@@ -4407,6 +4407,7 @@
     el.callSplashText.style.animation = 'none';
     void el.callSplashText.offsetWidth;
     el.callSplashText.style.animation = '';
+    el.callSplashText.style.animationDuration = inReplayMode ? duration + 'ms' : '';
     clearTimeout(splashTimer);
     splashTimer = setTimeout(() => {
       el.callSplash.classList.add('hidden');
@@ -6715,7 +6716,8 @@
       for (let i = curIdx + 1; i < steps.length; i++) {
         if (isViewTurnStep(steps[i], seat)) return i;
       }
-      return -1;
+      // 当前视角没有下一巡时，仍可前进到本局最后一帧。
+      return curIdx < steps.length - 1 ? steps.length - 1 : -1;
     }
     for (let i = curIdx - 1; i >= 0; i--) {
       if (isViewTurnStep(steps[i], seat)) return i;
@@ -7212,7 +7214,9 @@
     syncReplayDifferences();
 
     if (replayAnim && step.splash && step.splash.label) {
-      showCallSplash(step.splash.label, step.splash.kind || 'call', 750, step.splash.seat);
+      showCallSplash(step.splash.label, step.splash.kind || 'call', replayStepIdx === maxIdx ? 1800 : 750, step.splash.seat);
+    } else {
+      el.callSplash.classList.add('hidden');
     }
 
     if (el.replayScrub) {
@@ -7324,6 +7328,7 @@
 
   function exitReplayMode() {
     stopReplayPlayback();
+    el.callSplash.classList.add('hidden');
     toggleWallOverlay(false);
     toggleRepRoundMenu(false);
     inReplayMode = false;
