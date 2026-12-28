@@ -4881,6 +4881,12 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #mahjongTable.is-replay-mode .seat-bottom-row .hand-draw-placeholder {
   width: var(--side);
   height: calc(4 * var(--side) / 3);
+  border-radius: 2px;
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35);
+}
+#mahjongTable.is-replay-mode .seat-bottom-row .hand-tile img {
+  width: 100%;
+  height: 100%;
 }
 /* 补杠叠放两张横牌，保持与他家一致的 1:1 比例。 */
 #mahjongTable.is-replay-mode .seat-bottom-row:has(.meld-kakan-stack) {
@@ -5476,12 +5482,12 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   padding-right: 4px;
 }
 
-/* 回放模式专属：雀魂风格居中牌山浮层（12张一排，4张独立分组，牌面与四家手牌/副露一致） */
+/* 回放模式专属：雀魂风格居中牌山浮层（12张一排，4张独立分组，恢复为大图尺寸） */
 #mahjongTable .wall-overlay {
-  --wall-tile-w: min(var(--side), calc((71cqw - 92px) / 12));
-  --wall-tile-h: calc(4 * var(--wall-tile-w) / 3);
+  --wall-tile-w: min(48px, calc((min(660px, 58cqw) - 70px) / 12));
+  --wall-tile-h: calc(4.08 * var(--wall-tile-w) / 3);
   position: absolute;
-  top: 14%;
+  top: 13.5%;
   bottom: 27.5%;
   left: 50%;
   transform: translateX(-50%);
