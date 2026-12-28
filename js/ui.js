@@ -6747,6 +6747,8 @@
   }
 
   function renderOpenOpponentHand(container, handTiles, relSeat, afterPon) {
+    lastOppHandSigs[relSeat] = null;
+    prevOppHandCounts[relSeat] = null;
     container.innerHTML = '';
     const wrap = document.createElement('div');
     wrap.className = relSeat === 2 ? 'opp-open-top' : (relSeat === 1 ? 'opp-open-right' : 'opp-open-left');

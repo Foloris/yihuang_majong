@@ -5006,7 +5006,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 
 #mahjongTable .seat-top { padding: 0; align-items: center; }
-#mahjongTable .opp-wall-top { height: calc(1.1 * var(--opp-wall-h)); }
+#mahjongTable .opp-wall-top { height: calc(1.32 * var(--opp-wall-h)); }
 /* 实战与回放共用间距，手牌与副露之间略宽于两组副露之间。 */
 #mahjongTable .seat-top-row { gap: calc(.4 * var(--opp-top-w)); }
 #mahjongTable :is(.seat-left, .seat-right) {
@@ -5473,7 +5473,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
     --tab: min(9cqw, 6cqh);
   }
   #mahjongTable .seat-top { align-items: flex-end; padding-bottom: .9cqh; }
-  #mahjongTable .opp-wall-top { height: calc(1.1 * var(--opp-wall-h)); }
+  #mahjongTable .opp-wall-top { height: calc(1.32 * var(--opp-wall-h)); }
   #mahjongTable .seat-left { align-items: flex-start; padding-left: .8cqw; }
   #mahjongTable .seat-right { align-items: flex-end; padding-right: .8cqw; }
   #mahjongTable:has(.seat-left .meld-group:nth-child(2)):has(.seat-left .meld-group > :nth-child(4)),
@@ -5828,17 +5828,13 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   .replay-page-head { padding-right: 92px; }
 }
 
-/* 手机端 UI 放大：实战模式对家手牌宽 1.2 倍，中间表盘与牌河整体 1.5 倍（回放模式保持四家 1:1 等大） */
+/* 手机端 UI 放大：实战模式中间表盘与牌河整体 1.5 倍（对家牌墙已统一宽与厚度放大 1.2 倍） */
 @media (orientation: landscape) and (max-height: 559px), (orientation: portrait) and (max-width: 760px) {
   #mahjongTable {
     --rv-w: min(4.725cqw, 4.95cqh);
   }
   #mahjongTable:not(.is-replay-mode) {
     --opp-top-w: calc(1.2 * var(--side));
-  }
-  #mahjongTable .opp-wall-top {
-    transform: scaleX(1.2);
-    transform-origin: center center;
   }
 }
 
