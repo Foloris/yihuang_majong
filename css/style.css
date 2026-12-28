@@ -2964,15 +2964,26 @@ html, body {
 .rep-wrench-drawer {
   position: absolute;
   left: 0;
-  top: 52%;
-  transform: translate(calc(-100% + 36px), -50%);
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   z-index: 64;
 }
-.rep-wrench-drawer.is-open {
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+.rep-wrench-panel {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: max-content;
+  transform: translate(-10px, -50%);
+  visibility: hidden;
+  opacity: 0;
+  transition: transform .18s ease-out, opacity .18s ease-out;
+}
+.rep-wrench-drawer.is-open .rep-wrench-panel {
   transform: translate(0, -50%);
+  visibility: visible;
+  opacity: 1;
 }
 .rep-wrench-panel {
   display: flex;
@@ -4878,8 +4889,6 @@ html, body {
 
 body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4px; white-space: nowrap; }
 
-.rep-wrench-drawer:not(.is-open) { transform: translate(calc(-100% + var(--tab)), -50%); }
-.rep-wrench-drawer:not(.is-open) .rep-wrench-panel { visibility: hidden; }
 .rep-wrench-tab { width: var(--tab); height: calc(2 * var(--tab)); }
 .rep-wrench-icon { width: 62%; color: #ffcb67; }
 .rep-wrench-icon svg { width: 100%; fill: currentColor; }
@@ -4933,8 +4942,6 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   .btn-call, .btn-skip { min-width: clamp(78px, 12vw, 110px); height: 44px; font-size: 18px; padding: 0 12px; }
 }
 @media (max-height: 540px), (orientation: portrait) and (max-width: 760px) {
-  .rep-wrench-drawer { top: 48%; }
-  .rep-wrench-drawer:not(.is-open) { top: 25px; }
   .rep-wrench-tab { height: 44px; flex-direction: row; }
   .rep-wrench-arrow { font-size: 16px; }
   .rep-right-stack { right: 1%; gap: 4px; }
@@ -4946,10 +4953,8 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 @media (orientation: portrait) and (min-width: 761px) and (max-width: 820px) {
   .rep-diamond-btn { gap: 8px; }
-  .rep-wrench-drawer { top: 21%; }
 }
 @media (orientation: portrait) and (min-width: 761px) and (max-height: 760px) {
-  .rep-wrench-drawer.is-open { top: 38%; }
   .rep-diamond-btn, .rep-maka-btn { flex-direction: row; gap: 4px; padding: 0; min-height: 38px; }
   .rep-diamond-shape { transform: none; }
   .rep-diamond-state { transform: none; }
@@ -5288,7 +5293,6 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 }
 #mahjongTable .replay-scrub-strip { font-size: .87em; line-height: 1.1; margin-top: .16em; }
 #mahjongTable .replay-scrub { height: 1.1em; }
-#mahjongTable .rep-wrench-drawer:not(.is-open) { top: 7%; }
 #mahjongTable .rep-wrench-tab { height: min(12cqh, 2 * var(--tab)); }
 
 /* 实战倒计时靠近对应座位，出牌和听牌提示位于手牌上方。 */
@@ -5542,7 +5546,6 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
     width: 21cqw;
     min-width: 0;
   }
-  #mahjongTable .rep-wrench-drawer:not(.is-open) { top: 18.6%; }
   #mahjongTable .rep-wrench-tab { height: 5.1cqh; flex-direction: row; }
   #mahjongTable :is(.rep-toolbar-toggle, .rep-right-stack) { bottom: 25.1%; }
   #mahjongTable .rep-toolbar-toggle { left: .4%; width: 13%; }
