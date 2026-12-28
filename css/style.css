@@ -5405,6 +5405,18 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   #mahjongTable .clock-rel-3 { left: 12%; top: 12%; }
 }
 
+/* 手机端 UI 放大：对家手牌宽 1.2 倍，中间表盘与牌河整体 1.5 倍（不影响桌面端与平板竖屏） */
+@media (orientation: landscape) and (max-height: 559px), (orientation: portrait) and (max-width: 760px) {
+  #mahjongTable {
+    --opp-top-w: calc(1.2 * var(--side));
+    --rv-w: min(4.725cqw, 4.95cqh);
+  }
+  #mahjongTable .opp-wall-top {
+    transform: scaleX(1.2);
+    transform-origin: center center;
+  }
+}
+
 /* 移动端 GPU 性能优化：禁用昂贵的实时毛玻璃与离屏滤镜，降低安卓帧率抖动 */
 @media (pointer: coarse), (max-width: 900px), (max-height: 540px) {
   .hall-card,
