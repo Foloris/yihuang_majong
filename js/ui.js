@@ -348,6 +348,9 @@
     repRoundMenu: document.getElementById('repRoundMenu'),
     btnRepNextRound: document.getElementById('btnRepNextRound'),
     btnRepPrevJun: document.getElementById('btnRepPrevJun'),
+    repJunPicker: document.getElementById('repJunPicker'),
+    btnRepJunSelect: document.getElementById('btnRepJunSelect'),
+    repJunMenu: document.getElementById('repJunMenu'),
     replayJunBadge: document.getElementById('replayJunBadge'),
     btnRepNextJun: document.getElementById('btnRepNextJun'),
     btnRepPrev: document.getElementById('btnRepPrev'),
@@ -6050,7 +6053,9 @@
   }
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')) {
+    if (el.repJunMenu && !el.repJunMenu.classList.contains('hidden')) {
+      toggleRepJunMenu(false);
+    } else if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')) {
       toggleRepRoundMenu(false);
     } else if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
       toggleWallOverlay(false);
@@ -6263,6 +6268,10 @@
     if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')
       && (!el.repRoundPicker || !el.repRoundPicker.contains(e.target))) {
       toggleRepRoundMenu(false);
+    }
+    if (el.repJunMenu && !el.repJunMenu.classList.contains('hidden')
+      && (!el.repJunPicker || !el.repJunPicker.contains(e.target))) {
+      toggleRepJunMenu(false);
     }
     if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')
       && !el.wallOverlay.contains(e.target)
@@ -7028,12 +7037,85 @@
     });
   }
 
+  function renderRepJunMenu() {
+    if (!el.repJunMenu || !replayRecord || !Array.isArray(replayRecord.steps)) return;
+    el.repJunMenu.innerHTML = '';
+    const steps = replayRecord.steps;
+    const diffSet = new Set();
+    if (replayAdviceOn && replayModel && window.YihuangPolicy && replayMatch) {
+      const review = reviewForSeat(replayMatch, replayViewSeat);
+      for (const d of review.differences) {
+        if (d.round === replayRoundIdx) diffSet.add(d.index);
+      }
+    }
+    const items = [];
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
+      if (isViewTurnStep(step, replayViewSeat) && step.currentSeat === replayViewSeat && step.phase !== 'ROUND_END') {
+        items.push({ index: i, jun: getStepJun(step), hasDiff: diffSet.has(i) });
+      }
+    }
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'rep-jun-empty';
+      empty.textContent = '本局暂无出牌阶段';
+      el.repJunMenu.appendChild(empty);
+      return;
+    }
+    let activeIdx = -1;
+    for (const it of items) {
+      if (it.index <= replayStepIdx) activeIdx = it.index;
+    }
+    for (const it of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rep-jun-item'
+        + (it.index === activeIdx ? ' is-active' : '')
+        + (it.hasDiff ? ' has-diff' : '');
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(it.index === activeIdx));
+      btn.textContent = `${it.jun}巡`;
+      if (it.hasDiff) {
+        btn.title = `${it.jun}巡 · 与 AI 推荐不同`;
+        const badge = document.createElement('span');
+        badge.className = 'rep-jun-diff-icon';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener('click', () => {
+        stopReplayPlayback();
+        toggleRepJunMenu(false);
+        renderReplayStep(it.index);
+      });
+      el.repJunMenu.appendChild(btn);
+    }
+  }
+
+  function toggleRepJunMenu(forceOpen) {
+    if (!el.repJunMenu || !el.btnRepJunSelect) return;
+    const willOpen = typeof forceOpen === 'boolean'
+      ? forceOpen
+      : el.repJunMenu.classList.contains('hidden');
+    if (willOpen) {
+      toggleRepRoundMenu(false);
+      renderRepJunMenu();
+      el.repJunMenu.classList.remove('hidden');
+      const active = el.repJunMenu.querySelector('.rep-jun-item.is-active');
+      if (active) active.scrollIntoView({ block: 'nearest' });
+    } else {
+      el.repJunMenu.classList.add('hidden');
+    }
+    el.btnRepJunSelect.setAttribute('aria-expanded', String(willOpen));
+  }
+
   function toggleRepRoundMenu(forceOpen) {
     if (!el.repRoundMenu || !el.btnRepRoundSelect) return;
     const willOpen = typeof forceOpen === 'boolean'
       ? forceOpen
       : el.repRoundMenu.classList.contains('hidden');
     if (willOpen) {
+      toggleRepJunMenu(false);
       renderRepRoundMenu();
       el.repRoundMenu.classList.remove('hidden');
       const active = el.repRoundMenu.querySelector('.rep-round-item.is-active');
@@ -7083,9 +7165,15 @@
       const r = replayMatch.rounds[replayRoundIdx];
       el.repRoundLabel.textContent = r.roundLabel || `第 ${replayRoundIdx + 1} 局`;
     }
-    if (!inReplayMode || !replayToolbarOn) toggleRepRoundMenu(false);
+    if (!inReplayMode || !replayToolbarOn) {
+      toggleRepRoundMenu(false);
+      toggleRepJunMenu(false);
+    }
     if (el.repRoundMenu && !el.repRoundMenu.classList.contains('hidden')) {
       renderRepRoundMenu();
+    }
+    if (el.repJunMenu && !el.repJunMenu.classList.contains('hidden')) {
+      renderRepJunMenu();
     }
     for (let rel = 0; rel < 4; rel++) {
       if (el.seatBadges[rel]) el.seatBadges[rel].classList.toggle('is-rep-view', inReplayMode && rel === 0);
@@ -7401,6 +7489,7 @@
 
     toggleWallOverlay(false);
     toggleRepRoundMenu(false);
+    toggleRepJunMenu(false);
     el.roundModal.classList.add('hidden');
     el.actionBar.classList.add('hidden');
     el.waitBar.classList.add('hidden');
@@ -7431,6 +7520,7 @@
     el.callSplash.classList.add('hidden');
     toggleWallOverlay(false);
     toggleRepRoundMenu(false);
+    toggleRepJunMenu(false);
     inReplayMode = false;
     replayMatch = null;
     replayRecord = null;
@@ -7575,6 +7665,7 @@
   if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => selectReplayRound(replayRoundIdx - 1));
   if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => selectReplayRound(replayRoundIdx + 1));
   if (el.btnRepRoundSelect) el.btnRepRoundSelect.addEventListener('click', e => { e.stopPropagation(); toggleRepRoundMenu(); });
+  if (el.btnRepJunSelect) el.btnRepJunSelect.addEventListener('click', e => { e.stopPropagation(); toggleRepJunMenu(); });
   if (el.btnRepPrevJun) el.btnRepPrevJun.addEventListener('click', () => jumpReplayJun(-1));
   if (el.btnRepNextJun) el.btnRepNextJun.addEventListener('click', () => jumpReplayJun(1));
   if (el.btnRepPrev) el.btnRepPrev.addEventListener('click', () => stepReplayUnit(-1));
