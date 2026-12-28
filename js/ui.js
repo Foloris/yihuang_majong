@@ -6317,16 +6317,35 @@
     return true;
   }
 
-  function buildWallTileEl(uid, stateClass, isGroupEnd) {
+  function buildWallTileEl(uid, stateClass) {
     const id = Math.floor(uid / 4);
     const chip = document.createElement('div');
-    chip.className = `wall-ms-tile ${stateClass}${isGroupEnd ? ' is-group-end' : ''}`;
+    chip.className = `wall-ms-tile ${stateClass}`;
     const img = document.createElement('img');
     img.src = tileSvgSrc(id);
     img.alt = YH.tileName(id);
     img.decoding = 'async';
     chip.appendChild(img);
     return chip;
+  }
+
+  function appendWallRows(container, items) {
+    for (let r = 0; r < items.length; r += 12) {
+      const row = document.createElement('div');
+      row.className = 'wall-ms-row';
+      for (let g = 0; g < 3; g++) {
+        const start = r + g * 4;
+        if (start >= items.length) break;
+        const group = document.createElement('div');
+        group.className = 'wall-ms-group';
+        const end = Math.min(start + 4, r + 12, items.length);
+        for (let k = start; k < end; k++) {
+          group.appendChild(buildWallTileEl(items[k].uid, items[k].cls));
+        }
+        row.appendChild(group);
+      }
+      container.appendChild(row);
+    }
   }
 
   function renderWallOverlay(record, stepCtx) {
@@ -6346,26 +6365,24 @@
     const events = Array.isArray(fair.events) ? fair.events : [];
 
     // 1. 起手配牌 0..51（按每家 4 张一组视觉排布，12 张一排，当前视角淡黄色、他家灰色）
-    let dealPos = 0;
+    const dealItems = [];
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 4; i++) {
         const seat = (dealerSeat + i) % 4;
         const cls = seat === replayViewSeat ? 'is-self' : 'is-drawn';
         for (let k = 0; k < 4; k++) {
-          const uid = wall[i * 13 + round * 4 + k];
-          el.wallDealGrid.appendChild(buildWallTileEl(uid, cls, dealPos % 12 === 3 || dealPos % 12 === 7));
-          dealPos++;
+          dealItems.push({ uid: wall[i * 13 + round * 4 + k], cls });
         }
       }
     }
     for (let i = 0; i < 4; i++) {
       const seat = (dealerSeat + i) % 4;
       const cls = seat === replayViewSeat ? 'is-self' : 'is-drawn';
-      el.wallDealGrid.appendChild(buildWallTileEl(wall[i * 13 + 12], cls, false));
-      dealPos++;
+      dealItems.push({ uid: wall[i * 13 + 12], cls });
     }
+    appendWallRows(el.wallDealGrid, dealItems);
 
-    // 2. 摸牌牌山 52..135（12 张一排，4 张一小组留微距；未摸纯白、他家已摸灰、自己已摸淡黄）
+    // 2. 摸牌牌山 52..135（12 张一排，独立 4 张分组容器避免第 4 张被压缩；未摸纯白、他家已摸灰、自己已摸淡黄）
     const drawInfo = new Map();
     let head = 52;
     let tail = 135;
@@ -6378,15 +6395,16 @@
     const curHead = stepCtx && Number.isInteger(stepCtx.wallPtrHead) ? stepCtx.wallPtrHead : head;
     const curTail = stepCtx && Number.isInteger(stepCtx.wallPtrTail) ? stepCtx.wallPtrTail : tail;
 
+    const liveItems = [];
     for (let idx = 52; idx < 136; idx++) {
-      const pos = idx - 52;
       const info = drawInfo.get(idx);
       const drawnAtStep = idx < curHead || idx > curTail;
       const cls = drawnAtStep
         ? (info && info.seat === replayViewSeat ? 'is-self' : 'is-drawn')
         : 'is-remain';
-      el.wallLiveGrid.appendChild(buildWallTileEl(wall[idx], cls, pos % 12 === 3 || pos % 12 === 7));
+      liveItems.push({ uid: wall[idx], cls });
     }
+    appendWallRows(el.wallLiveGrid, liveItems);
 
     // 3. 极简两栏校验码（牌山代码 / 盐字符串）
     if (el.wvWallCodeVal) {
