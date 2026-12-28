@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228q">
+  <link rel="stylesheet" href="./css/style.css?v=20261228r">
 </head>
 <body>
   <div id="appShell">
@@ -35,7 +35,6 @@
           <img id="topAvatar" class="top-avatar" src="./img/avatars/av1.svg" alt="头像">
           <span id="topNickname" class="top-nickname">雀士</span>
         </button>
-        <button id="btnWallCommit" class="top-btn top-btn-commit hidden" type="button" title="查看本局开局 SHA-256 校验码">校验码</button>
         <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关大厅音乐" aria-pressed="true">♪ 音乐</button>
         <button id="btnRules" class="top-btn" type="button">规则</button>
         <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
@@ -87,7 +86,7 @@
           <span id="serverWakeText">正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…</span>
         </div>
 
-        <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放与牌山校验 ›</button>
+        <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放 ›</button>
       </div>
     </main>
 
@@ -119,6 +118,26 @@
           <button id="btnStartRoom" class="hall-btn hall-btn-primary wait-start-btn" type="button">开始对局</button>
           <button id="btnLeaveRoom" class="hall-btn hall-btn-slate wait-leave-btn" type="button">离开房间</button>
         </div>
+      </div>
+    </main>
+
+    <!-- 牌谱回放全屏页面（无右侧边栏，主面板居中） -->
+    <main id="replayView" class="view-panel replay-view hidden" aria-label="牌谱回放">
+      <div class="replay-page-shell">
+        <header class="replay-page-head">
+          <button id="btnReplayBackHall" class="replay-back-btn" type="button">‹ 返回大厅</button>
+          <h1 class="replay-page-title">牌谱回放</h1>
+          <div class="replay-page-actions">
+            <button id="btnImportReplayFile" class="wait-btn wait-btn-accent" type="button">导入 JSON</button>
+            <button id="btnTogglePasteImport" class="wait-btn" type="button">粘贴导入</button>
+            <input id="replayFileInput" type="file" accept=".json,application/json" class="hidden">
+          </div>
+        </header>
+        <div id="pasteImportBox" class="hub-paste-box hidden">
+          <textarea id="pasteImportInput" class="fair-textarea" rows="3" placeholder="粘贴导出的牌谱 JSON 内容..."></textarea>
+          <button id="btnConfirmPasteImport" class="wait-btn wait-btn-accent" type="button">解析并导入</button>
+        </div>
+        <div id="replayListContainer" class="replay-page-list"></div>
       </div>
     </main>
 
@@ -498,7 +517,7 @@
         <!-- 雀魂风格回放控制条（仅回放模式显示） -->
         <div id="replayBar" class="replay-bar hidden" aria-label="牌局回放控制">
           <div class="replay-main-strip">
-            <button id="btnRepWall" class="rep-wall-btn" type="button" title="查看牌山与校验">牌山</button>
+            <button id="btnRepWall" class="rep-wall-btn" type="button" title="查看牌山">牌山</button>
 
             <span class="rep-divider" aria-hidden="true"></span>
 
@@ -532,6 +551,26 @@
             <span id="replayAdvice" class="rep-advice hidden" role="status"></span>
           </div>
         </div>
+
+        <!-- 回放模式专属：雀魂风格居中牌山浮层 -->
+        <section id="wallOverlay" class="wall-overlay hidden" role="dialog" aria-label="牌山">
+          <button id="btnCloseWallOverlay" class="wall-overlay-close" type="button" aria-label="关闭牌山">×</button>
+          <div id="wallOverlayScroll" class="wall-overlay-scroll">
+            <div id="wallDealGrid" class="wall-ms-grid"></div>
+            <div class="wall-ms-divider" aria-hidden="true"></div>
+            <div id="wallLiveGrid" class="wall-ms-grid"></div>
+            <div class="wall-ms-verify">
+              <div class="wall-ms-field">
+                <div class="wall-ms-label">牌山代码：</div>
+                <code id="wvWallCodeVal" class="wall-ms-code" title="点击复制"></code>
+              </div>
+              <div class="wall-ms-field">
+                <div class="wall-ms-label">盐字符串：</div>
+                <code id="wvSaltVal" class="wall-ms-code" title="点击复制"></code>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <!-- 事件/副露浮层横幅 -->
         <div id="tableBanner" class="table-banner hidden" aria-live="polite"></div>
@@ -724,7 +763,6 @@
         </div>
         <div id="roundModalBody" class="round-modal-body"></div>
         <div class="modal-actions">
-          <button id="btnRoundWall" class="btn-modal-secondary" type="button">查看牌山/校验</button>
           <button id="btnModalHall" class="btn-modal-secondary" type="button">结束对局</button>
           <button id="btnNextRound" class="btn-modal-primary" type="button">下一局</button>
         </div>
@@ -742,116 +780,6 @@
         <div class="modal-actions">
           <button id="btnCopySummary" class="btn-modal-secondary" type="button">复制战绩</button>
           <button id="btnCloseSummary" class="btn-modal-primary" type="button">返回大厅</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 开局校验码弹窗（对局中防篡改承诺码） -->
-    <div id="commitModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="commitModalTitle">
-      <div class="modal-card modal-md">
-        <div class="modal-head">
-          <h2 id="commitModalTitle" class="modal-title">本局开局牌山校验码</h2>
-          <button id="btnCloseCommit" class="btn-close-x" type="button" aria-label="关闭">×</button>
-        </div>
-        <p class="modal-subtitle">发牌前已锁定牌山 SHA-256 承诺码。本局结束后将公开 272 字牌山明文与盐值，可用 <code>SHA-256(牌山明文 + 盐值)</code> 核验发牌全程无篡改。</p>
-        <div class="fair-kv-box">
-          <div id="commitModalHash" class="fair-hash-val">--</div>
-          <button id="btnCopyCommit" class="btn-modal-primary" type="button">复制校验码</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 查看牌山与雀魂式 SHA-256 校验弹窗 -->
-    <div id="wallVerifyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wallVerifyTitle">
-      <div class="modal-card modal-xl">
-        <div class="modal-head">
-          <h2 id="wallVerifyTitle" class="modal-title">牌山总览与 SHA-256 校验</h2>
-          <span id="wallVerifyBadge" class="modal-pill">136 张</span>
-          <button id="btnCloseWallVerify" class="btn-close-x" type="button" aria-label="关闭">×</button>
-        </div>
-        <div class="wall-verify-scroll">
-          <div id="wallGridContainer" class="wall-grid-container"></div>
-
-          <section id="wallVerifySection" class="wall-verify-section">
-            <div class="fair-formula-bar">校验公式：<code>SHA-256(牌山明文码 + 盐值) = 开局承诺码</code>（兼容雀魂 / 任意第三方 SHA-256 工具）</div>
-            <div class="fair-field-list">
-              <div class="fair-field-row">
-                <span class="fair-field-label">开局承诺码</span>
-                <code id="wvCommitVal" class="fair-field-val"></code>
-                <button id="btnCopyWvCommit" class="wait-btn" type="button">复制</button>
-              </div>
-              <div class="fair-field-row">
-                <span class="fair-field-label">牌山明文码</span>
-                <code id="wvWallCodeVal" class="fair-field-val fair-code-scroll"></code>
-                <button id="btnCopyWvWallCode" class="wait-btn" type="button">复制</button>
-              </div>
-              <div class="fair-field-row">
-                <span class="fair-field-label">随机盐值</span>
-                <code id="wvSaltVal" class="fair-field-val"></code>
-                <button id="btnCopyWvSalt" class="wait-btn" type="button">复制</button>
-              </div>
-              <div class="fair-field-row">
-                <span class="fair-field-label">洗牌种子</span>
-                <code id="wvSeedVal" class="fair-field-val"></code>
-                <button id="btnCopyWvSeed" class="wait-btn" type="button">复制</button>
-              </div>
-            </div>
-
-            <div class="fair-cross-row">
-              <input id="verifyExpectedHashInput" class="fair-text-input" type="text" placeholder="可选：粘贴开局保存的 64 位校验码进行交叉比对">
-              <button id="btnReVerifyWall" class="wait-btn wait-btn-accent" type="button">重新校验</button>
-            </div>
-
-            <div id="wallVerifyResults" class="fair-check-list"></div>
-          </section>
-        </div>
-        <div class="modal-actions">
-          <button id="btnExportReplayJson" class="btn-modal-secondary" type="button">导出牌谱 JSON</button>
-          <button id="btnWallToReplay" class="btn-modal-secondary" type="button">进入回放</button>
-          <button id="btnWallVerifyOk" class="btn-modal-primary" type="button">关闭</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 牌谱中心与手动牌山校验弹窗 -->
-    <div id="replayHubModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="replayHubTitle">
-      <div class="modal-card modal-lg">
-        <div class="modal-head">
-          <h2 id="replayHubTitle" class="modal-title">牌谱回放与牌山校验</h2>
-          <button id="btnCloseReplayHub" class="btn-close-x" type="button" aria-label="关闭">×</button>
-        </div>
-
-        <div class="hub-tabs">
-          <button id="tabReplayList" class="hub-tab active" type="button">历史牌谱</button>
-          <button id="tabManualVerify" class="hub-tab" type="button">手动牌山校验</button>
-        </div>
-
-        <div id="paneReplayList" class="hub-pane">
-          <div class="hub-import-bar">
-            <button id="btnImportReplayFile" class="wait-btn wait-btn-accent" type="button">导入 JSON 文件</button>
-            <button id="btnTogglePasteImport" class="wait-btn" type="button">粘贴 JSON 导入</button>
-            <input id="replayFileInput" type="file" accept=".json,application/json" class="hidden">
-            <span class="hub-hint">按「场」保存最近 15 场连续对局（每场可展开小局）</span>
-          </div>
-          <div id="pasteImportBox" class="hub-paste-box hidden">
-            <textarea id="pasteImportInput" class="fair-textarea" rows="3" placeholder="粘贴导出的牌谱 JSON 内容..."></textarea>
-            <button id="btnConfirmPasteImport" class="wait-btn wait-btn-accent" type="button">解析并导入</button>
-          </div>
-          <div id="replayListContainer" class="replay-list-container"></div>
-        </div>
-
-        <div id="paneManualVerify" class="hub-pane hidden">
-          <p class="modal-subtitle">输入「牌山明文码（272 字 MPSZ）+ 盐值」计算 <code>SHA-256(牌山明文码 + 盐值)</code>，与雀魂牌山校验算法完全一致。</p>
-          <label class="fair-input-label" for="mvWallCodeInput">牌山明文码（wallCode，272 字符）</label>
-          <textarea id="mvWallCodeInput" class="fair-textarea" rows="3" placeholder="例如 1m2p3s1z..."></textarea>
-          <label class="fair-input-label" for="mvSaltInput">随机盐值（salt）</label>
-          <input id="mvSaltInput" class="fair-text-input" type="text" placeholder="32 位十六进制盐值或雀魂盐值">
-          <label class="fair-input-label" for="mvCommitInput">开局 SHA-256 校验码（commitment）</label>
-          <input id="mvCommitInput" class="fair-text-input" type="text" placeholder="64 位十六进制 SHA-256 承诺码">
-          <div class="hub-import-bar">
-            <button id="btnRunManualVerify" class="btn-modal-primary" type="button">立即计算并校验</button>
-          </div>
-          <div id="manualVerifyResults" class="fair-check-list"></div>
         </div>
       </div>
     </div>
@@ -953,6 +881,6 @@
   <script src="./js/yihuang.js?v=20261228n"></script>
   <script src="./js/sound.js?v=20261228n"></script>
   <script src="./training/policy.js?v=20261228n"></script>
-  <script src="./js/ui.js?v=20261228o"></script>
+  <script src="./js/ui.js?v=20261228r"></script>
 </body>
 </html>

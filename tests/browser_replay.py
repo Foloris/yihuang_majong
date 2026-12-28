@@ -15,7 +15,8 @@ try:
     for(let i=0;i<3;i++){while(g.phase!=='ROUND_END')g.stepAI();if(i<2)g.nextRound()}
     localStorage.setItem('yihuang_match_replays_v2',JSON.stringify([{id:g.matchId,names:g.names,timestamp:Date.now(),rounds:g.completedReplays}]))}""")
     p.click('#btnHallReplays')
-    p.get_by_text("全场回放",exact=True).first.click()
+    p.wait_for_selector('#replayView')
+    p.get_by_text("查看回放",exact=True).first.click()
     p.wait_for_selector('#replayBar')
     p.evaluate("()=>{replayScrub.value=Math.round(replayScrub.max*.68);replayScrub.dispatchEvent(new Event('input'))}")
     p.wait_for_timeout(800)
@@ -45,11 +46,31 @@ try:
             }
             // 横放的被碰牌会交换宽高，同一家的牌面长短边应保持一致。
             const size=tile=>[tile.offsetWidth,tile.offsetHeight].sort((a,b)=>a-b).join('x')
-            for(const seat of [1,2,3]){
-                const hand=document.querySelector('#hand'+seat+' .opp-open-tile')
+            const replay=mahjongTable.classList.contains('is-replay-mode')
+            for(const seat of (replay ? [0,1,2,3] : [1,2,3])){
+                const hand=document.querySelector(seat===0 ? '#hand0 .hand-tile' : '#hand'+seat+' .opp-open-tile')
                 if(!hand) continue
                 for(const tile of document.querySelectorAll('#melds'+seat+' .meld-cell')){
                     if(size(hand)!==size(tile)) errors.push('meld size '+seat)
+                }
+            }
+            if(replay){
+                const bar=replayBar.getBoundingClientRect()
+                const nav=repDiffNav.getBoundingClientRect()
+                const score=repRatings.getBoundingClientRect()
+                if(repRatings.scrollWidth>repRatings.clientWidth+1) errors.push('score overflow')
+                for(const n of document.querySelectorAll('.hand-tile, .opp-open-tile, .meld-cell, .rv-cell, .seat-badge, .badge-tenpai-box, .rep-pick, #replayBar, #btnRepToolbarToggle')){
+                    const r=n.getBoundingClientRect()
+                    if(r.left<score.right && r.right>score.left && r.top<score.bottom && r.bottom>score.top) errors.push('score overlap '+(n.id||n.className))
+                }
+                const blocks=r=>r.left<nav.right && r.right>nav.left && r.bottom>nav.top && r.top<nav.bottom
+                for(const node of document.querySelectorAll('.hand-tile, .opp-open-tile, .rv-cell, .meld-cell, .seat-badge, #replayBar, #btnRepMaka, #btnRepTenpaiToggle')){
+                    if(blocks(node.getBoundingClientRect())) errors.push('diff overlap '+(node.id||node.className))
+                }
+                for(const node of document.querySelectorAll('.rep-pick, .rep-played, #melds0 .meld-cell')){
+                    const r=node.getBoundingClientRect()
+                    if(r.left<bar.right && r.right>bar.left && r.top<bar.bottom && r.bottom>bar.top) errors.push('bar overlap')
+                    if(node.matches('.rep-pick') && node.scrollWidth>node.clientWidth+1) errors.push('probability overflow')
                 }
             }
             for(const river of document.querySelectorAll('.river-zone')){
@@ -76,7 +97,13 @@ try:
     p.click('#btnRepPrevRound')
     p.click('#btnRepNext')
     assert p.input_value('#replayScrub')=='1'
+    assert not p.is_visible('#repDiffNav')
+    assert not p.is_visible('#repRatings')
     p.click('#btnRepMaka')
+    p.wait_for_selector('#repDiffNav')
+    p.wait_for_selector('#repRatings')
+    p.click('#repRatings')
+    assert p.locator('#toastTip').inner_text()==p.get_attribute('#repRatings','title')
     p.wait_for_function("document.querySelector('#replayAdvice').innerText.startsWith('AI · ') && !document.querySelector('#replayAdvice').innerText.includes('等待')")
     p.click('#btnRepPrev')
     p.click('#btnRepPlay')
@@ -107,6 +134,55 @@ try:
         st2=p.evaluate("""()=>{const s=JSON.parse(localStorage.getItem('yihuang_match_replays_v2'))[0].rounds[0].steps[Number(replayScrub.value)];return {seat:s.seat,kind:s.kind}}""")
         assert st2['seat']==2 and st2['kind'] in ('draw','pon'),st2
     p.click('#seatBadge2')
+    # 逐帧读取实际牌面的金色首选和“我打”，再检查两个按钮是否按顺序遍历同一批决策。
+    for seat in (0,2):
+        if seat: p.click('#seatBadge2')
+        result=p.evaluate("""seat=>{
+          const rounds=JSON.parse(localStorage.getItem('yihuang_match_replays_v2'))[0].rounds;
+          const select=r=>{repRoundSelect.value=r;repRoundSelect.dispatchEvent(new Event('change'))};
+          const expected=[];
+          const rate=(n,d)=>n ? ((n-d)*100/n).toFixed(1)+'%' : '—';
+          let total=0;
+          for(const [r,round] of rounds.entries()){
+            select(r);
+            let count=0;
+            const before=expected.length,initial=repRoundRate.textContent;
+            for(const [i,s] of round.steps.entries()){
+              const next=round.steps[i+1];
+              if(s.seat!==seat || !['draw','pon'].includes(s.kind) || next?.kind!=='discard' || next.seat!==seat) continue;
+              replayScrub.value=i;
+              replayScrub.dispatchEvent(new Event('input'));
+              count++;
+              const actual=hand0.querySelector('.rep-played').parentElement;
+              const best=hand0.querySelector('.rep-pick.is-best');
+              if(!best || best.parentElement.dataset.tileId!==actual.dataset.tileId) expected.push([r,i]);
+            }
+            total+=count;
+            if(initial!==rate(count,expected.length-before) || initial!==repRoundRate.textContent) throw Error('本局一致率计算错误');
+          }
+          select(0);
+          if(repMatchRate.textContent!==rate(total,expected.length)) throw Error('全场一致率计算错误');
+          if(!btnRepPrevDiff.disabled) throw Error('已在回放起点');
+          const position=()=>[+repRoundSelect.value,+replayScrub.value];
+          const forward=[],back=[];
+          btnRepPlay.click();
+          while(!btnRepNextDiff.disabled && forward.length<=expected.length){
+            btnRepNextDiff.click();
+            if(btnRepPlay.getAttribute('aria-pressed')!=='false') throw Error('差异跳转后仍在播放');
+            forward.push(position());
+          }
+          if(btnRepPlay.getAttribute('aria-pressed')==='true') btnRepPlay.click();
+          while(!btnRepPrevDiff.disabled && back.length<=expected.length){
+            btnRepPrevDiff.click();
+            back.push(position());
+          }
+          select(0);
+          return {expected,forward,back};
+        }""",seat)
+        assert result['forward']==result['expected'],result
+        assert result['back']==result['expected'][-2::-1],result
+        print('AI differences OK',seat,len(result['expected']))
+        if seat: p.click('#seatBadge2')
     # 检查听牌铳牌提示覆盖手牌、牌河与副露，且关闭后全部清除
     tenpai_step=p.evaluate("""()=>{
       const rounds=JSON.parse(localStorage.getItem('yihuang_match_replays_v2'))[0].rounds;
@@ -150,15 +226,42 @@ try:
         assert p.locator('.is-ron-danger').count()==0
         p.click('#btnRepOptRonHint')
         p.click('#btnRepWrenchTab')
-    p.evaluate("""()=>{const steps=JSON.parse(localStorage.getItem('yihuang_match_replays_v2'))[0].rounds[0].steps;
-      const draws=steps.filter(s=>s.kind==='draw');
-      replayScrub.value=draws[Math.floor(draws.length*.8)].seq;
-      replayScrub.dispatchEvent(new Event('input'))}""")
+    # 找到当前视角真实出牌前的决策帧，逐张核对标记，不能把同种牌的另一张当成实际弃牌。
+    decision=p.evaluate("""()=>{
+      const rounds=JSON.parse(localStorage.getItem('yihuang_match_replays_v2'))[0].rounds;
+      for(const [i,r] of rounds.entries()){
+        const step=r.steps.findLast(s=>s.seat===0 && ['draw','pon'].includes(s.kind)
+          && r.steps[s.seq+1]?.kind==='discard' && r.steps[s.seq+1].seat===0);
+        if(step) return [i,step.seq,r.steps[step.seq+1].lastDiscard.uid];
+      }
+    }""")
+    assert decision
+    ri,seq,uid=decision
+    p.select_option('#repRoundSelect',str(ri))
+    p.evaluate("i=>{replayScrub.value=i;replayScrub.dispatchEvent(new Event('input'))}",seq)
     p.wait_for_selector('#replayAdvice')
+    assert p.locator('#hand0 .rep-played').count()==1
+    assert p.locator(f'#hand0 [data-tile-uid="{uid}"] .rep-played').inner_text()=='我打'
+    if '打' in p.locator('#replayAdvice').inner_text():
+        assert p.locator('#hand0 .rep-pick.is-best').count()==1
+    assert p.evaluate("""()=>{
+        const tags=[...hand0.querySelectorAll('.rep-pick')];
+        const ids=tags.map(t=>t.parentElement.dataset.tileId);
+        return new Set(ids).size===ids.length && tags.every(t=>parseInt(t.textContent)>=5)
+    }""")
+    p.click('#btnRepMaka')
+    assert p.locator('.rep-pick, .rep-played').count()==0
+    assert not p.is_visible('#repDiffNav')
+    assert not p.is_visible('#repRatings')
+    p.click('#btnRepMaka')
+    p.click('#seatBadge1')
+    assert p.locator('.rep-pick, .rep-played').count()==0
+    p.click('#seatBadge3')
+    assert p.locator('#hand0 .rep-played').count()==1
     p.wait_for_timeout(2200)
     for w,h in [(1280,720),(844,390),(390,844),(667,375),(1920,1080),(360,640),(2560,1400),(320,568),(1024,768),(768,1024),(1366,768)]:
         snap(w,h,w in (360,390,1280,844))
-        bad=p.evaluate("""()=>[...document.querySelectorAll('#replayBar button,#repRoundSelect,#replayScrub,.rep-diamond-btn,#btnSettings,#btnRepExit,#btnRepWrenchTab,#btnRepMaka')].filter(e=>{
+        bad=p.evaluate("""()=>[...document.querySelectorAll('#replayBar button,#repRoundSelect,#replayScrub,.rep-diamond-btn,#btnSettings,#btnRepExit,#btnRepWrenchTab,#btnRepMaka,#repRatings,#repDiffNav button')].filter(e=>{
             const r=e.getBoundingClientRect()
             return r.x<0||r.right>innerWidth||!e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
         }).map(e=>e.id)""")
@@ -170,9 +273,12 @@ try:
     p.keyboard.press('Escape')
     assert not p.is_visible('#btnFullscreen')
     p.click('#btnRepWall')
-    p.wait_for_selector('#wallVerifyModal')
-    p.click('#btnCloseWallVerify')
+    p.wait_for_selector('#wallOverlay')
+    p.click('#btnCloseWallOverlay')
+    p.wait_for_selector('#wallOverlay',state='hidden')
     p.click('#btnRepExit')
+    p.wait_for_selector('#replayView')
+    p.click('#btnReplayBackHall')
     p.wait_for_selector('#replayBar',state='hidden')
     print('replay controls OK')
     p.evaluate("""()=>{const app=window.__YIHUANG_APP__;app.startLocalGame();const g=app.getLocalGame();

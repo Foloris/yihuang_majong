@@ -5405,6 +5405,222 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   #mahjongTable .clock-rel-3 { left: 12%; top: 12%; }
 }
 
+/* 牌谱回放全屏页面（主面板居中，无右侧边栏） */
+.replay-view {
+  padding: clamp(12px, 3vmin, 28px);
+  background-image:
+    radial-gradient(ellipse at 50% 38%, rgba(253, 250, 242, 0.84) 0%, rgba(210, 229, 223, 0.92) 100%),
+    url('../img/table-mat.jpg');
+  background-size: cover;
+  background-position: center;
+}
+.replay-page-shell {
+  width: min(880px, 100%);
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(14px, 2.4vmin, 22px);
+  border-radius: 20px;
+  background: linear-gradient(168deg, rgba(255, 254, 250, 0.96), rgba(245, 240, 230, 0.98));
+  border: 1.5px solid rgba(196, 152, 74, 0.48);
+  box-shadow: 0 20px 48px rgba(30, 52, 48, 0.16);
+  min-height: 0;
+}
+.replay-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(180, 142, 76, 0.28);
+  flex-shrink: 0;
+}
+.replay-page-title {
+  font-size: clamp(18px, 2.8vmin, 24px);
+  font-weight: 900;
+  color: #6b4212;
+  letter-spacing: 0.08em;
+}
+.replay-back-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 120, 76, 0.36);
+  background: #fffdf7;
+  color: #6b4212;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.replay-back-btn:hover { background: #fef3c7; }
+.replay-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.replay-page-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+/* 回放模式专属：雀魂风格居中牌山浮层（12张一排 + 4张分组 + 两栏校验码） */
+.wall-overlay {
+  position: absolute;
+  top: 10%;
+  bottom: 27.5%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(650px, 56cqw);
+  background: rgba(14, 28, 46, 0.9);
+  border: 1.5px solid rgba(235, 194, 108, 0.52);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(4, 12, 24, 0.55);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 34px 10px 12px;
+}
+.wall-overlay-close {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(235, 194, 108, 0.45);
+  background: rgba(14, 28, 46, 0.9);
+  color: #fde68a;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 3;
+}
+.wall-overlay-close:hover { background: rgba(34, 62, 104, 0.95); }
+.wall-overlay-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(235, 194, 108, 0.72) transparent;
+}
+.wall-overlay-scroll::-webkit-scrollbar { width: 5px; }
+.wall-overlay-scroll::-webkit-scrollbar-thumb {
+  background: rgba(235, 194, 108, 0.72);
+  border-radius: 99px;
+}
+.wall-ms-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px 2px;
+}
+.wall-ms-tile {
+  position: relative;
+  aspect-ratio: 3 / 4.08;
+  border-radius: 3px;
+  background: #fffefb;
+  border: 1px solid rgba(30, 41, 59, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 2px 0 rgba(15, 38, 66, 0.35);
+}
+/* 每 4 张视觉小组留出微距，便于直观分辨摸牌归属 */
+.wall-ms-tile.is-group-end {
+  margin-right: 3px;
+}
+.wall-ms-tile img {
+  width: 94%;
+  height: 94%;
+  object-fit: contain;
+  display: block;
+}
+/* 摸过（他家）：灰色 */
+.wall-ms-tile.is-drawn {
+  background: #b8bec6;
+  filter: brightness(0.76) saturate(0.72);
+}
+/* 自己摸到 / 自己起手：淡黄色 */
+.wall-ms-tile.is-self {
+  background: #f9eab0;
+  filter: none;
+  border-color: rgba(180, 134, 48, 0.7);
+}
+/* 未摸：明亮白底 */
+.wall-ms-tile.is-remain {
+  background: #fffefb;
+  filter: none;
+}
+.wall-ms-divider {
+  height: 2px;
+  margin: 10px 0;
+  background: linear-gradient(90deg, transparent, rgba(235, 194, 108, 0.72) 15%, rgba(235, 194, 108, 0.72) 85%, transparent);
+}
+.wall-ms-verify {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wall-ms-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wall-ms-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  letter-spacing: 0.04em;
+}
+.wall-ms-code {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: #0a1422;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.wall-ms-code:hover {
+  border-color: rgba(235, 194, 108, 0.65);
+}
+@media (max-width: 1060px) {
+  .replay-page-head { padding-right: 98px; }
+}
+@media (orientation: landscape) and (max-height: 540px), (orientation: portrait) and (max-width: 760px) {
+  .wall-overlay {
+    top: 8%;
+    bottom: 32%;
+    width: min(520px, 62cqw);
+    padding: 8px 30px 8px 9px;
+  }
+  .wall-ms-label { font-size: 11px; }
+  .wall-ms-code { font-size: 10.5px; padding: 6px 8px; }
+  .replay-view { padding: 8px 12px; }
+  .replay-page-shell { padding: 10px 14px; gap: 8px; border-radius: 14px; }
+  .replay-page-head { padding-right: 92px; }
+}
+
 /* 手机端 UI 放大：对家手牌宽 1.2 倍，中间表盘与牌河整体 1.5 倍（不影响桌面端与平板竖屏） */
 @media (orientation: landscape) and (max-height: 559px), (orientation: portrait) and (max-width: 760px) {
   #mahjongTable {

@@ -161,7 +161,6 @@
     btnProfile: document.getElementById('btnProfile'),
     topAvatar: document.getElementById('topAvatar'),
     topNickname: document.getElementById('topNickname'),
-    btnWallCommit: document.getElementById('btnWallCommit'),
     btnBgmToggle: document.getElementById('btnBgmToggle'),
     btnRules: document.getElementById('btnRules'),
     btnFullscreen: document.getElementById('btnFullscreen'),
@@ -172,7 +171,9 @@
 
     hallView: document.getElementById('hallView'),
     waitingView: document.getElementById('waitingView'),
+    replayView: document.getElementById('replayView'),
     tableView: document.getElementById('tableView'),
+    btnReplayBackHall: document.getElementById('btnReplayBackHall'),
 
     hallProfileBar: document.getElementById('hallProfileBar'),
     hallAvatar: document.getElementById('hallAvatar'),
@@ -304,7 +305,6 @@
     roundModalTitle: document.getElementById('roundModalTitle'),
     roundModalSub: document.getElementById('roundModalSub'),
     roundModalBody: document.getElementById('roundModalBody'),
-    btnRoundWall: document.getElementById('btnRoundWall'),
     btnModalHall: document.getElementById('btnModalHall'),
     roundVoice: document.getElementById('roundVoice'),
     roundMic: document.getElementById('roundMic'),
@@ -354,36 +354,13 @@
     replayScrub: document.getElementById('replayScrub'),
     replayStepText: document.getElementById('replayStepText'),
 
-    commitModal: document.getElementById('commitModal'),
-    btnCloseCommit: document.getElementById('btnCloseCommit'),
-    commitModalHash: document.getElementById('commitModalHash'),
-    btnCopyCommit: document.getElementById('btnCopyCommit'),
-
-    wallVerifyModal: document.getElementById('wallVerifyModal'),
-    wallVerifyBadge: document.getElementById('wallVerifyBadge'),
-    btnCloseWallVerify: document.getElementById('btnCloseWallVerify'),
-    wallGridContainer: document.getElementById('wallGridContainer'),
-    wvCommitVal: document.getElementById('wvCommitVal'),
+    wallOverlay: document.getElementById('wallOverlay'),
+    btnCloseWallOverlay: document.getElementById('btnCloseWallOverlay'),
+    wallDealGrid: document.getElementById('wallDealGrid'),
+    wallLiveGrid: document.getElementById('wallLiveGrid'),
     wvWallCodeVal: document.getElementById('wvWallCodeVal'),
     wvSaltVal: document.getElementById('wvSaltVal'),
-    wvSeedVal: document.getElementById('wvSeedVal'),
-    btnCopyWvCommit: document.getElementById('btnCopyWvCommit'),
-    btnCopyWvWallCode: document.getElementById('btnCopyWvWallCode'),
-    btnCopyWvSalt: document.getElementById('btnCopyWvSalt'),
-    btnCopyWvSeed: document.getElementById('btnCopyWvSeed'),
-    verifyExpectedHashInput: document.getElementById('verifyExpectedHashInput'),
-    btnReVerifyWall: document.getElementById('btnReVerifyWall'),
-    wallVerifyResults: document.getElementById('wallVerifyResults'),
-    btnExportReplayJson: document.getElementById('btnExportReplayJson'),
-    btnWallToReplay: document.getElementById('btnWallToReplay'),
-    btnWallVerifyOk: document.getElementById('btnWallVerifyOk'),
 
-    replayHubModal: document.getElementById('replayHubModal'),
-    btnCloseReplayHub: document.getElementById('btnCloseReplayHub'),
-    tabReplayList: document.getElementById('tabReplayList'),
-    tabManualVerify: document.getElementById('tabManualVerify'),
-    paneReplayList: document.getElementById('paneReplayList'),
-    paneManualVerify: document.getElementById('paneManualVerify'),
     btnImportReplayFile: document.getElementById('btnImportReplayFile'),
     btnTogglePasteImport: document.getElementById('btnTogglePasteImport'),
     replayFileInput: document.getElementById('replayFileInput'),
@@ -391,11 +368,6 @@
     pasteImportInput: document.getElementById('pasteImportInput'),
     btnConfirmPasteImport: document.getElementById('btnConfirmPasteImport'),
     replayListContainer: document.getElementById('replayListContainer'),
-    mvWallCodeInput: document.getElementById('mvWallCodeInput'),
-    mvSaltInput: document.getElementById('mvSaltInput'),
-    mvCommitInput: document.getElementById('mvCommitInput'),
-    btnRunManualVerify: document.getElementById('btnRunManualVerify'),
-    manualVerifyResults: document.getElementById('manualVerifyResults'),
 
     toastTip: document.getElementById('toastTip')
   };
@@ -511,8 +483,6 @@
   let replayToolbarOn = true;
   let replayTenpaiOn = true;
   let replayReturnCtx = null;
-  let wallModalRecord = null;
-  let lastActiveCommit = '';
   let lastSavedReplayId = null;
   const expandedMatchIds = new Set();
 
@@ -1104,19 +1074,24 @@
     settingsMenu.open = false;
     el.hallView.classList.toggle('hidden', viewName !== 'hall');
     el.waitingView.classList.toggle('hidden', viewName !== 'waiting');
+    if (el.replayView) el.replayView.classList.toggle('hidden', viewName !== 'replay');
     el.tableView.classList.toggle('hidden', viewName !== 'table');
-    el.btnBackHall.classList.toggle('hidden', viewName === 'hall');
+    el.btnBackHall.classList.toggle('hidden', viewName === 'hall' || viewName === 'replay');
 
     if (viewName === 'hall') {
       stopTurnClock();
       el.modeBadge.classList.add('hidden');
       endChatKeyboardState({ blur: true });
       el.chatPanel.classList.add('hidden');
-      if (el.btnWallCommit) el.btnWallCommit.classList.add('hidden');
+    } else if (viewName === 'replay') {
+      stopTurnClock();
+      el.modeBadge.textContent = '牌谱回放';
+      el.modeBadge.classList.remove('hidden');
+      endChatKeyboardState({ blur: true });
+      el.chatPanel.classList.add('hidden');
     } else if (viewName === 'table' && inReplayMode) {
       el.modeBadge.textContent = '牌局回放';
       el.modeBadge.classList.remove('hidden');
-      if (el.btnWallCommit) el.btnWallCommit.classList.add('hidden');
     } else if (viewName === 'table' && appMode === 'local') {
       el.modeBadge.textContent = '人机对战';
       el.modeBadge.classList.remove('hidden');
@@ -1124,7 +1099,7 @@
       el.modeBadge.textContent = `房间 ${onlineRoomId}`;
       el.modeBadge.classList.remove('hidden');
     }
-    if (AudioAPI) AudioAPI.setScene(viewName);
+    if (AudioAPI) AudioAPI.setScene(viewName === 'replay' ? 'hall' : viewName);
     syncBackHallButton();
   }
 
@@ -4702,10 +4677,6 @@
         lastSavedReplayId = rawState.lastRoundReplay.id;
         saveRoundToMatchStorage(rawState.lastRoundReplay);
       }
-      if (el.btnWallCommit) {
-        lastActiveCommit = rawState.wallCommitment || (rawState.lastRoundReplay && rawState.lastRoundReplay.fair ? rawState.lastRoundReplay.fair.commitment : '') || lastActiveCommit;
-        el.btnWallCommit.classList.toggle('hidden', !lastActiveCommit || inReplayMode);
-      }
       resetAssistState();
       el.waitBar.classList.add('hidden');
       el.btnTenpaiInfo.classList.add('hidden');
@@ -4733,10 +4704,6 @@
         }, 600);
       }
     } else {
-      if (el.btnWallCommit) {
-        lastActiveCommit = rawState.wallCommitment || '';
-        el.btnWallCommit.classList.toggle('hidden', !lastActiveCommit || inReplayMode);
-      }
       clearTimeout(roundModalDelayTimer);
       roundModalDelayTimer = null;
       pendingRoundModalKey = null;
@@ -5983,7 +5950,10 @@
     });
   }
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && el.voiceDebugModal && !el.voiceDebugModal.classList.contains('hidden')) {
+    if (event.key !== 'Escape') return;
+    if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
+      toggleWallOverlay(false);
+    } else if (el.voiceDebugModal && !el.voiceDebugModal.classList.contains('hidden')) {
       closeVoiceDebugModal();
     }
   });
@@ -6075,6 +6045,14 @@
   el.btnLeaveRoom.addEventListener('click', leaveOnlineRoom);
 
   el.btnBackHall.addEventListener('click', () => {
+    if (inReplayMode) {
+      exitReplayMode();
+      return;
+    }
+    if (el.replayView && !el.replayView.classList.contains('hidden')) {
+      setActiveView('hall');
+      return;
+    }
     if (appMode === 'online' && isMatchInProgress()) {
       sendAction({ type: 'auto', enabled: !onlineLastState.auto });
       return;
@@ -6180,6 +6158,13 @@
       tenpaiPinned = false;
       el.btnTenpaiInfo.classList.remove('pinned');
       el.waitBar.classList.add('hidden');
+    }
+    if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')
+      && !el.wallOverlay.contains(e.target)
+      && (!el.btnRepWall || !el.btnRepWall.contains(e.target))
+      && (!el.replayBar || !el.replayBar.contains(e.target))
+      && !e.target.closest('.seat-badge')) {
+      toggleWallOverlay(false);
     }
   });
 
@@ -6332,183 +6317,99 @@
     return true;
   }
 
-  function getCurrentRoundReplay() {
-    if (appMode === 'local' && localGame && localGame.lastRoundReplay) return localGame.lastRoundReplay;
-    if (appMode === 'online' && onlineLastState && onlineLastState.lastRoundReplay) return onlineLastState.lastRoundReplay;
-    if (latestRawState && latestRawState.lastRoundReplay) return latestRawState.lastRoundReplay;
-    return null;
+  function buildWallTileEl(uid, stateClass, isGroupEnd) {
+    const id = Math.floor(uid / 4);
+    const chip = document.createElement('div');
+    chip.className = `wall-ms-tile ${stateClass}${isGroupEnd ? ' is-group-end' : ''}`;
+    const img = document.createElement('img');
+    img.src = tileSvgSrc(id);
+    img.alt = YH.tileName(id);
+    img.decoding = 'async';
+    chip.appendChild(img);
+    return chip;
   }
 
-  function renderCheckList(container, result) {
-    if (!container) return;
-    container.innerHTML = '';
-    if (!result) return;
-    if (result.error && (!result.checks || !result.checks.length)) {
-      const div = document.createElement('div');
-      div.className = 'fair-check-item fail';
-      div.textContent = `✗ ${result.error}`;
-      container.appendChild(div);
-      return;
-    }
-    for (const c of (result.checks || [])) {
-      const row = document.createElement('div');
-      row.className = 'fair-check-item ' + (c.ok ? 'ok' : 'fail');
-      const icon = document.createElement('span');
-      icon.className = 'fair-check-icon';
-      icon.textContent = c.ok ? '✓' : '✗';
-      const body = document.createElement('div');
-      const title = document.createElement('div');
-      title.style.fontWeight = '800';
-      title.textContent = c.name;
-      const detail = document.createElement('div');
-      detail.className = 'fair-check-detail';
-      detail.textContent = c.detail || '';
-      body.appendChild(title);
-      body.appendChild(detail);
-      row.appendChild(icon);
-      row.appendChild(body);
-      container.appendChild(row);
-    }
-  }
-
-  function renderWallGrid(record, stepCtx) {
-    const container = el.wallGridContainer;
-    if (!container) return;
-    container.innerHTML = '';
+  function renderWallOverlay(record, stepCtx) {
+    if (!el.wallOverlay || !el.wallDealGrid || !el.wallLiveGrid) return;
+    el.wallDealGrid.innerHTML = '';
+    el.wallLiveGrid.innerHTML = '';
     const fair = record && (record.fair || record);
     const wall = fair && Array.isArray(fair.wall) ? fair.wall : null;
     if (!wall || wall.length !== 136) {
-      container.textContent = '该牌谱不包含完整 136 张牌山数据。';
+      el.wallDealGrid.textContent = '暂无完整牌山数据';
+      if (el.wvWallCodeVal) el.wvWallCodeVal.textContent = '';
+      if (el.wvSaltVal) el.wvSaltVal.textContent = '';
       return;
     }
 
     const dealerSeat = Number.isInteger(fair.dealerSeat) ? fair.dealerSeat : (record.dealerSeat || 0);
-    const names = Array.isArray(record.names) ? record.names : ['东家', '南家', '西家', '北家'];
     const events = Array.isArray(fair.events) ? fair.events : [];
 
-    // 按实际摸牌顺序映射每个牌山下标的摸牌者与顺序
+    // 1. 起手配牌 0..51（按每家 4 张一组视觉排布，12 张一排，当前视角淡黄色、他家灰色）
+    let dealPos = 0;
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 4; i++) {
+        const seat = (dealerSeat + i) % 4;
+        const cls = seat === replayViewSeat ? 'is-self' : 'is-drawn';
+        for (let k = 0; k < 4; k++) {
+          const uid = wall[i * 13 + round * 4 + k];
+          el.wallDealGrid.appendChild(buildWallTileEl(uid, cls, dealPos % 12 === 3 || dealPos % 12 === 7));
+          dealPos++;
+        }
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const seat = (dealerSeat + i) % 4;
+      const cls = seat === replayViewSeat ? 'is-self' : 'is-drawn';
+      el.wallDealGrid.appendChild(buildWallTileEl(wall[i * 13 + 12], cls, false));
+      dealPos++;
+    }
+
+    // 2. 摸牌牌山 52..135（12 张一排，4 张一小组留微距；未摸纯白、他家已摸灰、自己已摸淡黄）
     const drawInfo = new Map();
     let head = 52;
     let tail = 135;
-    let drawSeq = 1;
     for (const ev of events) {
       if (ev.type === 'draw') {
         const idx = ev.fromRinshan ? tail-- : head++;
-        drawInfo.set(idx, { seat: ev.seat, fromRinshan: !!ev.fromRinshan, seq: drawSeq++ });
+        drawInfo.set(idx, { seat: ev.seat, fromRinshan: !!ev.fromRinshan });
       }
     }
-
     const curHead = stepCtx && Number.isInteger(stepCtx.wallPtrHead) ? stepCtx.wallPtrHead : head;
     const curTail = stepCtx && Number.isInteger(stepCtx.wallPtrTail) ? stepCtx.wallPtrTail : tail;
-    const lastHeadIdx = curHead > 52 ? curHead - 1 : -1;
-    const lastTailIdx = curTail < 135 ? curTail + 1 : -1;
 
-    // 1. 起手配牌 0..51
-    const dealSec = document.createElement('div');
-    dealSec.className = 'wall-section-box';
-    const dealTitle = document.createElement('div');
-    dealTitle.className = 'wall-section-title';
-    dealTitle.textContent = '起手配牌（第 1–52 张，按庄家逆时针发牌）';
-    dealSec.appendChild(dealTitle);
-
-    for (let i = 0; i < 4; i++) {
-      const seat = (dealerSeat + i) % 4;
-      const row = document.createElement('div');
-      row.className = 'wall-deal-row';
-      const lbl = document.createElement('span');
-      lbl.className = 'wall-deal-seat';
-      lbl.textContent = `${WINDS[seat]} · ${names[seat] || ''}`;
-      const tilesRow = document.createElement('div');
-      tilesRow.className = 'wall-tile-row';
-      for (let k = i * 13; k < (i + 1) * 13; k++) {
-        const uid = wall[k];
-        const id = Math.floor(uid / 4);
-        const chip = document.createElement('div');
-        chip.className = 'wall-tile-chip is-drawn';
-        chip.title = `#${k + 1} ${YH.tileName(id)} (uid=${uid})`;
-        const img = document.createElement('img');
-        img.src = tileSvgSrc(id);
-        img.alt = YH.tileName(id);
-        chip.appendChild(img);
-        tilesRow.appendChild(chip);
-      }
-      row.appendChild(lbl);
-      row.appendChild(tilesRow);
-      dealSec.appendChild(row);
-    }
-    container.appendChild(dealSec);
-
-    // 2. 摸牌牌山 52..135
-    const liveSec = document.createElement('div');
-    liveSec.className = 'wall-section-box';
-    const liveTitle = document.createElement('div');
-    liveTitle.className = 'wall-section-title';
-    liveTitle.textContent = '摸牌牌山（第 53–136 张，顺摸 / 末尾红框为杠后倒摸岭上牌）';
-    liveSec.appendChild(liveTitle);
-
-    const grid = document.createElement('div');
-    grid.className = 'wall-live-grid';
     for (let idx = 52; idx < 136; idx++) {
-      const uid = wall[idx];
-      const id = Math.floor(uid / 4);
+      const pos = idx - 52;
       const info = drawInfo.get(idx);
       const drawnAtStep = idx < curHead || idx > curTail;
-      const chip = document.createElement('div');
-      chip.className = 'wall-tile-chip';
-      if (info && info.fromRinshan) chip.classList.add('is-rinshan');
-      if (drawnAtStep) chip.classList.add('is-drawn');
-      else chip.classList.add('is-remain');
-      if (stepCtx && (idx === lastHeadIdx || idx === lastTailIdx)) chip.classList.add('is-current');
-      chip.title = `#${idx + 1} ${YH.tileName(id)}${info ? `（${info.fromRinshan ? '岭上·' : ''}${WINDS[info.seat]} 第${info.seq}摸）` : '（未摸）'}`;
-
-      const img = document.createElement('img');
-      img.src = tileSvgSrc(id);
-      img.alt = YH.tileName(id);
-      chip.appendChild(img);
-
-      if (info && drawnAtStep) {
-        const badge = document.createElement('span');
-        badge.className = 'wall-tile-badge';
-        badge.textContent = info.fromRinshan ? '杠' : WINDS[info.seat];
-        chip.appendChild(badge);
-      }
-
-      const num = document.createElement('span');
-      num.className = 'wall-tile-idx';
-      num.textContent = String(idx + 1);
-      chip.appendChild(num);
-      grid.appendChild(chip);
+      const cls = drawnAtStep
+        ? (info && info.seat === replayViewSeat ? 'is-self' : 'is-drawn')
+        : 'is-remain';
+      el.wallLiveGrid.appendChild(buildWallTileEl(wall[idx], cls, pos % 12 === 3 || pos % 12 === 7));
     }
-    liveSec.appendChild(grid);
-    container.appendChild(liveSec);
+
+    // 3. 极简两栏校验码（牌山代码 / 盐字符串）
+    if (el.wvWallCodeVal) {
+      el.wvWallCodeVal.textContent = fair.wallCode || (FairAPI ? FairAPI.wallToMpsz(wall) : '');
+    }
+    if (el.wvSaltVal) {
+      el.wvSaltVal.textContent = fair.salt || '';
+    }
   }
 
-  function runWallModalVerify() {
-    if (!wallModalRecord || !FairAPI) return;
-    const expected = el.verifyExpectedHashInput ? el.verifyExpectedHashInput.value : '';
-    const res = FairAPI.verifyRecord(wallModalRecord, expected);
-    renderCheckList(el.wallVerifyResults, res);
-  }
-
-  function openWallVerifyModal(record, stepCtx = null) {
-    if (!record || !el.wallVerifyModal) {
-      showToast('暂无可查看的牌山记录');
-      return;
+  function toggleWallOverlay(forceState) {
+    if (!el.wallOverlay) return;
+    const willOpen = typeof forceState === 'boolean'
+      ? forceState
+      : el.wallOverlay.classList.contains('hidden');
+    if (willOpen) {
+      if (!replayRecord) return;
+      renderWallOverlay(replayRecord, replayRecord.steps[replayStepIdx] || null);
+      el.wallOverlay.classList.remove('hidden');
+    } else {
+      el.wallOverlay.classList.add('hidden');
     }
-    wallModalRecord = record;
-    const fair = record.fair || record;
-    el.wallVerifyBadge.textContent = stepCtx
-      ? `第 ${stepCtx.seq} 步 · 余 ${stepCtx.wallRemain} 张`
-      : `${record.roundLabel || '本局'} · 136 张`;
-    if (el.wvCommitVal) el.wvCommitVal.textContent = fair.commitment || '(无)';
-    if (el.wvWallCodeVal) el.wvWallCodeVal.textContent = fair.wallCode || (FairAPI && Array.isArray(fair.wall) ? FairAPI.wallToMpsz(fair.wall) : '');
-    if (el.wvSaltVal) el.wvSaltVal.textContent = fair.salt || '(无)';
-    if (el.wvSeedVal) el.wvSeedVal.textContent = fair.seed || '(无)';
-    if (el.verifyExpectedHashInput) el.verifyExpectedHashInput.value = '';
-    if (el.btnWallToReplay) el.btnWallToReplay.classList.toggle('hidden', inReplayMode || appMode !== 'hall' || !Array.isArray(record.steps) || !record.steps.length);
-    renderWallGrid(record, stepCtx);
-    runWallModalVerify();
-    el.wallVerifyModal.classList.remove('hidden');
+    if (el.btnRepWall) el.btnRepWall.setAttribute('aria-pressed', String(willOpen));
   }
 
   function exportReplayJson(record) {
@@ -6573,8 +6474,8 @@
       acts.className = 'replay-item-actions';
 
       const bPlayAll = document.createElement('button');
-      bPlayAll.type = 'button'; bPlayAll.className = 'rep-chip rep-chip-accent'; bPlayAll.textContent = '全场回放';
-      bPlayAll.addEventListener('click', () => enterReplayMode(match, 0, { view: el.tableView.classList.contains('hidden') ? 'hall' : 'table', fromHub: true }));
+      bPlayAll.type = 'button'; bPlayAll.className = 'rep-chip rep-chip-accent'; bPlayAll.textContent = '查看回放';
+      bPlayAll.addEventListener('click', () => enterReplayMode(match, 0, { view: 'replay' }));
 
       const bToggle = document.createElement('button');
       bToggle.type = 'button'; bToggle.className = 'rep-chip'; bToggle.textContent = `小局 (${rounds.length}) ${isExpanded ? '▴' : '▾'}`;
@@ -6619,12 +6520,8 @@
           rActs.className = 'replay-item-actions';
           const rbPlay = document.createElement('button');
           rbPlay.type = 'button'; rbPlay.className = 'rep-chip rep-chip-accent'; rbPlay.textContent = '回放';
-          rbPlay.addEventListener('click', () => enterReplayMode(match, rIdx, { view: el.tableView.classList.contains('hidden') ? 'hall' : 'table', fromHub: true }));
-          const rbWall = document.createElement('button');
-          rbWall.type = 'button'; rbWall.className = 'rep-chip'; rbWall.textContent = '牌山校验';
-          rbWall.addEventListener('click', () => openWallVerifyModal(rec, null));
+          rbPlay.addEventListener('click', () => enterReplayMode(match, rIdx, { view: 'replay' }));
           rActs.appendChild(rbPlay);
-          rActs.appendChild(rbWall);
           row.appendChild(rInfo);
           row.appendChild(rActs);
           rList.appendChild(row);
@@ -6636,26 +6533,16 @@
     });
   }
 
-  function openReplayHubModal(defaultTab = 'list') {
-    if (!el.replayHubModal) return;
-    switchHubTab(defaultTab);
+  function openReplayPage() {
     renderReplayList();
-    el.replayHubModal.classList.remove('hidden');
-  }
-
-  function switchHubTab(tab) {
-    const isList = tab !== 'manual';
-    if (el.tabReplayList) el.tabReplayList.classList.toggle('active', isList);
-    if (el.tabManualVerify) el.tabManualVerify.classList.toggle('active', !isList);
-    if (el.paneReplayList) el.paneReplayList.classList.toggle('hidden', !isList);
-    if (el.paneManualVerify) el.paneManualVerify.classList.toggle('hidden', isList);
+    setActiveView('replay');
   }
 
   function importReplayJsonText(text) {
     try {
       const obj = JSON.parse(String(text || '').trim());
       if (!obj || typeof obj !== 'object') {
-        showToast('JSON 格式不合法，缺少牌谱/牌山数据');
+        showToast('JSON 格式不合法，缺少牌谱数据');
         return;
       }
       const match = normalizeToMatch(obj);
@@ -6664,11 +6551,8 @@
         expandedMatchIds.add(match.id);
         renderReplayList();
         showToast(`已导入场次（共 ${match.rounds.length} 局）`);
-      } else if (obj.fair || obj.wall) {
-        openWallVerifyModal(obj, null);
-        showToast('已加载牌山数据并完成校验');
       } else {
-        showToast('JSON 格式不合法，缺少牌谱/牌山数据');
+        showToast('JSON 格式不合法，缺少牌谱数据');
       }
     } catch (_) {
       showToast('JSON 解析失败，请检查内容');
@@ -7162,6 +7046,9 @@
     el.btnRepPrev.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, -1) < 0;
     el.btnRepNext.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, 1) < 0;
     syncReplayControlsUI();
+    if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
+      renderWallOverlay(replayRecord, step);
+    }
   }
 
   function selectReplayRound(idx, stepIdx = 0) {
@@ -7226,8 +7113,7 @@
     replayViewSeat = 0;
     replayToolbarOn = true;
 
-    el.replayHubModal.classList.add('hidden');
-    el.wallVerifyModal.classList.add('hidden');
+    toggleWallOverlay(false);
     el.roundModal.classList.add('hidden');
     el.actionBar.classList.add('hidden');
     el.waitBar.classList.add('hidden');
@@ -7255,6 +7141,7 @@
 
   function exitReplayMode() {
     stopReplayPlayback();
+    toggleWallOverlay(false);
     inReplayMode = false;
     replayMatch = null;
     replayRecord = null;
@@ -7286,6 +7173,8 @@
       if (replayReturnCtx.hadRoundModal && latestRawState.phase === 'ROUND_END') {
         renderRoundModal(latestRawState);
       }
+    } else if (replayReturnCtx && replayReturnCtx.view === 'replay') {
+      openReplayPage();
     } else {
       setActiveView('hall');
     }
@@ -7294,22 +7183,9 @@
 
   /* ------------------------ 初始化 ------------------------ */
 
-  // 校验码、牌谱中心、牌山校验、回放控制绑定
-  if (el.btnWallCommit) {
-    el.btnWallCommit.addEventListener('click', () => {
-      const hash = lastActiveCommit || (latestRawState && latestRawState.wallCommitment) || '';
-      if (!hash) return showToast('暂无本局校验码');
-      el.commitModalHash.textContent = hash;
-      el.commitModal.classList.remove('hidden');
-    });
-  }
-  if (el.btnCloseCommit) el.btnCloseCommit.addEventListener('click', () => el.commitModal.classList.add('hidden'));
-  if (el.btnCopyCommit) el.btnCopyCommit.addEventListener('click', () => copyPlainText(el.commitModalHash.textContent, '已复制开局校验码'));
-
-  if (el.btnHallReplays) el.btnHallReplays.addEventListener('click', () => openReplayHubModal('list'));
-  if (el.btnCloseReplayHub) el.btnCloseReplayHub.addEventListener('click', () => el.replayHubModal.classList.add('hidden'));
-  if (el.tabReplayList) el.tabReplayList.addEventListener('click', () => switchHubTab('list'));
-  if (el.tabManualVerify) el.tabManualVerify.addEventListener('click', () => switchHubTab('manual'));
+  // 牌谱回放全屏页面、牌山浮层、回放控制绑定
+  if (el.btnHallReplays) el.btnHallReplays.addEventListener('click', openReplayPage);
+  if (el.btnReplayBackHall) el.btnReplayBackHall.addEventListener('click', () => setActiveView('hall'));
 
   if (el.btnImportReplayFile && el.replayFileInput) {
     el.btnImportReplayFile.addEventListener('click', () => el.replayFileInput.click());
@@ -7332,35 +7208,10 @@
       el.pasteImportBox.classList.add('hidden');
     });
   }
-  if (el.btnRunManualVerify) {
-    el.btnRunManualVerify.addEventListener('click', () => {
-      if (!FairAPI) return;
-      const res = FairAPI.verifyWallCodeOnly(el.mvWallCodeInput.value, el.mvSaltInput.value, el.mvCommitInput.value);
-      renderCheckList(el.manualVerifyResults, res);
-    });
-  }
 
-  if (el.btnRoundWall) {
-    el.btnRoundWall.addEventListener('click', () => {
-      const rec = getCurrentRoundReplay();
-      if (!rec) return showToast('本局牌山尚未生成');
-      openWallVerifyModal(rec, null);
-    });
-  }
-
-  if (el.btnCloseWallVerify) el.btnCloseWallVerify.addEventListener('click', () => el.wallVerifyModal.classList.add('hidden'));
-  if (el.btnWallVerifyOk) el.btnWallVerifyOk.addEventListener('click', () => el.wallVerifyModal.classList.add('hidden'));
-  if (el.btnReVerifyWall) el.btnReVerifyWall.addEventListener('click', runWallModalVerify);
-  if (el.btnCopyWvCommit) el.btnCopyWvCommit.addEventListener('click', () => copyPlainText(el.wvCommitVal.textContent, '已复制开局承诺码'));
-  if (el.btnCopyWvWallCode) el.btnCopyWvWallCode.addEventListener('click', () => copyPlainText(el.wvWallCodeVal.textContent, '已复制牌山明文码'));
-  if (el.btnCopyWvSalt) el.btnCopyWvSalt.addEventListener('click', () => copyPlainText(el.wvSaltVal.textContent, '已复制盐值'));
-  if (el.btnCopyWvSeed) el.btnCopyWvSeed.addEventListener('click', () => copyPlainText(el.wvSeedVal.textContent, '已复制洗牌种子'));
-  if (el.btnExportReplayJson) el.btnExportReplayJson.addEventListener('click', () => exportReplayJson(wallModalRecord));
-  if (el.btnWallToReplay) {
-    el.btnWallToReplay.addEventListener('click', () => {
-      if (wallModalRecord) enterReplayMode(wallModalRecord, 0, { view: 'hall' });
-    });
-  }
+  if (el.btnCloseWallOverlay) el.btnCloseWallOverlay.addEventListener('click', () => toggleWallOverlay(false));
+  if (el.wvWallCodeVal) el.wvWallCodeVal.addEventListener('click', () => copyPlainText(el.wvWallCodeVal.textContent, '已复制牌山代码'));
+  if (el.wvSaltVal) el.wvSaltVal.addEventListener('click', () => copyPlainText(el.wvSaltVal.textContent, '已复制盐字符串'));
 
   if (el.btnRepWrenchTab && el.repWrenchDrawer) {
     el.btnRepWrenchTab.addEventListener('click', () => {
@@ -7449,11 +7300,7 @@
     });
   }
   if (el.btnRepWall) {
-    el.btnRepWall.addEventListener('click', () => {
-      if (!replayRecord) return;
-      const step = replayRecord.steps[replayStepIdx] || null;
-      openWallVerifyModal(replayRecord, step);
-    });
+    el.btnRepWall.addEventListener('click', () => toggleWallOverlay());
   }
   if (el.btnRepExit) el.btnRepExit.addEventListener('click', exitReplayMode);
 
