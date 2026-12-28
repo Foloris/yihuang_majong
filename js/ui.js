@@ -124,6 +124,18 @@
     return `./img/tiles/${HONOR_FILES[id - 27] || 'Front'}.svg`;
   }
 
+  const preloadedTileImages = [];
+  function preloadAllTiles() {
+    if (preloadedTileImages.length) return;
+    for (let id = 0; id < 34; id++) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = tileSvgSrc(id);
+      if (typeof img.decode === 'function') img.decode().catch(() => {});
+      preloadedTileImages.push(img);
+    }
+  }
+
   function getOrCreateClientId() {
     try {
       let cid = localStorage.getItem(CLIENT_ID_KEY);
@@ -309,6 +321,12 @@
     btnRepOptNames: document.getElementById('btnRepOptNames'),
     btnRepToolbarToggle: document.getElementById('btnRepToolbarToggle'),
     repRightStack: document.getElementById('repRightStack'),
+    repDiffNav: document.getElementById('repDiffNav'),
+    repRatings: document.getElementById('repRatings'),
+    repMatchRate: document.getElementById('repMatchRate'),
+    repRoundRate: document.getElementById('repRoundRate'),
+    btnRepPrevDiff: document.getElementById('btnRepPrevDiff'),
+    btnRepNextDiff: document.getElementById('btnRepNextDiff'),
     btnRepTenpaiToggle: document.getElementById('btnRepTenpaiToggle'),
     replayAdvice: document.getElementById('replayAdvice'),
     btnRepMaka: document.getElementById('btnRepMaka'),
@@ -592,6 +610,7 @@
     const effective = (cfg.matStyle === 'custom' && customUrl) ? 'custom' : (VALID_MATS.includes(cfg.matStyle) && cfg.matStyle !== 'custom' ? cfg.matStyle : 'indigo');
     el.mahjongTable.dataset.mat = effective;
     el.mahjongTable.dataset.matFit = cfg.matFit || 'cover';
+    el.mahjongTable.dataset.matBlur = (effective === 'custom' && Number(cfg.matBlur) > 0) ? '1' : '0';
 
     if (effective === 'custom' && customUrl) {
       const bgCss = `url("${customUrl}")`;
@@ -729,20 +748,72 @@
     }
   }
 
-  function enterLandscapeFullscreen() {
-    const reqFs = !document.fullscreenElement && document.documentElement.requestFullscreen
-      ? document.documentElement.requestFullscreen().catch(() => {})
-      : Promise.resolve();
-    reqFs.finally(() => {
-      if (screen.orientation && typeof screen.orientation.lock === 'function') {
-        screen.orientation.lock('landscape').catch(() => {
-          showToast('已请求横屏全屏；若系统锁定竖屏请旋转手机', 2600);
-        });
-      } else {
-        showToast('已请求全屏；若未横屏请解锁并旋转手机', 2600);
-      }
-    });
+  const fullscreenButton = document.getElementById('btnQuickFullscreen');
+  const fullscreenHelp = document.getElementById('fullscreenHelp');
+  const fullscreenUrl = document.getElementById('fullscreenUrl');
+  const dismissHelp = document.getElementById('dismissFullscreenHelp');
+  const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const installed = () => navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
+  function syncFullscreen() {
+    const on = isFullscreen();
+    fullscreenButton.classList.toggle('hidden', on || installed());
+    el.btnFullscreen.textContent = on ? '退出全屏' : '全屏';
+    if (on) fullscreenHelp.classList.add('hidden');
   }
+
+  function explainFullscreen() {
+    if (isFullscreen()) return;
+    fullscreenUrl.value = location.href;
+    fullscreenHelp.classList.remove('hidden');
+    dismissHelp.focus();
+  }
+
+  async function enterLandscapeFullscreen() {
+    const root = document.documentElement;
+    try {
+      if (!isFullscreen()) {
+        if (root.requestFullscreen) await root.requestFullscreen({navigationUI: 'hide'});
+        else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+        else return explainFullscreen();
+      }
+      if (!isFullscreen()) {
+        // 部分 WebView 接口没有返回 Promise，等待宿主更新全屏状态。
+        setTimeout(explainFullscreen, 900);
+        return;
+      }
+      syncFullscreen();
+      if (matchMedia('(pointer: coarse)').matches || isAutoLandscapeRotated()) tryAutoLockLandscape();
+    } catch {
+      explainFullscreen();
+    }
+  }
+
+  document.addEventListener('fullscreenchange', syncFullscreen);
+  document.addEventListener('webkitfullscreenchange', syncFullscreen);
+  fullscreenButton.addEventListener('click', enterLandscapeFullscreen);
+  function closeFullscreenHelp() {
+    fullscreenHelp.classList.add('hidden');
+    if (fullscreenButton.offsetWidth) fullscreenButton.focus();
+  }
+  dismissHelp.addEventListener('click', closeFullscreenHelp);
+  fullscreenHelp.addEventListener('click', event => {
+    if (event.target === fullscreenHelp) closeFullscreenHelp();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !fullscreenHelp.classList.contains('hidden')) closeFullscreenHelp();
+  });
+  document.getElementById('copyFullscreenUrl').addEventListener('click', async () => {
+    fullscreenUrl.select();
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(fullscreenUrl.value);
+      else if (!document.execCommand('copy')) throw Error('copy unavailable');
+      showToast('链接已复制');
+    } catch {
+      showToast('请长按链接手动复制');
+    }
+  });
+  syncFullscreen();
 
   const settingsMenu = document.getElementById('settingsMenu');
   document.addEventListener('click', event => {
@@ -2084,11 +2155,77 @@
 
   /* ------------------------ 牌河渲染（牌头朝中心） ------------------------ */
 
+  function createRiverCell(t, ori, latestDiscardUid) {
+    const cell = document.createElement('div');
+    cell.className = `rv-cell ${ori.normalBox}`;
+    cell.dataset.tileUid = String(t.uid);
+    if (latestDiscardUid !== null && t.uid === latestDiscardUid) {
+      cell.classList.add('rv-latest');
+    }
+    if (activeDiscardAnims.has(t.uid)) {
+      cell.classList.add('rv-anim-hidden');
+    }
+    const inner = document.createElement('div');
+    inner.className = `rv-tile ${ori.normalRot}`;
+    inner.dataset.tileId = String(t.id);
+    const img = document.createElement('img');
+    img.decoding = 'async';
+    img.src = tileSvgSrc(t.id);
+    img.alt = YH.tileName(t.id);
+    img.draggable = false;
+    inner.appendChild(img);
+    cell.appendChild(inner);
+    return cell;
+  }
+
+  function syncRiverCellStates(container, latestDiscardUid) {
+    const cells = container.querySelectorAll('.rv-cell');
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      const uid = Number(cell.dataset.tileUid);
+      cell.classList.toggle('rv-latest', latestDiscardUid !== null && uid === latestDiscardUid);
+      cell.classList.toggle('rv-anim-hidden', activeDiscardAnims.has(uid));
+    }
+  }
+
   function renderRiver(container, discards, relSeat, latestDiscardUid) {
-    container.innerHTML = '';
     const ori = ORIENT[relSeat];
     const visible = (discards || []).filter(d => !d.called);
+    const uids = visible.map(e => e.tile.uid);
+    const sig = uids.join(',');
 
+    // 快速路径 1：牌河牌序未变化，仅同步高亮与动画隐藏状态，避免重建 <img>
+    if (container._riverRel === relSeat && container._riverSig === sig) {
+      syncRiverCellStates(container, latestDiscardUid);
+      return;
+    }
+
+    // 快速路径 2：仅在末尾新增 1 张牌，增量追加节点
+    const prevUids = container._riverUids;
+    if (container._riverRel === relSeat && Array.isArray(prevUids) && uids.length === prevUids.length + 1) {
+      let prefixMatch = true;
+      for (let i = 0; i < prevUids.length; i++) {
+        if (prevUids[i] !== uids[i]) { prefixMatch = false; break; }
+      }
+      if (prefixMatch) {
+        syncRiverCellStates(container, latestDiscardUid);
+        const prevLen = prevUids.length;
+        const rowIdx = prevLen < 6 ? 0 : (prevLen < 12 ? 1 : 2);
+        let line = container.children[rowIdx];
+        if (!line) {
+          line = document.createElement('div');
+          line.className = 'river-line';
+          container.appendChild(line);
+        }
+        line.appendChild(createRiverCell(visible[prevLen].tile, ori, latestDiscardUid));
+        container._riverUids = uids;
+        container._riverSig = sig;
+        return;
+      }
+    }
+
+    // 兜底重建（新局 / 被鸣走 / 回放跳转 / 切换视角）
+    container.innerHTML = '';
     // 雀魂 / 天凤标准 3 排牌河：前两排各 6 张，第 13 张起全部排在第 3 排并向外侧自然延展，永不出现第 4 排挤压手牌
     const rows = [];
     if (visible.length > 0) rows.push(visible.slice(0, 6));
@@ -2099,29 +2236,13 @@
       const line = document.createElement('div');
       line.className = 'river-line';
       for (const entry of rowEntries) {
-        const t = entry.tile;
-        const cell = document.createElement('div');
-        cell.className = `rv-cell ${ori.normalBox}`;
-        cell.dataset.tileUid = String(t.uid);
-        if (latestDiscardUid !== null && t.uid === latestDiscardUid) {
-          cell.classList.add('rv-latest');
-        }
-        if (activeDiscardAnims.has(t.uid)) {
-          cell.classList.add('rv-anim-hidden');
-        }
-        const inner = document.createElement('div');
-        inner.className = `rv-tile ${ori.normalRot}`;
-        inner.dataset.tileId = String(t.id);
-        const img = document.createElement('img');
-        img.src = tileSvgSrc(t.id);
-        img.alt = YH.tileName(t.id);
-        img.draggable = false;
-        inner.appendChild(img);
-        cell.appendChild(inner);
-        line.appendChild(cell);
+        line.appendChild(createRiverCell(entry.tile, ori, latestDiscardUid));
       }
       container.appendChild(line);
     }
+    container._riverRel = relSeat;
+    container._riverUids = uids;
+    container._riverSig = sig;
   }
 
   /* ------------------------ 三方连续笔直 3D 立体牌墙（零锯齿 / 零缝隙） ------------------------ */
@@ -3044,6 +3165,11 @@
         scoreMergeTimers[i] = null;
       }
       if (el.seatBadgeDeltaHosts[i]) el.seatBadgeDeltaHosts[i].innerHTML = '';
+      if (el.rivers[i]) {
+        el.rivers[i]._riverRel = null;
+        el.rivers[i]._riverUids = null;
+        el.rivers[i]._riverSig = null;
+      }
     }
     clearAutoAssistTimer();
     lastAutoAssistKey = null;
@@ -4549,15 +4675,13 @@
     }
   });
 
-  el.btnFullscreen.addEventListener('click', () => {
-    if (!document.fullscreenElement) {
-      if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
-        enterLandscapeFullscreen();
-      } else {
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      }
-    } else {
-      document.exitFullscreen?.().catch(() => {});
+  el.btnFullscreen.addEventListener('click', async () => {
+    if (!isFullscreen()) return enterLandscapeFullscreen();
+    try {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else document.webkitExitFullscreen();
+    } catch {
+      showToast('请使用系统返回键退出全屏');
     }
   });
 
@@ -5278,6 +5402,91 @@
   }
 
   const REPLAY_MIN_PROBABILITY = 0.05;
+  // 同一帧只有一位行动者，切换视角只影响选帧，不改变该帧推理。
+  const replayOptionsCache = new WeakMap();
+
+  function optionsForStep(record, step, state) {
+    if (!replayOptionsCache.has(step)) {
+      const snapshot = state || buildReplayState(record, step);
+      replayOptionsCache.set(step, window.YihuangPolicy.replayOptions(replayModel, snapshot));
+    }
+    return replayOptionsCache.get(step);
+  }
+
+  function replayDiscardUid(next, seat) {
+    if (next?.kind !== 'discard' || next.seat !== seat || next.lastDiscard?.seat !== seat) return null;
+    return Number.isInteger(next.lastDiscard.uid) ? next.lastDiscard.uid : null;
+  }
+
+  // 评分和差异导航共用同一份结果。整场按出牌次数累加，不平均各局百分比。
+  const replayReviews = new WeakMap();
+
+  function reviewForSeat(match, seat) {
+    if (!replayReviews.has(match)) replayReviews.set(match, new Map());
+    const reviews = replayReviews.get(match);
+    if (reviews.has(seat)) return reviews.get(seat);
+    const review = {total: 0, matched: 0, rounds: [], differences: []};
+    match.rounds.forEach((record, round) => {
+      const stats = {total: 0, matched: 0};
+      const steps = record.steps;
+      for (let index = 0; index < steps.length - 1; index++) {
+        const step = steps[index];
+        if (!isViewTurnStep(step, seat) || step.currentSeat !== seat || step.phase === 'ROUND_END') continue;
+        const uid = replayDiscardUid(steps[index + 1], seat);
+        if (uid === null || !step.players?.[seat]?.h?.includes(uid)) continue;
+        const best = optionsForStep(record, step)[0]?.action;
+        if (!best) continue;
+        stats.total++;
+        if (best.type === 'discard' && best.tileId === uidToObj(uid).id) {
+          stats.matched++;
+        } else {
+          review.differences.push({round, index, jun: getStepJun(step)});
+        }
+      }
+      review.rounds.push(stats);
+      review.total += stats.total;
+      review.matched += stats.matched;
+    });
+    reviews.set(seat, review);
+    return review;
+  }
+
+  function findReplayDifference(delta) {
+    const {differences} = reviewForSeat(replayMatch, replayViewSeat);
+    const distance = d => d.round - replayRoundIdx || d.index - replayStepIdx;
+    return delta > 0 ? differences.find(d => distance(d) > 0) : differences.findLast(d => distance(d) < 0);
+  }
+
+  function renderReplayRatings(review) {
+    const round = review.rounds[replayRoundIdx];
+    const rate = s => s.total ? (100 * s.matched / s.total).toFixed(1) + '%' : '—';
+    const count = s => s.total ? s.matched + '/' + s.total : '无有效出牌';
+    el.repMatchRate.textContent = rate(review);
+    el.repRoundRate.textContent = rate(round);
+    el.repRatings.title = `AI 出牌一致率 · 全场 ${count(review)} · 本局 ${count(round)}`;
+    el.repRatings.setAttribute('aria-label', `全场评分 ${rate(review)}，本局评分 ${rate(round)}，${el.repRatings.title}`);
+  }
+
+  function syncReplayDifferences() {
+    const active = replayAdviceOn && replayModel && window.YihuangPolicy;
+    el.repDiffNav.classList.toggle('hidden', !active);
+    el.repRatings.classList.toggle('hidden', !active);
+    if (!active) return;
+    renderReplayRatings(reviewForSeat(replayMatch, replayViewSeat));
+    for (const [button, delta] of [[el.btnRepPrevDiff, -1], [el.btnRepNextDiff, 1]]) {
+      const target = findReplayDifference(delta);
+      button.disabled = !target;
+      button.title = target
+        ? (replayMatch.rounds[target.round].roundLabel || `第 ${target.round + 1} 局`) + ` · ${target.jun} 巡`
+        : (delta < 0 ? '之前没有出牌差异' : '之后没有出牌差异');
+    }
+  }
+
+  function jumpReplayDifference(delta) {
+    if (!inReplayMode || !replayAdviceOn || !replayModel) return;
+    const target = findReplayDifference(delta);
+    if (target) selectReplayRound(target.round, target.index);
+  }
 
   function clearReplayChoices() {
     el.mahjongTable.querySelectorAll('.is-ai-choice').forEach(t => t.classList.remove('is-ai-choice'));
@@ -5290,9 +5499,9 @@
 
   function markReplayDiscards(handNodes, options, nextStep) {
     // 只用紧接的同家弃牌做事后标记，下一帧不参与模型推理。
-    const playedUid = nextStep?.kind === 'discard' && nextStep.seat === replayViewSeat
-      ? nextStep.lastDiscard?.uid : null;
-    const played = Array.from(handNodes).find(node => Number(node.dataset.tileUid) === playedUid);
+    const playedUid = replayDiscardUid(nextStep, replayViewSeat);
+    const byUid = new Map(Array.from(handNodes, node => [Number(node.dataset.tileUid), node]));
+    const played = byUid.get(playedUid);
     const addTag = (node, cls, text, description) => {
       const tag = document.createElement('span');
       tag.className = cls;
@@ -5306,7 +5515,7 @@
       if (action.type !== 'discard' || probability < REPLAY_MIN_PROBABILITY) continue;
       // 同种牌只有一个概率，实际也打这种牌时把两个标签对齐到同一张。
       const node = played && Number(played.dataset.tileId) === action.tileId
-        ? played : Array.from(handNodes).find(t => Number(t.dataset.tileUid) === action.tileUid);
+        ? played : byUid.get(action.tileUid);
       if (!node) continue;
       const best = action === options[0].action;
       const pct = Math.round(probability * 100) + '%';
@@ -5337,7 +5546,7 @@
       el.replayAdvice.textContent = 'AI · 模型加载中';
       return;
     }
-    const options = window.YihuangPolicy.replayOptions(replayModel, state);
+    const options = optionsForStep(replayRecord, step, state);
     const action = options[0]?.action;
     if (!action) { el.replayAdvice.textContent = 'AI · 牌谱不完整'; return; }
     const verb = {tsumo: '自摸', ankan: '暗杠', kakan: '补杠', discard: '打'}[action.type];
@@ -5354,18 +5563,13 @@
     }
   }
 
-  function renderReplayStep(idx) {
-    if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
-    const maxIdx = replayRecord.steps.length - 1;
-    replayStepIdx = Math.max(0, Math.min(maxIdx, idx));
-    const step = replayRecord.steps[replayStepIdx];
-    const names = Array.isArray(replayRecord.names) ? replayRecord.names : ['东家', '南家', '西家', '北家'];
-
-    const fakeState = {
+  function buildReplayState(record, step) {
+    const names = Array.isArray(record.names) ? record.names : ['东家', '南家', '西家', '北家'];
+    return {
       viewerSeat: replayViewSeat,
-      roundLabel: replayRecord.roundLabel || '回放',
+      roundLabel: record.roundLabel || '回放',
       wallRemain: step.wallRemain,
-      dealerSeat: replayRecord.dealerSeat || 0,
+      dealerSeat: record.dealerSeat || 0,
       currentSeat: step.currentSeat,
       mustDiscardAfterPon: step.kind === 'pon',
       phase: step.phase === 'ROUND_END' ? 'ROUND_END' : 'TURN',
@@ -5392,7 +5596,14 @@
       turnActions: null,
       callOptions: null
     };
+  }
 
+  function renderReplayStep(idx) {
+    if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
+    const maxIdx = replayRecord.steps.length - 1;
+    replayStepIdx = Math.max(0, Math.min(maxIdx, idx));
+    const step = replayRecord.steps[replayStepIdx];
+    const fakeState = buildReplayState(replayRecord, step);
     renderConsoleAndBadges(fakeState);
     // 回放中底部手牌不可点击出牌
     renderOwnHand(Object.assign({}, fakeState, { auto: true }));
@@ -5424,6 +5635,7 @@
 
     renderReplayTenpaiBoxes(fakeState);
     renderReplayAdvice(fakeState, step);
+    syncReplayDifferences();
 
     if (replayAnim && step.splash && step.splash.label) {
       showCallSplash(step.splash.label, step.splash.kind || 'call', 750, step.splash.seat);
@@ -5444,15 +5656,14 @@
     syncReplayControlsUI();
   }
 
-  function selectReplayRound(idx) {
+  function selectReplayRound(idx, stepIdx = 0) {
     if (!replayMatch || !Array.isArray(replayMatch.rounds) || !replayMatch.rounds.length) return;
     const clamped = Math.max(0, Math.min(replayMatch.rounds.length - 1, idx));
     stopReplayPlayback();
     replayRoundIdx = clamped;
     replayRecord = replayMatch.rounds[clamped];
-    replayStepIdx = 0;
     resetTableAnimState();
-    renderReplayStep(0);
+    renderReplayStep(stepIdx);
   }
 
   function jumpReplayJun(delta) {
@@ -5539,6 +5750,7 @@
     replayRecord = null;
     replayRoundIdx = 0;
     clearReplayChoices();
+    el.repRatings.classList.add('hidden');
     applyReplayRonDangerTint(null);
     if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
     el.mahjongTable.classList.remove('is-replay-mode', 'hide-rep-names');
@@ -5707,6 +5919,9 @@
     });
   }
 
+  el.repRatings.addEventListener('click', () => showToast(el.repRatings.title, 3000));
+  el.btnRepPrevDiff.addEventListener('click', () => jumpReplayDifference(-1));
+  el.btnRepNextDiff.addEventListener('click', () => jumpReplayDifference(1));
   if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => selectReplayRound(replayRoundIdx - 1));
   if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => selectReplayRound(replayRoundIdx + 1));
   if (el.repRoundSelect) el.repRoundSelect.addEventListener('change', () => selectReplayRound(Number(el.repRoundSelect.value) || 0));
@@ -5733,6 +5948,7 @@
   if (el.btnRepExit) el.btnRepExit.addEventListener('click', exitReplayMode);
 
   applyProfileToUI();
+  preloadAllTiles();
   renderEmoteGrid();
   renderQuickPhrases();
   loadPolicyModel();

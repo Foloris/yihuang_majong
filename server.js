@@ -9,6 +9,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { URL } = require('url');
 const Yihuang = require('./js/yihuang.js');
 let SERVER_AI_POLICY = null;
@@ -85,6 +86,9 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf'
 };
+const COMPRESSIBLE_EXT = new Set(['.html', '.css', '.js', '.svg', '.json']);
+const STATIC_CACHE_EXT = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.ttf']);
+const staticGzipCache = new Map();
 
 /** @type {Map<string, object>} */
 const rooms = new Map();
@@ -637,18 +641,43 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    fs.readFile(fullPath, (err, data) => {
-      if (err) {
+    fs.stat(fullPath, (statErr, stat) => {
+      if (statErr || !stat.isFile()) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Not Found');
         return;
       }
-      const ext = path.extname(fullPath).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': (ext === '.svg' || ext === '.png' || ext === '.jpg' || ext === '.webp' || ext === '.woff' || ext === '.woff2' || ext === '.ttf') ? 'public, max-age=86400' : 'no-cache'
+      fs.readFile(fullPath, (err, data) => {
+        if (err) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Not Found');
+          return;
+        }
+        const ext = path.extname(fullPath).toLowerCase();
+        const headers = {
+          'Content-Type': MIME[ext] || 'application/octet-stream',
+          'Cache-Control': STATIC_CACHE_EXT.has(ext) ? 'public, max-age=604800' : 'no-cache'
+        };
+        const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+        if (COMPRESSIBLE_EXT.has(ext) && data.length >= 512 && acceptGzip) {
+          let cached = staticGzipCache.get(fullPath);
+          if (!cached || cached.mtimeMs !== stat.mtimeMs) {
+            const gz = zlib.gzipSync(data, { level: 6 });
+            if (staticGzipCache.size >= 200) staticGzipCache.clear();
+            cached = { mtimeMs: stat.mtimeMs, gz };
+            staticGzipCache.set(fullPath, cached);
+          }
+          headers['Content-Encoding'] = 'gzip';
+          headers['Vary'] = 'Accept-Encoding';
+          headers['Content-Length'] = cached.gz.length;
+          res.writeHead(200, headers);
+          res.end(cached.gz);
+          return;
+        }
+        headers['Content-Length'] = data.length;
+        res.writeHead(200, headers);
+        res.end(data);
       });
-      res.end(data);
     });
   } catch (err) {
     console.error('[server error]', err);

@@ -9,11 +9,16 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261228h">
+  <link rel="stylesheet" href="./css/style.css?v=20261228m">
 </head>
 <body>
   <div id="appShell">
     <!-- 所有视图共用原有控件，菜单浮在可用区域内，不占用牌桌高度。 -->
+    <button id="btnQuickFullscreen" type="button" aria-label="横屏全屏" title="横屏全屏">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+      </svg>
+    </button>
     <details id="settingsMenu">
       <summary id="btnSettings" title="设置" aria-label="设置">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
@@ -223,6 +228,10 @@
         </section>
 
         <!-- 四方位雀魂风格对角头像框 + 分数 + 语音指示环 + 动态表情替换层 + 对话气泡 -->
+        <button type="button" id="repRatings" class="rep-ratings hidden" aria-label="查看 AI 出牌一致率">
+          <span>全场评分</span><strong id="repMatchRate">—</strong>
+          <span>本局评分</span><strong id="repRoundRate">—</strong>
+        </button>
         <div id="seatBadge0" class="seat-badge badge-rel-0">
           <div class="badge-avatar-col">
             <div class="badge-avatar-wrap">
@@ -452,6 +461,14 @@
 
         <!-- 回放模式专属：右侧听牌提示与本地模型提示 -->
         <div id="repRightStack" class="rep-right-stack hidden">
+          <div id="repDiffNav" class="rep-diff-nav hidden" role="group" aria-label="当前视角的出牌差异">
+            <button id="btnRepPrevDiff" type="button" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h2v16H5zM20 4L9 12l11 8z"/></svg>上个差异
+            </button>
+            <button id="btnRepNextDiff" type="button" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4h2v16h-2zM4 4l11 8-11 8z"/></svg>下个差异
+            </button>
+          </div>
           <button id="btnRepTenpaiToggle" class="rep-diamond-btn is-on" type="button" aria-pressed="true" title="开关四家听牌提示">
             <span class="rep-diamond-shape" aria-hidden="true">
               <span class="rep-diamond-state">ON</span>
@@ -874,6 +891,18 @@
         </div>
       </div>
     </div>
+    <div id="fullscreenHelp" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fullscreenTitle">
+      <div class="modal-card">
+        <h2 id="fullscreenTitle">当前窗口未能全屏</h2>
+        <p>请点右上角「···」，选择「在浏览器打开」，再点页面上方的全屏按钮。</p>
+        <p>也可以在系统浏览器中选择「添加到主屏幕」或「安装应用」，以后从桌面图标打开。</p>
+        <input id="fullscreenUrl" readonly aria-label="当前网页链接">
+        <div class="modal-actions">
+          <button id="dismissFullscreenHelp" type="button" class="btn-modal-secondary">继续游戏</button>
+          <button id="copyFullscreenUrl" type="button" class="btn-modal-primary">复制链接</button>
+        </div>
+      </div>
+    </div>
     <!-- 轻提示 Toast（置于 #appShell 内以跟随手机自动横屏旋转） -->
     <div id="toastTip" class="toast-tip hidden" role="status" aria-live="polite"></div>
   </div>
@@ -886,6 +915,6 @@
   <script src="./js/yihuang.js?v=20261228b"></script>
   <script src="./js/sound.js?v=20261228b"></script>
   <script src="./training/policy.js?v=20261228h"></script>
-  <script src="./js/ui.js?v=20261228h"></script>
+  <script src="./js/ui.js?v=20261228m"></script>
 </body>
 </html>
