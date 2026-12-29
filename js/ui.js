@@ -39,6 +39,11 @@
   function apiUrl(path) {
     return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
   }
+  function resolveAvatarUrl(src) {
+    const s = String(src || '').trim();
+    if (!s) return './img/avatars/av1.svg';
+    return s.startsWith('/api/') ? apiUrl(s) : s;
+  }
 
   const SUIT_PREFIX = ['Man', 'Pin', 'Sou'];
   const HONOR_FILES = ['Ton', 'Nan', 'Shaa', 'Pei', 'Haku', 'Hatsu', 'Chun'];
@@ -399,7 +404,7 @@
   let toastTimer = null;
   const bubbleTimers = [null, null, null, null];
   const emoteTimers = [null, null, null, null];
-  let lastInteractLocalTs = 0, lastBombLocalTs = 0;
+  let lastInteractLocalTs = 0;
 
   let onlineRoomId = null;
   let sessionId = null;
@@ -492,6 +497,7 @@
   let replayTenpaiOn = true;
   let replayReturnCtx = null;
   let lastSavedReplayId = null;
+  const fetchingReplayIds = new Set();
   const expandedMatchIds = new Set();
 
   // 听牌提示状态
@@ -916,6 +922,26 @@
     }
   }
 
+  function isWeChatBrowser() {
+    return /MicroMessenger/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+  }
+
+  function isPortraitNow() {
+    try {
+      if (screen.orientation && typeof screen.orientation.type === 'string') {
+        return screen.orientation.type.startsWith('portrait');
+      }
+    } catch (_) {}
+    return window.innerHeight > window.innerWidth;
+  }
+
+  function canAttemptNativeLandscapeLock() {
+    if (!isMobileLandscapeCandidate() || isWeChatBrowser()) return false;
+    const canFs = !!(rootElement.requestFullscreen || rootElement.webkitRequestFullscreen);
+    const canLock = !!(screen.orientation && typeof screen.orientation.lock === 'function');
+    return canFs && canLock;
+  }
+
   function syncNativeLandscapeState() {
     rootElement.classList.toggle('native-landscape-active', !!nativeLandscapeLocked);
   }
@@ -1010,11 +1036,51 @@
   }
 
   function tryNativeLandscapeFromGesture(options = {}) {
-    if (!isMobileLandscapeCandidate()) return;
+    if (!isMobileLandscapeCandidate() || isWeChatBrowser()) return;
     try {
       if (navigator.userActivation && !navigator.userActivation.isActive) return;
     } catch (_) {}
     enterLandscapeFullscreen({ silent: options.silent !== false, auto: true });
+  }
+
+  // 首次点击自动尝试进入系统级真横屏（仅支持全屏+锁方向的安卓浏览器；iOS Safari 与微信静默跳过）
+  let autoLandscapeTriedOnClick = false;
+  let inputLandscapeBusy = false;
+  let inputLandscapeDenied = false;
+
+  document.addEventListener('click', event => {
+    if (autoLandscapeTriedOnClick) return;
+    if (!canAttemptNativeLandscapeLock() || !isPortraitNow() || isFullscreen() || nativeLandscapeLocked) return;
+    const target = event.target;
+    if (target && typeof target.closest === 'function') {
+      if (target.closest('#fullscreenHelp, #btnDismissRotate, #btnQuickFullscreen, #btnFullscreen, input, textarea')) return;
+    }
+    autoLandscapeTriedOnClick = true;
+    enterLandscapeFullscreen({ silent: true, auto: true });
+  }, true);
+
+  function attachLandscapeBeforeFocus(inputEl) {
+    if (!inputEl) return;
+    inputEl.addEventListener('click', () => {
+      if (inputLandscapeBusy || inputLandscapeDenied) return;
+      if (!canAttemptNativeLandscapeLock() || !isPortraitNow() || (isFullscreen() && nativeLandscapeLocked)) return;
+      inputLandscapeBusy = true;
+      try { if (document.activeElement === inputEl) inputEl.blur(); } catch (_) {}
+      enterLandscapeFullscreen({ silent: true, auto: true })
+        .then(res => {
+          const locked = !!(res && res.orientation);
+          if (!locked) inputLandscapeDenied = true;
+          setTimeout(() => {
+            inputLandscapeBusy = false;
+            try { inputEl.focus({ preventScroll: true }); } catch (_) { try { inputEl.focus(); } catch (__) {} }
+          }, locked ? 70 : 0);
+        })
+        .catch(() => {
+          inputLandscapeDenied = true;
+          inputLandscapeBusy = false;
+          try { inputEl.focus({ preventScroll: true }); } catch (_) {}
+        });
+    });
   }
 
   function handleViewportOrientationChange() {
@@ -1678,7 +1744,6 @@
       btn.innerHTML = PROP_SVGS[pr.id];
       btn.addEventListener('click', e => {
         e.stopPropagation();
-        if (pr.id !== 'bomb') closePropMenu();
         sendInteraction(targetAbsSeat, pr.id);
       });
       grid.appendChild(btn);
@@ -1705,13 +1770,8 @@
 
   async function sendInteraction(targetAbsSeat, propId) {
     const now = Date.now();
-    if (propId === 'bomb') {
-      if (now - lastBombLocalTs < 150) return;
-      lastBombLocalTs = now;
-    } else {
-      if (now - lastInteractLocalTs < 700) return;
-      lastInteractLocalTs = now;
-    }
+    if (now - lastInteractLocalTs < 150) return;
+    lastInteractLocalTs = now;
 
     if (appMode === 'online' && onlineRoomId) {
       try {
@@ -1760,7 +1820,7 @@
       row.className = 'chat-msg';
       const av = document.createElement('img');
       av.className = 'chat-msg-avatar';
-      av.src = msg.avatar || './img/avatars/av1.svg';
+      av.src = resolveAvatarUrl(msg.avatar);
       av.alt = '';
       const body = document.createElement('div');
       body.className = 'chat-msg-body';
@@ -3907,7 +3967,7 @@
       el.leds[rel].classList.toggle('active', state.phase === 'TURN' && state.currentSeat === abs);
 
       // 对角头像框同步
-      const av = p.avatar || (abs === viewerSeat ? profile.avatar : AI_DEFAULT_AVATARS[abs % AI_DEFAULT_AVATARS.length]);
+      const av = resolveAvatarUrl(p.avatar || (abs === viewerSeat ? profile.avatar : AI_DEFAULT_AVATARS[abs % AI_DEFAULT_AVATARS.length]));
       el.seatAvatars[rel].src = av;
       const status = p.clientId && !p.connected ? '离线' : p.auto ? '托管' : '';
       el.seatBadgeNames[rel].textContent = status ? status + ' · ' + p.name : p.name;
@@ -4791,6 +4851,8 @@
         if (appMode === 'local' && localGame) {
           reportLocalMatchLeaderboard(rawState);
         }
+      } else if (appMode === 'online' && rawState.lastRoundReplayId && rawState.lastRoundReplayId !== lastSavedReplayId) {
+        fetchOnlineRoundReplay(rawState.lastRoundReplayId);
       }
       resetAssistState();
       el.waitBar.classList.add('hidden');
@@ -5350,7 +5412,7 @@
       if (seat) {
         const av = document.createElement('img');
         av.className = 'wait-seat-avatar';
-        av.src = seat.avatar || './img/avatars/av1.svg';
+        av.src = resolveAvatarUrl(seat.avatar);
         av.alt = '';
         left.appendChild(av);
       }
@@ -5439,6 +5501,8 @@
           } else if (msg.state.phase === 'ROUND_END' && msg.state.lastRoundReplay && msg.state.lastRoundReplay.id !== lastSavedReplayId) {
             lastSavedReplayId = msg.state.lastRoundReplay.id;
             saveRoundToMatchStorage(msg.state.lastRoundReplay);
+          } else if (msg.state.phase === 'ROUND_END' && msg.state.lastRoundReplayId && msg.state.lastRoundReplayId !== lastSavedReplayId) {
+            fetchOnlineRoundReplay(msg.state.lastRoundReplayId);
           }
           if (msg.state.phase !== 'ROUND_END') pushMatchHistoryGuard();
         }
@@ -5773,12 +5837,16 @@
   el.btnPlayAI.addEventListener('click', startLocalGame);
   el.btnCreateRoom.addEventListener('click', createOnlineRoom);
   el.btnOpenJoin.addEventListener('click', () => {
+    tryNativeLandscapeFromGesture();
     el.joinError.classList.add('hidden');
     el.joinModal.classList.remove('hidden');
     el.joinCodeInput.focus();
   });
   el.btnCancelJoin.addEventListener('click', () => el.joinModal.classList.add('hidden'));
-  el.btnConfirmJoin.addEventListener('click', () => joinOnlineRoom(el.joinCodeInput.value));
+  el.btnConfirmJoin.addEventListener('click', () => {
+    tryNativeLandscapeFromGesture();
+    joinOnlineRoom(el.joinCodeInput.value);
+  });
   el.joinCodeInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') joinOnlineRoom(el.joinCodeInput.value);
   });
@@ -6079,7 +6147,9 @@
     }
   });
 
-  // 聊天输入框：软键盘适配与输入法组合键保护
+  // 聊天与昵称输入框：安卓竖屏点击时先尝试切换系统真横屏再唤起横屏键盘，并保留软键盘适配
+  attachLandscapeBeforeFocus(el.profileNickInput);
+  attachLandscapeBeforeFocus(el.chatInput);
   el.chatInput.addEventListener('pointerdown', () => {
     if (!chatBaseline) captureChatBaseline();
   }, { passive: true });
@@ -6144,6 +6214,7 @@
 
   el.btnReadyRoom.addEventListener('click', async () => {
     if (!onlineRoomId || !onlineLastMeta || !streamReady) return;
+    tryNativeLandscapeFromGesture();
     const mySeat = onlineLastMeta.seats.find(s => s && s.clientId === onlineClientId);
     const nextReady = !(mySeat && mySeat.ready);
     try {
@@ -6689,6 +6760,22 @@
     setActiveView('replay');
   }
 
+  function fetchOnlineRoundReplay(replayId) {
+    if (!replayId || !onlineRoomId || !sessionId || fetchingReplayIds.has(replayId) || replayId === lastSavedReplayId) return;
+    fetchingReplayIds.add(replayId);
+    const qs = new URLSearchParams({ roomId: onlineRoomId, clientId: onlineClientId, sessionId });
+    fetch(apiUrl(`/api/room/replay?${qs.toString()}`), { cache: 'default' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(rec => {
+        if (rec && rec.id && rec.id !== lastSavedReplayId) {
+          lastSavedReplayId = rec.id;
+          saveRoundToMatchStorage(rec);
+        }
+      })
+      .catch(() => {})
+      .finally(() => { fetchingReplayIds.delete(replayId); });
+  }
+
   function reportLocalMatchLeaderboard(rawState) {
     try {
       if (!localGame || !rawState || !Array.isArray(rawState.players) || !rawState.players[0]) return;
@@ -6737,7 +6824,7 @@
       playerCol.className = 'lb-col-player';
       const av = document.createElement('img');
       av.className = 'lb-avatar';
-      av.src = p.avatar || './img/avatars/av1.svg';
+      av.src = resolveAvatarUrl(p.avatar);
       av.alt = '';
       const nameSpan = document.createElement('span');
       nameSpan.className = 'lb-name';

@@ -57,7 +57,7 @@ function getCorsHeaders(req) {
     'Access-Control-Max-Age': '86400'
   };
 }
-const { randomUUID, createHmac } = require('node:crypto');
+const { randomUUID, createHmac, createHash } = require('node:crypto');
 const { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
 const { createLeaderboard } = require('./leaderboard');
 const leaderboard = createLeaderboard(process.env.LEADERBOARD_FILE || path.join(__dirname, 'data', 'leaderboard.json'));
@@ -105,6 +105,10 @@ const DEFAULT_AI_AVATARS = [
   './img/avatars/av5.svg'
 ];
 const PRESET_AVATAR_RE = /^\.\/img\/avatars\/av[1-6]\.svg$/;
+const AVATAR_URL_RE = /^\/api\/avatar\/([a-f0-9]{24})$/;
+const MAX_AVATAR_CACHE = 200;
+/** @type {Map<string, { buf: Buffer, mime: string }>} */
+const avatarStore = new Map();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -182,8 +186,23 @@ function sanitizeName(name) {
 function sanitizeAvatar(avatar, fallback = './img/avatars/av1.svg') {
   const s = String(avatar || '').trim();
   if (PRESET_AVATAR_RE.test(s)) return s;
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(s) && s.length <= 65000) {
-    return s;
+  const urlMatch = AVATAR_URL_RE.exec(s);
+  if (urlMatch && avatarStore.has(urlMatch[1])) return s;
+  const dataMatch = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(s);
+  if (dataMatch && s.length <= 240000) {
+    try {
+      const mime = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+      const buf = Buffer.from(dataMatch[2], 'base64');
+      if (buf.length > 0 && buf.length <= 180000) {
+        const hash = createHash('sha256').update(mime).update(':').update(buf).digest('hex').slice(0, 24);
+        if (avatarStore.has(hash)) avatarStore.delete(hash);
+        avatarStore.set(hash, { buf, mime });
+        while (avatarStore.size > MAX_AVATAR_CACHE) {
+          avatarStore.delete(avatarStore.keys().next().value);
+        }
+        return `/api/avatar/${hash}`;
+      }
+    } catch (_) {}
   }
   return fallback;
 }
@@ -343,8 +362,8 @@ function serializeGameForSeat(room, viewerSeat) {
     callOptions,
     lastRoundResult: g.lastRoundResult,
     wallCommitment: g.wallBundle ? g.wallBundle.commitment : null,
-    lastRoundReplay: revealAll ? (g.lastRoundReplay || null) : null,
-    roundHistory: Array.isArray(g.roundHistory) ? g.roundHistory : [],
+    lastRoundReplayId: revealAll && g.lastRoundReplay ? g.lastRoundReplay.id : null,
+    roundHistory: revealAll && Array.isArray(g.roundHistory) ? g.roundHistory : [],
     activeHumanSeats,
     nextRoundReady: room.nextRoundReady ? Array.from(room.nextRoundReady) : [],
     bannerEvent: room.lastBannerEvent || null,
@@ -435,6 +454,44 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, leaderboard.getRankings());
     }
 
+    if (pathname.startsWith('/api/avatar/') && req.method === 'GET') {
+      const m = AVATAR_URL_RE.exec(pathname);
+      const entry = m ? avatarStore.get(m[1]) : null;
+      if (!entry) return sendJson(res, 404, { error: '头像不存在' });
+      res.writeHead(200, Object.assign({
+        'Content-Type': entry.mime,
+        'Content-Length': entry.buf.length,
+        'Cache-Control': 'public, max-age=604800, immutable'
+      }, getCorsHeaders(req)));
+      res.end(entry.buf);
+      return;
+    }
+
+    if (pathname === '/api/room/replay' && req.method === 'GET') {
+      const room = rooms.get(String(parsed.searchParams.get('roomId') || '').trim());
+      const clientId = String(parsed.searchParams.get('clientId') || '').trim();
+      const sid = String(parsed.searchParams.get('sessionId') || '').trim();
+      if (!room) return sendJson(res, 404, { error: '房间不存在' });
+      const seatIdx = room.seats.findIndex(s => s && s.clientId === clientId);
+      const member = room.seats[seatIdx];
+      if (!member || member.sessionId !== sid) return sendJson(res, 403, { error: '房间连接已失效' });
+      if (!room.game || room.game.phase !== 'ROUND_END' || !room.game.lastRoundReplay) {
+        return sendJson(res, 409, { error: '当前暂无可获取的本局回放' });
+      }
+      const rawBuf = Buffer.from(JSON.stringify(room.game.lastRoundReplay), 'utf8');
+      const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      const outBuf = acceptGzip ? zlib.gzipSync(rawBuf) : rawBuf;
+      const headers = Object.assign({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': outBuf.length,
+        'Cache-Control': 'private, max-age=3600'
+      }, getCorsHeaders(req));
+      if (acceptGzip) headers['Content-Encoding'] = 'gzip';
+      res.writeHead(200, headers);
+      res.end(outBuf);
+      return;
+    }
+
     if (pathname === '/api/leaderboard/record' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const ok = leaderboard.recordMatch({
@@ -444,7 +501,7 @@ const server = http.createServer(async (req, res) => {
         entries: [{
           clientId: body.clientId,
           name: body.name,
-          avatar: body.avatar,
+          avatar: sanitizeAvatar(body.avatar),
           score: body.score
         }]
       });
@@ -586,13 +643,11 @@ const server = http.createServer(async (req, res) => {
 
         if (!room.lastInteractAt) room.lastInteractAt = new Map();
         const now = Date.now();
-        const isBomb = propId === 'bomb';
-        const times = isBomb ? (room.lastBombAt ??= new Map()) : room.lastInteractAt;
-        const prev = times.get(clientId) || 0;
-        if (now - prev < (isBomb ? 100 : 650)) {
+        const prev = room.lastInteractAt.get(clientId) || 0;
+        if (now - prev < 100) {
           return sendJson(res, 429, { error: '操作太快啦，稍后再试' });
         }
-        times.set(clientId, now);
+        room.lastInteractAt.set(clientId, now);
 
         const ev = {
           fromSeat: seatIdx,

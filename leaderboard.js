@@ -5,6 +5,7 @@ const path = require('path');
 
 const MAX_MATCHES = 2000;
 const PRESET_AVATAR_RE = /^\.\/img\/avatars\/av[1-6]\.svg$/;
+const AVATAR_URL_RE = /^\/api\/avatar\/[a-f0-9]{16,64}$/;
 
 function sanitizeClientId(raw) {
   const s = String(raw || '').trim();
@@ -20,7 +21,7 @@ function sanitizeName(raw) {
 
 function sanitizeAvatar(raw) {
   const s = String(raw || '').trim();
-  if (PRESET_AVATAR_RE.test(s)) return s;
+  if (PRESET_AVATAR_RE.test(s) || AVATAR_URL_RE.test(s)) return s;
   if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 240_000) return s;
   return './img/avatars/av1.svg';
 }
