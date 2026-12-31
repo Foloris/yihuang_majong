@@ -5,8 +5,8 @@
  *  - 本地开发（localhost / 127.0.0.1）：自动留空 ''，直连本地同源后端
  *  - 线上托管（Firebase Hosting）：指向 Render Free 后端服务
  * ========================================================================= */
-const isLocalDev = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+const isFirebaseHosting = typeof location !== 'undefined' && /\.(web\.app|firebaseapp\.com)$/i.test(location.hostname);
 
 window.YIHUANG_CONFIG = {
-  API_BASE_URL: isLocalDev ? '' : 'https://yihuang-mahjong-server.onrender.com'
+  API_BASE_URL: isFirebaseHosting ? 'https://yihuang-mahjong-server.onrender.com' : ''
 };

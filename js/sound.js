@@ -111,6 +111,48 @@
   let cachedZhVoice = null;
   const sfxAudioCache = new Map();
 
+  // One mono WAV, decoded once. Each row is [first offset ms, slot ms, takes].
+  const tileCues = {
+    discard: [0, 200, 5], draw: [1000, 150, 3], select: [1450, 80, 2],
+    batch: [1610, 180, 3], sort: [2150, 320, 2], insert: [2790, 190, 2],
+    settle: [3170, 110, 3]
+  };
+  const lastTake = new Map();
+  const activeTiles = new Set();
+  let tileBuffer = null;
+  const tileBytes = fetch('./audio/tiles/foley-v1.wav')
+    .then(res => res.ok ? res.arrayBuffer() : null).catch(() => null);
+
+  function stopTileSounds() {
+    for (const source of activeTiles) source.stop();
+    activeTiles.clear();
+  }
+
+  function playTileSample(name, volume, speed = 1) {
+    if (!tileBuffer) return false;
+    if (!sfxEnabled || !sfxVolume || muted || document.hidden || ctx.state !== 'running') return true;
+    const [offset, length, count] = tileCues[name];
+    const previous = lastTake.get(name);
+    let take = Math.floor(Math.random() * (previous === undefined ? count : count - 1));
+    if (previous !== undefined && take >= previous) take++;
+    lastTake.set(name, take);
+    const source = ctx.createBufferSource();
+    source.buffer = tileBuffer;
+    source.playbackRate.value = speed;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    source.connect(gain);
+    gain.connect(sfxGain);
+    activeTiles.add(source);
+    source.onended = () => activeTiles.delete(source);
+    source.start(0, (offset + length * take) / 1000, length / 1000);
+    return true;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopTileSounds();
+  });
+
   function ensureCtx() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
@@ -126,6 +168,9 @@
         bgmGain.connect(masterGain);
         sfxGain.connect(masterGain);
         masterGain.connect(ctx.destination);
+        tileBytes.then(bytes => bytes && ctx.decodeAudioData(bytes))
+          .then(buffer => { tileBuffer = buffer; })
+          .catch(() => { /* Keep the built-in clacks if decoding fails. */ });
       } catch (_) {
         return null;
       }
@@ -473,6 +518,7 @@
   function playTileDiscard() {
     if (!sfxEnabled || muted) return;
     if (playCustomSfxFile(findAudioUrl('tileDiscard'), 0.72)) return;
+    if (playTileSample('discard', 0.68)) return;
     const ac = ensureCtx();
     if (!ac) return;
     triggerTileClack(ac, ac.currentTime, 1.0, jitter(1, 0.04));
@@ -481,6 +527,7 @@
   function playTileDraw(isOpponent = false) {
     if (!sfxEnabled || muted) return;
     if (playCustomSfxFile(findAudioUrl('tileDraw'), isOpponent ? 0.34 : 0.6)) return;
+    if (playTileSample('draw', isOpponent ? 0.27 : 0.45, isOpponent ? 0.94 : 1)) return;
     const ac = ensureCtx();
     if (!ac) return;
     const t = ac.currentTime;
@@ -516,9 +563,14 @@
     tap.stop(t + 0.04);
   }
 
-  function playTileInsert() {
+  function playDealBatch() {
+    if (!playTileSample('batch', 0.55)) playTileDraw();
+  }
+
+  function playTileInsert(sorting = false, opponent = false) {
     if (!sfxEnabled || muted) return;
     if (playCustomSfxFile(findAudioUrl('tileInsert'), 0.55)) return;
+    if (playTileSample(sorting ? 'sort' : 'insert', sorting ? 0.44 : opponent ? 0.13 : 0.22)) return;
     const ac = ensureCtx();
     if (!ac) return;
     const t = ac.currentTime;
@@ -541,13 +593,19 @@
     nSrc.start(t);
     nSrc.stop(t + 0.075);
 
-    // 约 430ms 后轻柔落位（契合 600ms 手切插牌动画落点）
-    triggerTileClack(ac, t + 0.43, 0.36, 1.18);
+  }
+
+  function playTileSettle(opponent = false) {
+    if (!sfxEnabled || muted || findAudioUrl('tileInsert')) return;
+    if (playTileSample('settle', opponent ? 0.18 : 0.34)) return;
+    const ac = ensureCtx();
+    if (ac) triggerTileClack(ac, ac.currentTime, 0.36, 1.18);
   }
 
   function playTileSelect() {
     if (!sfxEnabled || muted) return;
     if (playCustomSfxFile(findAudioUrl('tileSelect'), 0.48)) return;
+    if (playTileSample('select', 0.24)) return;
     const ac = ensureCtx();
     if (!ac) return;
     const t = ac.currentTime;
@@ -587,9 +645,10 @@
     });
   }
 
-  function playRoundStart() {
+  function playRoundStart(animated = false) {
     if (!sfxEnabled || muted) return;
     if (playCustomSfxFile(findAudioUrl('roundStart'), 0.68)) return;
+    if (animated || playTileSample('batch', 0.55)) return;
     const ac = ensureCtx();
     if (!ac) return;
     const now = ac.currentTime;
@@ -598,78 +657,12 @@
     });
   }
 
-  function playCallSfx(label, kind) {
-    if (!sfxEnabled || muted) return;
-    const ac = ensureCtx();
-    if (!ac) return;
-    const now = ac.currentTime;
-
-    if (kind === 'win') {
-      triggerTileClack(ac, now, 1.05, 0.92);
-      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-      notes.forEach((freq, idx) => {
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        const t = now + idx * 0.065;
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.13, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-        osc.connect(gain);
-        gain.connect(sfxGain);
-        osc.start(t);
-        osc.stop(t + 0.38);
-      });
-      return;
-    }
-
-    if (label === '碰') {
-      triggerTileClack(ac, now, 0.88, 1.0);
-      triggerTileClack(ac, now + 0.065, 0.95, 1.06);
-      [523.25, 783.99].forEach((freq, idx) => {
-        const osc = ac.createOscillator();
-        const g = ac.createGain();
-        const t = now + idx * 0.06;
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.095, t + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
-        osc.connect(g);
-        g.connect(sfxGain);
-        osc.start(t);
-        osc.stop(t + 0.28);
-      });
-      return;
-    }
-
-    // 杠 / 烧庄
-    triggerTileClack(ac, now, 0.86, 0.96);
-    triggerTileClack(ac, now + 0.055, 0.92, 1.02);
-    triggerTileClack(ac, now + 0.11, 1.0, 1.1);
-    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
-      const t = now + idx * 0.065;
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.105, t + 0.014);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-      osc.connect(g);
-      g.connect(sfxGain);
-      osc.start(t);
-      osc.stop(t + 0.33);
-    });
-  }
-
   function playCallVoice(label, kind) {
     if (!sfxEnabled || muted || label === '流局') return;
-    const cfg = CALL_VOICE_CFG[label];
+    const cfg = CALL_VOICE_CFG[label === '抢杠' ? '胡' : label];
     if (!cfg) return;
 
-    playCallSfx(label, kind);
+    if (label === '烧庄') return;
 
     if (activeCallAudio) {
       try { activeCallAudio.pause(); activeCallAudio.currentTime = 0; } catch (_) {}
@@ -679,7 +672,9 @@
       try { window.speechSynthesis.cancel(); } catch (_) {}
     }
 
-    const customUrl = findAudioUrl(cfg.stemKey);
+    const bundled = {callPon:'pon', callKan:'kan', callRon:'ron', callTsumo:'tsumo'};
+    const customUrl = findAudioUrl(cfg.stemKey) ||
+      (bundled[cfg.stemKey] ? './audio/call_' + bundled[cfg.stemKey] + '.wav' : null);
     if (customUrl) {
       try {
         const audio = new Audio(customUrl);
@@ -728,6 +723,7 @@
       syncBgm();
     },
     setScene(scene) {
+      if (scene !== 'table') stopTileSounds();
       currentScene = (scene === 'table' || scene === 'waiting') ? scene : 'hall';
       syncBgm();
     },
@@ -751,6 +747,7 @@
     },
     setSfxEnabled(enabled) {
       sfxEnabled = !!enabled;
+      if (!sfxEnabled) stopTileSounds();
       if (sfxGain && ctx) {
         sfxGain.gain.setValueAtTime(sfxEnabled ? sfxVolume : 0, ctx.currentTime);
       }
@@ -771,6 +768,7 @@
     },
     setMuted(isMuted) {
       muted = !!isMuted;
+      if (muted) stopTileSounds();
       if (muted && activeCallAudio) {
         try { activeCallAudio.pause(); activeCallAudio.currentTime = 0; } catch (_) {}
         activeCallAudio = null;
@@ -778,7 +776,10 @@
     },
     playTileDiscard,
     playTileDraw,
+    playDealBatch,
     playTileInsert,
+    playTileSettle,
+    stopTileSounds,
     playTileSelect,
     playCallPrompt,
     playRoundStart,

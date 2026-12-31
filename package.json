@@ -9,6 +9,6 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/yihuang.test.js && node tests/room.test.js"
+    "test": "node tests/yihuang.test.js && node --test tests/room.test.js tests/policy.test.js tests/rl.test.js"
   }
 }

@@ -567,13 +567,13 @@ const YihuangMahjong = (() => {
         currentSeat: this.currentSeat,
         phase: this.phase,
         lastDiscard: this.lastDiscardInfo && this.lastDiscardInfo.tile
-          ? { seat: this.lastDiscardInfo.seat, uid: this.lastDiscardInfo.tile.uid }
+          ? { seat: this.lastDiscardInfo.seat, uid: this.lastDiscardInfo.tile.uid, tsumogiri: !!this.lastDiscardInfo.tsumogiri }
           : null,
         splash: extra.splash || null,
         players: this.players.map(p => ({
           s: p.score,
           h: p.hand.map(t => t.uid),
-          d: p.discards.map(e => [e.tile.uid, e.called ? 1 : 0]),
+          d: p.discards.map(e => [e.tile.uid, e.called ? 1 : 0, e.tsumogiri ? 1 : 0]),
           m: p.melds.map(m => ({
             k: m.kind,
             o: m.open ? 1 : 0,
@@ -922,7 +922,7 @@ const YihuangMahjong = (() => {
       p.discards.push(entry);
       this.turnCounts[seat]++;
       this.totalDiscards++;
-      this.lastDiscardInfo = { seat, tile, index: p.discards.length - 1 };
+      this.lastDiscardInfo = { seat, tile, index: p.discards.length - 1, tsumogiri: isTsumogiri };
 
       if (this.firstTurnOpen && this.totalDiscards <= 4) {
         this.firstFourDiscards.push(tile.id);

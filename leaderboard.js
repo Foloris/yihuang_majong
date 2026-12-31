@@ -73,9 +73,10 @@ function createLeaderboard(filePath = null) {
     }
   }
 
-  function recordMatch({ matchId, mode = 'online', rounds = 1, entries = [] } = {}) {
+  function recordMatch({ matchId, mode = 'online', rounds = 1, entries = [], roundStats } = {}) {
     const mid = String(matchId || '').trim().slice(0, 120);
     const rCount = Math.floor(Number(rounds) || 0);
+    if (mode !== 'online') return false;
     if (!mid || rCount < 1 || !Array.isArray(entries)) return false;
 
     const cleanEntries = [];
@@ -93,14 +94,15 @@ function createLeaderboard(filePath = null) {
         score
       });
     }
-    if (!cleanEntries.length) return false;
+    if (cleanEntries.length !== 4) return false;
 
     const now = Date.now();
     matches.set(mid, {
       matchId: mid,
-      mode: mode === 'local' ? 'local' : 'online',
+      mode: 'online',
       rounds: rCount,
       updatedAt: now,
+      roundStats: roundStats?.slice(0, rCount),
       entries: cleanEntries
     });
     if (matches.size > MAX_MATCHES) {
@@ -116,10 +118,37 @@ function createLeaderboard(filePath = null) {
     return true;
   }
 
+  function eligible(match) {
+    return match?.mode === 'online' && Array.isArray(match.entries) && match.entries.length === 4 &&
+      new Set(match.entries.map(e => e.clientId)).size === 4;
+  }
+
+  function* playerRounds(clientId, replays) {
+    const legacy = new Map(replays.map(m => [m.id, m.rounds]));
+    for (const match of matches.values()) {
+      if (!eligible(match)) continue;
+      const seat = match.entries.findIndex(e => e.clientId === clientId);
+      if (seat < 0) continue;
+      // Older leaderboard files contain scores only. Verify match and seat before using a synced replay.
+      const rounds = match.roundStats ?? legacy.get(match.matchId);
+      if (!Array.isArray(rounds)) continue;
+      const seen = new Set();
+      for (const r of rounds) {
+        if (!r || r.matchId !== match.matchId || !Number.isInteger(r.roundNumber) ||
+            r.roundNumber < 0 || r.roundNumber >= match.rounds || seen.has(r.roundNumber)) continue;
+        seen.add(r.roundNumber);
+        yield { r, seat };
+      }
+    }
+  }
+
   function getRankings() {
     /** @type {Map<string, { clientId: string, name: string, avatar: string, totalScore: number, totalMatches: number, winMatches: number, lastAt: number }>} */
     const byPlayer = new Map();
+    const validMatches = [];
     for (const match of matches.values()) {
+      if (!eligible(match)) continue;
+      validMatches.push(match);
       const ts = Number(match.updatedAt) || 0;
       for (const entry of match.entries) {
         let p = byPlayer.get(entry.clientId);
@@ -166,13 +195,45 @@ function createLeaderboard(filePath = null) {
 
     return {
       updatedAt,
-      totalMatches: matches.size,
+      totalMatches: validMatches.length,
       players
     };
   }
 
+  function mergeClientId(fromId, toId) {
+    const src = sanitizeClientId(fromId);
+    const dst = sanitizeClientId(toId);
+    if (!src || !dst || src === dst) return 0;
+    let moved = 0;
+    for (const match of matches.values()) {
+      if (!Array.isArray(match.entries)) continue;
+      const hasDst = match.entries.some(e => e.clientId === dst);
+      let changed = false;
+      if (hasDst) {
+        const next = match.entries.filter(e => e.clientId !== src);
+        if (next.length !== match.entries.length) {
+          match.entries = next;
+          changed = true;
+        }
+      } else {
+        for (const e of match.entries) {
+          if (e.clientId === src) {
+            e.clientId = dst;
+            changed = true;
+          }
+        }
+      }
+      if (changed) moved++;
+    }
+    if (moved > 0) {
+      updatedAt = Date.now();
+      persist();
+    }
+    return moved;
+  }
+
   load();
-  return { recordMatch, getRankings };
+  return { recordMatch, getRankings, mergeClientId, playerRounds };
 }
 
 module.exports = { createLeaderboard };

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {Game} = require('../js/yihuang');
-const {candidates, features, choose} = require('../training/policy');
+const {candidates, features, choose, replayOptions, replayTurn} = require('../training/policy');
 const {simulate} = require('../training/sim');
 const model = require('../training/v1.json');
 
@@ -36,7 +36,24 @@ test('回放没有临时振听字段，摸牌后推理应与实时引擎相同',
   };
   const live=choose(model,g,seat);
   assert.ok(live);
-  assert.deepEqual(require('../training/policy').replayTurn(model,state),live);
+  assert.deepEqual(replayTurn(model,state),live);
+  const options = replayOptions(model,state);
+  assert.deepEqual(options[0].action,live);
+  assert.ok(Math.abs(options.reduce((sum,o)=>sum+o.probability,0)-1)<1e-12);
+  assert.ok(options.every((o,i)=>o.probability>=0 && (!i || o.probability<=options[i-1].probability)));
+  assert.deepEqual(replayOptions(model,{...state,wallRemain:null}),[]);
+});
+
+test('回放按牌种分配概率，重复牌不重复计入，极大分数仍稳定', () => {
+  const g = new Game({humanSeat:-1});
+  const seat = g.currentSeat;
+  const state = {currentSeat:seat, dealerSeat:g.dealerSeat, players:g.players,
+    wallRemain:g.liveWall.length, mustDiscardAfterPon:true};
+  g.players[seat].hand = [0,0,0,0,1,2,3,4,5,6,7].map((id,uid)=>({id,uid}));
+  const equal = {layers:[{weight:[Array(31).fill(0)],bias:[1000]}]};
+  const options = replayOptions(equal,state);
+  assert.deepEqual(options.map(o=>o.action.tileId),[0,1,2,3,4,5,6,7]);
+  assert.ok(options.every(o=>o.action.type==='discard' && o.probability===1/8));
 });
 
 test('模型四席轮换均可完局，同种子同席位重放结果相同', () => {

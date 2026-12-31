@@ -75,8 +75,10 @@ def check(browser, proc):
     a.evaluate('()=>{btnStartRoom.click();btnStartRoom.click()}')
     for p in pages:
         p.wait_for_selector('#tableView')
+    a.click('#btnSettings')
     a.click('#btnBackHall')
     wait(a, "btnBackHall.textContent==='接管'")
+    a.click('#btnSettings')
     a.click('#btnBackHall')
     wait(a, "btnBackHall.textContent==='托管'")
 
@@ -96,17 +98,22 @@ def check(browser, proc):
     command('draw')
     for p in pages:
         p.wait_for_selector('#roundModal')
+    assert a.locator('#roundVoice, #roundModal .kan-log-list').count() == 0
+    assert a.locator('#roundModal .round-avatar').count() == 4
     for p in pages[:3]:
         p.click('#btnNextRound')
+    a.wait_for_selector('#roundModal .is-ready .round-avatar')
+    assert a.locator('#roundModal .modal-actions button').evaluate_all(
+        'buttons => buttons.map(b=>b.id)') == ['btnModalHall','btnReturnRoom','btnNextRound']
     for p in pages:
         wait(p, "btnNextRound.textContent.includes('3/4')")
     c.click('#btnNextRound')
     for p in pages:
         wait(p, "btnNextRound.textContent.includes('2/4')")
     c.click('#btnNextRound')
-    a.click('#roundMute')
+    a.locator('#btnSpeaker').dispatch_event('click')
     assert a.evaluate("document.querySelector('#remoteAudioContainer audio').muted")
-    a.click('#roundMute')
+    a.locator('#btnSpeaker').dispatch_event('click')
     d.click('#btnNextRound')
     for p in pages:
         p.wait_for_selector('#roundModal', state='hidden')
@@ -124,10 +131,10 @@ def check(browser, proc):
     command('draw')
     a.wait_for_selector('#roundModal')
     for p in [a, b]:
-        p.click('#roundMic')
+        p.locator('#btnMic').dispatch_event('click')
     wait(b, "!document.querySelector('#remoteAudioContainer audio')")
     for p in [lo, hi]:
-        p.click('#roundMic')
+        p.locator('#btnMic').dispatch_event('click')
         p.wait_for_selector('#btnMic.active')
         if p is lo:
             wait(hi, "document.querySelectorAll('.seat-badge.mic-on').length === 1")
@@ -136,7 +143,7 @@ def check(browser, proc):
 
     print('voice small then large OK', flush=True)
     for p in [c, d]:
-        p.click('#roundMic')
+        p.locator('#btnMic').dispatch_event('click')
     for p in pages:
         wait(p, """[...document.querySelectorAll('#remoteAudioContainer audio')].filter(
             e => e.srcObject?.getAudioTracks()[0]?.readyState === 'live' && e.currentTime > 0 && !e.paused
@@ -193,7 +200,7 @@ def check(browser, proc):
     a.wait_for_selector('#tableView')
     a.evaluate("""() => {
       const observer=new MutationObserver(()=>{
-        if (btnBackHall.textContent==='返回大厅') {
+        if (btnBackHall.textContent==='退出房间') {
           observer.disconnect()
           btnBackHall.click()
         }
@@ -211,6 +218,7 @@ def check(browser, proc):
     a.click('#btnPlayAI')
     a.wait_for_selector('#tableView')
     assert a.locator('#hand0 .hand-tile').count() in [13, 14]
+    a.click('#btnSettings')
     a.click('#btnRules')
     a.click('#btnCloseRules')
     a.click('#btnChatToggle')

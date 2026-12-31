@@ -13,14 +13,26 @@ const zlib = require('zlib');
 const { URL } = require('url');
 const Yihuang = require('./js/yihuang.js');
 let SERVER_AI_POLICY = null;
+let SERVER_AI_VERSION = 'rules';
 try {
-  const YihuangPolicy = require('./training/policy.js');
-  const modelData = require('./training/v1.json');
-  if (YihuangPolicy && typeof YihuangPolicy.choose === 'function' && modelData && modelData.version === 'yh-bc-v1') {
-    SERVER_AI_POLICY = { choose: YihuangPolicy.choose, model: modelData };
+  const actorV2 = require('./training/rl/actor.js');
+  const modelV2 = require('./training/rl/v2.json');
+  if (actorV2 && typeof actorV2.choose === 'function' && modelV2) {
+    SERVER_AI_POLICY = { choose: actorV2.choose, model: modelV2 };
+    SERVER_AI_VERSION = 'v2';
   }
 } catch (_) {
-  SERVER_AI_POLICY = null;
+  try {
+    const YihuangPolicy = require('./training/policy.js');
+    const modelData = require('./training/v1.json');
+    if (YihuangPolicy && typeof YihuangPolicy.choose === 'function' && modelData && modelData.version === 'yh-bc-v1') {
+      SERVER_AI_POLICY = { choose: YihuangPolicy.choose, model: modelData };
+      SERVER_AI_VERSION = 'v1';
+    }
+  } catch (__) {
+    SERVER_AI_POLICY = null;
+    SERVER_AI_VERSION = 'rules';
+  }
 }
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -53,14 +65,61 @@ function getCorsHeaders(req) {
     'Access-Control-Allow-Origin': origin,
     'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Cache-Control, Last-Event-ID',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Cache-Control, Last-Event-ID',
     'Access-Control-Max-Age': '86400'
   };
 }
 const { randomUUID, createHmac, createHash } = require('node:crypto');
 const { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
 const { createLeaderboard } = require('./leaderboard');
-const leaderboard = createLeaderboard(process.env.LEADERBOARD_FILE || path.join(__dirname, 'data', 'leaderboard.json'));
+const { createAccountStore } = require('./accounts');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const AVATARS_DIR = path.join(DATA_DIR, 'avatars');
+const leaderboard = createLeaderboard(process.env.LEADERBOARD_FILE || path.join(DATA_DIR, 'leaderboard.json'));
+const accounts = createAccountStore(DATA_DIR);
+let v3ReplayAnalyzer = null;
+try {
+  const { createReplayAnalyzer } = require('./training/v3/replay_analyze');
+  v3ReplayAnalyzer = createReplayAnalyzer({
+    dataDir: DATA_DIR,
+    sidecarUrl: process.env.AI_V3_URL || 'http://127.0.0.1:3001',
+    modelVersion: process.env.AI_V3_VERSION || 'v3-onnx-fp32'
+  });
+} catch (err) {
+  console.warn('[ai-v3] replay analyzer not loaded:', err.message);
+}
+
+const MIME_TO_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+const EXT_TO_MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+
+function loadAvatarFromDisk(hash) {
+  for (const [ext, mime] of Object.entries(EXT_TO_MIME)) {
+    const fp = path.join(AVATARS_DIR, `${hash}.${ext}`);
+    try {
+      if (fs.existsSync(fp)) {
+        const buf = fs.readFileSync(fp);
+        avatarStore.set(hash, { buf, mime });
+        return { buf, mime };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function saveAvatarToDisk(hash, buf, mime) {
+  try {
+    const ext = MIME_TO_EXT[mime] || 'png';
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    const fp = path.join(AVATARS_DIR, `${hash}.${ext}`);
+    if (!fs.existsSync(fp)) fs.writeFileSync(fp, buf);
+  } catch (_) {}
+}
+
+function getAuthUser(req) {
+  const auth = String((req && req.headers && req.headers.authorization) || '').trim();
+  if (!auth.toLowerCase().startsWith('bearer ')) return null;
+  return accounts.verifyToken(auth.slice(7).trim());
+}
 
 function syncRoomParticipants(room) {
   if (!room || !room.matchParticipants) return;
@@ -78,11 +137,14 @@ function syncRoomParticipants(room) {
 
 function recordRoomMatch(room) {
   if (!room || !room.game || !Array.isArray(room.game.roundHistory) || room.game.roundHistory.length < 1) return;
-  if (!room.matchParticipants || room.matchParticipants.size === 0) return;
+  if (!room.matchAllFourHumans) return;
+  if (!room.matchParticipants || room.matchParticipants.size !== 4) return;
   const entries = [];
+  const seen = new Set();
   for (const [seatIdx, meta] of room.matchParticipants.entries()) {
     const p = room.game.players[seatIdx];
-    if (!p || !meta || !meta.clientId) continue;
+    if (!p || !meta || !meta.clientId || seen.has(meta.clientId)) continue;
+    seen.add(meta.clientId);
     entries.push({
       clientId: meta.clientId,
       name: meta.name || p.name,
@@ -90,11 +152,12 @@ function recordRoomMatch(room) {
       score: Number(p.score) || 0
     });
   }
-  if (!entries.length) return;
+  if (entries.length !== 4) return;
   leaderboard.recordMatch({
     matchId: room.game.matchId || `${room.roomId}_${room.matchStartedAt || Date.now()}`,
     mode: 'online',
     rounds: room.game.roundHistory.length,
+    roundStats: room.matchRoundStats,
     entries
   });
 }
@@ -187,7 +250,7 @@ function sanitizeAvatar(avatar, fallback = './img/avatars/av1.svg') {
   const s = String(avatar || '').trim();
   if (PRESET_AVATAR_RE.test(s)) return s;
   const urlMatch = AVATAR_URL_RE.exec(s);
-  if (urlMatch && avatarStore.has(urlMatch[1])) return s;
+  if (urlMatch && (avatarStore.has(urlMatch[1]) || loadAvatarFromDisk(urlMatch[1]))) return s;
   const dataMatch = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(s);
   if (dataMatch && s.length <= 240000) {
     try {
@@ -197,6 +260,7 @@ function sanitizeAvatar(avatar, fallback = './img/avatars/av1.svg') {
         const hash = createHash('sha256').update(mime).update(':').update(buf).digest('hex').slice(0, 24);
         if (avatarStore.has(hash)) avatarStore.delete(hash);
         avatarStore.set(hash, { buf, mime });
+        saveAvatarToDisk(hash, buf, mime);
         while (avatarStore.size > MAX_AVATAR_CACHE) {
           avatarStore.delete(avatarStore.keys().next().value);
         }
@@ -285,7 +349,16 @@ function serializeRoomMeta(room) {
     roomId: room.roomId,
     status: room.status,
     canStart: canStart(room),
+    spectators: Array.from(room.spectators?.values() || [], w => ({ name: w.name, avatar: w.avatar })),
     hostClientId: room.hostClientId,
+    bannerEvent: room.lastBannerEvent || null,
+    returnVote: room.returnVote ? {
+      initiatorSeat: room.returnVote.initiatorSeat,
+      initiatorName: room.seats[room.returnVote.initiatorSeat]?.name || '玩家',
+      votes: room.returnVote.votes,
+      requiredSeats: [0, 1, 2, 3].filter(i => room.seats[i] && room.seats[i].connected),
+      expiresAt: room.returnVote.expiresAt
+    } : null,
     seats: room.seats.map(s => (s ? {
       clientId: s.clientId,
       name: s.name,
@@ -331,25 +404,30 @@ function serializeGameForSeat(room, viewerSeat) {
     };
   });
 
-  const turnActions = (g.players[viewerSeat].isHuman && g.phase === 'TURN' && g.currentSeat === viewerSeat)
+  const turnActions = (g.players[viewerSeat]?.isHuman && g.phase === 'TURN' && g.currentSeat === viewerSeat)
     ? g.getAvailableTurnActions(viewerSeat)
     : null;
 
   let callOptions = null;
-  if (g.players[viewerSeat].isHuman && g.phase === 'CALL_WAIT' && g.pendingCall && !g.pendingCall.responses[viewerSeat]) {
+  if (g.players[viewerSeat]?.isHuman && g.phase === 'CALL_WAIT' && g.pendingCall && !g.pendingCall.responses[viewerSeat]) {
     const opt = g.getCallOptionsForSeat(viewerSeat);
     if (opt) {
-      callOptions = Object.assign({}, opt, { isChankan: g.pendingCall.kind === 'chankan' });
+      callOptions = Object.assign({}, opt, {
+        isChankan: g.pendingCall.kind === 'chankan',
+        tileId: g.pendingCall.tile ? g.pendingCall.tile.id : null
+      });
     }
   }
 
   const activeHumanSeats = [0, 1, 2, 3].filter(i => room.seats[i]);
 
   return {
-    viewerSeat,
+    spectator: viewerSeat < 0,
+    viewerSeat: Math.max(0, viewerSeat),
     decisionId: room.decisionId,
+    turnBankMs: viewerSeat >= 0 ? room.banks?.[viewerSeat] : undefined,
     remainingMs: room.deadline == null ? null : Math.max(0, room.deadline - Date.now()),
-    auto: !!room.seats[viewerSeat]?.auto,
+    auto: viewerSeat < 0 || !!room.seats[viewerSeat]?.auto,
     roundLabel: g.getRoundLabel(),
     wallRemain: g.liveWall.length,
     dealerSeat: g.dealerSeat,
@@ -362,7 +440,7 @@ function serializeGameForSeat(room, viewerSeat) {
     callOptions,
     lastRoundResult: g.lastRoundResult,
     wallCommitment: g.wallBundle ? g.wallBundle.commitment : null,
-    lastRoundReplayId: revealAll && g.lastRoundReplay ? g.lastRoundReplay.id : null,
+    lastRoundReplayId: viewerSeat >= 0 && revealAll && g.lastRoundReplay ? g.lastRoundReplay.id : null,
     roundHistory: revealAll && Array.isArray(g.roundHistory) ? g.roundHistory : [],
     activeHumanSeats,
     nextRoundReady: room.nextRoundReady ? Array.from(room.nextRoundReady) : [],
@@ -373,7 +451,8 @@ function serializeGameForSeat(room, viewerSeat) {
 
 function broadcastEvent(room, eventName, payload) {
   const chunk = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const res of room.clients.values()) {
+  for (const [id, res] of room.clients) {
+    if (room.spectators?.has(id)) continue;
     try {
       res.write(chunk);
     } catch (_) {
@@ -382,12 +461,70 @@ function broadcastEvent(room, eventName, payload) {
   }
 }
 
+// One immutable timeline per room, including periods without connected viewers.
+const WATCH_DELAY = 300_000;
+function watchPayload(room, watcher) {
+  const frame = room.watchFrame;
+  if (!frame) {
+    return { ...serializeRoomMeta(room), status: 'WAITING', canStart: false,
+      returnVote: null, buffering: !!room.watchQueue?.length };
+  }
+  const { meta, state, hands } = frame;
+  const seat = watcher.viewSeat ?? Math.max(0, meta.seats.findIndex(s => s?.clientId === meta.hostClientId));
+  const players = state.players.slice();
+  players[seat] = { ...players[seat], ...hands[seat] };
+  return { ...meta, state: { ...state, players, viewerSeat: seat,
+    remainingMs: state.remainingMs == null ? null : Math.max(0, state.remainingMs - (performance.now() - frame.due)) } };
+}
+
+function sendWatch(room, watcher) {
+  const res = room.clients.get(watcher.clientId);
+  if (!res) return;
+  try { res.write(`event: room\ndata: ${JSON.stringify(watchPayload(room, watcher))}\n\n`); }
+  catch { res.destroy(); }
+}
+
+function advanceWatch(room) {
+  room.watchTimer = null;
+  const queue = room.watchQueue;
+  while (queue.length && queue[0].due <= performance.now()) {
+    const frame = queue.shift();
+    room.watchFrame = frame.state ? frame : null;
+    for (const watcher of room.spectators.values()) sendWatch(room, watcher);
+  }
+  if (queue.length) {
+    room.watchTimer = setTimeout(() => advanceWatch(room), Math.ceil(queue[0].due - performance.now()));
+    room.watchTimer.unref();
+  }
+}
+
+function captureWatch(room, meta) {
+  const playing = room.status === 'PLAYING' && room.game;
+  if (!playing && !room.watchPlaying) return;
+  room.watchPlaying = !!playing;
+  const state = playing ? serializeGameForSeat(room, -1) : null;
+  const hands = playing ? room.game.players.map(p => ({ hand: p.hand, melds: p.melds.map(m => ({
+    kind: m.kind, open: m.open, kanType: m.kanType, tiles: m.tiles, calledTile: m.calledTile, fromSeat: m.fromSeat
+  })) })) : null;
+  const frame = JSON.parse(JSON.stringify({ meta: { ...meta, returnVote: null }, state, hands }));
+  frame.due = performance.now() + WATCH_DELAY;
+  (room.watchQueue ??= []).push(frame);
+  if (!room.watchTimer) advanceWatch(room);
+}
+
 function broadcastRoom(room) {
   const meta = serializeRoomMeta(room);
+  captureWatch(room, meta);
 
   for (const [clientId, res] of room.clients.entries()) {
     const seatIdx = room.seats.findIndex(s => s && s.clientId === clientId);
-    const payload = room.status === 'PLAYING' && seatIdx >= 0
+    if (seatIdx < 0) {
+      const watcher = room.spectators.get(clientId);
+      if (watcher && (!room.watchFrame || watcher.initial)) sendWatch(room, watcher);
+      if (watcher) watcher.initial = false;
+      continue;
+    }
+    const payload = room.status === 'PLAYING'
       ? Object.assign({}, meta, { state: serializeGameForSeat(room, seatIdx) })
       : meta;
     try {
@@ -399,13 +536,44 @@ function broadcastRoom(room) {
   room.lastBannerEvent = null;
 }
 
+function endMatchToWaiting(room, noticeText = '') {
+  syncRoomParticipants(room);
+  recordRoomMatch(room);
+  if (room.returnVoteTimer) { clearTimeout(room.returnVoteTimer); room.returnVoteTimer = null; }
+  if (room.watchTimer) { clearTimeout(room.watchTimer); room.watchTimer = null; }
+  room.watchQueue = [];
+  room.watchFrame = null;
+  room.watchPlaying = false;
+  room.returnVote = null;
+  room.game = null;
+  room.status = 'WAITING';
+  room.nextRoundReady.clear();
+  room.returnSeats.clear();
+  room.lastSplashEvent = null;
+  if (noticeText) {
+    room.eventSeq = (room.eventSeq || 0) + 1;
+    room.lastBannerEvent = { seq: room.eventSeq, text: noticeText };
+  } else {
+    room.lastBannerEvent = null;
+  }
+  for (const seat of room.seats) if (seat) seat.ready = seat.auto = false;
+  syncRoom(room);
+}
+
 const syncRoom = createReconciler(rooms, broadcastRoom);
 
 function disconnect(room, clientId, res) {
   if (room.clients.get(clientId) !== res) return;
   room.clients.delete(clientId);
   const index = room.seats.findIndex(s => s?.clientId === clientId);
-  if (index < 0) return;
+  if (index < 0) {
+    const watcher = room.spectators.get(clientId);
+    if (watcher) {
+      watcher.connected = false;
+      expireWatcher(room, watcher);
+    }
+    return;
+  }
   markOffline(room, index);
   syncRoom(room);
 }
@@ -416,6 +584,17 @@ function closeStream(room, clientId, event) {
   room.clients.delete(clientId);
   if (event) stream.write('event: ' + event + '\ndata: {}\n\n');
   stream.end();
+}
+
+function expireWatcher(room, watcher) {
+  clearTimeout(watcher.timer);
+  watcher.timer = setTimeout(() => {
+    if (!watcher.connected && room.spectators.get(watcher.clientId) === watcher) {
+      room.spectators.delete(watcher.clientId);
+      broadcastRoom(room);
+    }
+  }, 15000);
+  watcher.timer.unref();
 }
 
 function assignSeat(room, index, body, clientId) {
@@ -447,7 +626,194 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if ((pathname === '/health' || pathname === '/api/health') && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, game: 'yihuang-mahjong', rooms: rooms.size });
+      return sendJson(res, 200, { ok: true, game: 'yihuang-mahjong', rooms: rooms.size, users: accounts.countUsers(), aiVersion: SERVER_AI_VERSION });
+    }
+
+    if (pathname === '/api/auth/register' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const cleanAvatar = body.avatar ? sanitizeAvatar(body.avatar) : './img/avatars/av1.svg';
+      const result = accounts.register({
+        username: body.username,
+        password: body.password,
+        name: body.name,
+        avatar: cleanAvatar
+      });
+      if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+      const guestClientId = String(body.guestClientId || '').trim();
+      if (guestClientId && guestClientId !== result.user.userId) {
+        leaderboard.mergeClientId(guestClientId, result.user.userId);
+      }
+      return sendJson(res, 200, { ok: true, token: result.token, user: result.user });
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = accounts.login({ username: body.username, password: body.password });
+      if (!result.ok) return sendJson(res, result.status || 401, { error: result.error });
+      const guestClientId = String(body.guestClientId || '').trim();
+      if (guestClientId && guestClientId !== result.user.userId) {
+        leaderboard.mergeClientId(guestClientId, result.user.userId);
+      }
+      return sendJson(res, 200, { ok: true, token: result.token, user: result.user });
+    }
+
+    if (pathname === '/api/auth/me' && req.method === 'GET') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      return sendJson(res, 200, { ok: true, user });
+    }
+
+    if (pathname === '/api/auth/profile' && req.method === 'POST') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      const body = await readJsonBody(req);
+      const updated = accounts.updateProfile(user.userId, {
+        name: body.name,
+        avatar: body.avatar !== undefined ? sanitizeAvatar(body.avatar) : undefined
+      });
+      return sendJson(res, 200, { ok: true, user: updated });
+    }
+
+    if (pathname === '/api/auth/password' && req.method === 'POST') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      const body = await readJsonBody(req);
+      const result = accounts.changePassword(user.userId, {
+        oldPassword: body.oldPassword,
+        newPassword: body.newPassword
+      });
+      if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+      return sendJson(res, 200, { ok: true, token: result.token, user: result.user });
+    }
+
+    if (pathname === '/api/user/stats' && req.method === 'GET') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      const rankings = leaderboard.getRankings();
+      const me = (rankings.players || []).find(p => p.clientId === user.userId);
+      const totalMatches = me ? me.totalMatches : 0;
+      const winMatches = me ? me.winMatches : 0;
+      const winRate = me ? me.winRate : 0;
+      const totalScore = me ? me.totalScore : 0;
+
+      const replays = accounts.listUserReplays(user.userId);
+      let totalRounds = 0;
+      let winRounds = 0;
+      let tsumoRounds = 0;
+      let dealInRounds = 0;
+      let bestRoundDelta = null;
+      const yakuMap = new Map();
+
+      for (const {r, seat} of leaderboard.playerRounds(user.userId, replays)) {
+        totalRounds++;
+        const deltas = Array.isArray(r.deltas) ? r.deltas : (r.result && Array.isArray(r.result.deltas) ? r.result.deltas : []);
+        const d = Number(deltas[seat]);
+        if (Number.isFinite(d) && (bestRoundDelta === null || d > bestRoundDelta)) {
+          bestRoundDelta = d;
+        }
+        const resObj = r.result || {};
+        if (resObj.type === 'win') {
+          const winners = Array.isArray(resObj.winners) ? resObj.winners : [];
+          const myWin = winners.find(w => w && w.seat === seat);
+          if (myWin) {
+            winRounds++;
+            if (resObj.isTsumo) tsumoRounds++;
+            const yName = myWin.result && myWin.result.name ? String(myWin.result.name) : '胡牌';
+            yakuMap.set(yName, (yakuMap.get(yName) || 0) + 1);
+          } else if (!resObj.isTsumo && resObj.loserSeat === seat) {
+            dealInRounds++;
+          }
+        }
+      }
+
+      const topYakus = Array.from(yakuMap.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+        .slice(0, 3);
+
+      return sendJson(res, 200, {
+        ok: true,
+        stats: {
+          totalMatches,
+          winMatches,
+          winRate,
+          totalScore,
+          totalRounds,
+          winRounds,
+          tsumoRounds,
+          dealInRounds,
+          winRoundRate: totalRounds > 0 ? winRounds / totalRounds : 0,
+          tsumoRate: totalRounds > 0 ? tsumoRounds / totalRounds : 0,
+          bestRoundDelta: bestRoundDelta === null ? 0 : Math.round(bestRoundDelta),
+          topYakus
+        }
+      });
+    }
+
+    if (pathname === '/api/user/replays' && req.method === 'GET') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      return sendJson(res, 200, { ok: true, replays: accounts.listUserReplays(user.userId) });
+    }
+
+    if (pathname === '/api/user/replays' && req.method === 'POST') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+      const body = await readJsonBody(req);
+      const ok = accounts.saveUserReplay(user.userId, body.match);
+      if (!ok) return sendJson(res, 400, { error: '无效的牌谱数据' });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/ai/status' && req.method === 'GET') {
+      if (!v3ReplayAnalyzer) {
+        return sendJson(res, 200, { ok: true, defaultAi: 'v2', v3: { online: false, reason: 'not_loaded' } });
+      }
+      const health = await v3ReplayAnalyzer.sidecarHealth();
+      return sendJson(res, 200, {
+        ok: true,
+        defaultAi: 'v2',
+        v3: Object.assign({}, health, {
+          cachedAnalyses: v3ReplayAnalyzer.countCached(),
+          queueDepth: v3ReplayAnalyzer.getQueueDepth()
+        })
+      });
+    }
+
+    if (pathname === '/api/ai/analysis' && req.method === 'GET') {
+      if (!v3ReplayAnalyzer) return sendJson(res, 503, { error: 'V3 分析模块未启用' });
+      const key = String(parsed.searchParams.get('key') || '').trim();
+      const hit = v3ReplayAnalyzer.readCache(key);
+      if (!hit) return sendJson(res, 404, { error: '暂无缓存的分析结果' });
+      return sendJson(res, 200, hit);
+    }
+
+    if (pathname === '/api/ai/analyze-replay' && req.method === 'POST') {
+      if (!v3ReplayAnalyzer) return sendJson(res, 503, { error: 'V3 分析模块未启用', fallback: 'v2' });
+      const body = await readJsonBody(req);
+      let match = body.match;
+      if (!match && body.replayId) {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: '未登录或登录已过期' });
+        const list = accounts.listUserReplays(user.userId) || [];
+        match = list.find(r => r && r.id === body.replayId) || null;
+        if (!match) return sendJson(res, 404, { error: '未找到指定牌谱' });
+      }
+      const seat = body.seat === undefined ? 0 : Number(body.seat);
+      try {
+        const result = await v3ReplayAnalyzer.analyzeMatch(match, seat, {
+          force: !!body.force,
+          includeDanger: !!body.includeDanger
+        });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        const msg = err && err.message ? err.message : 'V3 分析失败';
+        const isConnErr = /ECONNREFUSED|timeout|socket|ETIMEDOUT/i.test(msg);
+        return sendJson(res, isConnErr ? 503 : 400, {
+          error: isConnErr ? 'V3 推理服务暂不可用，可先使用 V2' : msg,
+          fallback: isConnErr ? 'v2' : undefined
+        });
+      }
     }
 
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
@@ -456,7 +822,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/avatar/') && req.method === 'GET') {
       const m = AVATAR_URL_RE.exec(pathname);
-      const entry = m ? avatarStore.get(m[1]) : null;
+      const entry = m ? (avatarStore.get(m[1]) || loadAvatarFromDisk(m[1])) : null;
       if (!entry) return sendJson(res, 404, { error: '头像不存在' });
       res.writeHead(200, Object.assign({
         'Content-Type': entry.mime,
@@ -478,13 +844,17 @@ const server = http.createServer(async (req, res) => {
       if (!room.game || room.game.phase !== 'ROUND_END' || !room.game.lastRoundReplay) {
         return sendJson(res, 409, { error: '当前暂无可获取的本局回放' });
       }
+      const requested = parsed.searchParams.get('replayId');
+      if (requested && requested !== room.game.lastRoundReplay.id) {
+        return sendJson(res, 409, { error: '本局已切换' });
+      }
       const rawBuf = Buffer.from(JSON.stringify(room.game.lastRoundReplay), 'utf8');
       const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       const outBuf = acceptGzip ? zlib.gzipSync(rawBuf) : rawBuf;
       const headers = Object.assign({
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': outBuf.length,
-        'Cache-Control': 'private, max-age=3600'
+        'Cache-Control': 'private, no-store'
       }, getCorsHeaders(req));
       if (acceptGzip) headers['Content-Encoding'] = 'gzip';
       res.writeHead(200, headers);
@@ -493,20 +863,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/leaderboard/record' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const ok = leaderboard.recordMatch({
-        matchId: body.matchId,
-        mode: 'local',
-        rounds: body.rounds,
-        entries: [{
-          clientId: body.clientId,
-          name: body.name,
-          avatar: sanitizeAvatar(body.avatar),
-          score: body.score
-        }]
-      });
-      if (!ok) return sendJson(res, 400, { error: '无效的战绩数据' });
-      return sendJson(res, 200, { ok: true });
+      return sendJson(res, 403, { error: '仅四名真人联机对局计入排行榜，人机对局不计分' });
     }
 
     if ((pathname === '/api/voice/ice-config' || pathname === '/api/room/ice-config') && req.method === 'GET') {
@@ -534,7 +891,7 @@ const server = http.createServer(async (req, res) => {
       const roomId = generateRoomId();
       const room = {
         roomId, createId: body.createId, status: 'WAITING', hostClientId: clientId,
-        seats: [null, null, null, null], returnSeats: new Map(),
+        seats: [null, null, null, null], returnSeats: new Map(), spectators: new Map(),
         game: null, clients: new Map(), chatHistory: [], nextRoundReady: new Set(),
         eventSeq: 0, lastSplashEvent: null, lastBannerEvent: null
       };
@@ -549,6 +906,21 @@ const server = http.createServer(async (req, res) => {
       if (!room) return sendJson(res, 404, { error: '房间不存在' });
       if (!clientId) return sendJson(res, 400, { error: '缺少 clientId' });
       let index = room.seats.findIndex(s => s?.clientId === clientId);
+      const previous = room.spectators.get(clientId);
+      if (body.watch === true) {
+        if (index >= 0) return sendJson(res, 409, { error: '请先退出对局座位' });
+        if (!previous && room.spectators.size >= 4) return sendJson(res, 409, { error: '观战席已满' });
+        if (previous) {
+          clearTimeout(previous.timer);
+          closeStream(room, clientId, 'replaced');
+        }
+        const watcher = { clientId, viewSeat: previous?.viewSeat, name: sanitizeName(body.name), avatar: sanitizeAvatar(body.avatar),
+          sessionId: randomUUID(), connected: false };
+        room.spectators.set(clientId, watcher);
+        expireWatcher(room, watcher);
+        return sendJson(res, 200, { ...watchPayload(room, watcher), seat: -1, sessionId: watcher.sessionId });
+      }
+      if (previous) return sendJson(res, 409, { error: '请先退出观战' });
       if (index < 0) {
         if (room.status === 'WAITING') {
           index = room.seats.indexOf(null);
@@ -567,6 +939,20 @@ const server = http.createServer(async (req, res) => {
       const clientId = String(body.clientId || '').trim();
       if (!room) return sendJson(res, 404, { error: '房间不存在' });
       const seatIdx = room.seats.findIndex(s => s?.clientId === clientId);
+      const watcher = room.spectators.get(clientId);
+      if (watcher && watcher.sessionId === body.sessionId) {
+        if (pathname === '/api/room/view' && Number.isInteger(body.seat) && body.seat >= 0 && body.seat < 4) {
+          watcher.viewSeat = body.seat;
+          sendWatch(room, watcher);
+        } else if (pathname === '/api/room/heartbeat') watcher.lastAck = Date.now();
+        else if (pathname === '/api/room/leave') {
+          clearTimeout(watcher.timer);
+          room.spectators.delete(clientId);
+          closeStream(room, clientId);
+          broadcastRoom(room);
+        } else return sendJson(res, 409, { error: '观战席仅可观看' });
+        return sendJson(res, 200, { ok: true });
+      }
       const member = room.seats[seatIdx];
       if (!member || member.sessionId !== body.sessionId) return sendJson(res, 403, { error: '房间连接已失效' });
       if (!member.connected && pathname !== '/api/room/leave') return sendJson(res, 409, { error: '请等待重连' });
@@ -718,15 +1104,86 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, ready: room.seats[seatIdx].ready });
       }
 
+      if (pathname === '/api/room/end-match') {
+        if (room.game?.phase !== 'ROUND_END')
+          return sendJson(res, 409, { error: '仅可在本局结算时结束对局' });
+        const actorName = room.seats[seatIdx]?.name || '有玩家';
+        endMatchToWaiting(room, `${actorName} 已返回房间，全员已回到房间`);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (pathname === '/api/room/return-vote') {
+        if (room.status !== 'PLAYING' || !room.game) {
+          return sendJson(res, 409, { error: '当前不在对局中' });
+        }
+        const vote = body.vote === 'reject' ? 'reject' : 'agree';
+        const requiredSeats = [0, 1, 2, 3].filter(i => room.seats[i] && room.seats[i].connected);
+        const endToWaiting = () => {
+          endMatchToWaiting(room, '全员同意，已返回房间');
+        };
+        const cancelVote = (text) => {
+          if (room.returnVoteTimer) { clearTimeout(room.returnVoteTimer); room.returnVoteTimer = null; }
+          room.returnVote = null;
+          room.eventSeq = (room.eventSeq || 0) + 1;
+          room.lastBannerEvent = { seq: room.eventSeq, text };
+          broadcastRoom(room);
+        };
+
+        // 房间内只有自己（无其他在线真人）时直接返回房间
+        if (requiredSeats.length <= 1) {
+          endToWaiting();
+          return sendJson(res, 200, { ok: true, returned: true });
+        }
+
+        if (!room.returnVote) {
+          if (vote === 'reject') return sendJson(res, 200, { ok: true, cancelled: true });
+          room.returnVote = {
+            initiatorSeat: seatIdx,
+            votes: { [seatIdx]: 'agree' },
+            startedAt: Date.now(),
+            expiresAt: Date.now() + 30000
+          };
+          room.returnVoteTimer = setTimeout(() => {
+            if (room.returnVote && room.status === 'PLAYING') {
+              cancelVote('返回房间投票已超时，继续对局');
+            }
+          }, 30000);
+          if (room.returnVoteTimer.unref) room.returnVoteTimer.unref();
+          broadcastRoom(room);
+          return sendJson(res, 200, { ok: true, pending: true });
+        }
+
+        if (vote === 'reject') {
+          const rejectorName = room.seats[seatIdx]?.name || '有玩家';
+          cancelVote(`${rejectorName} 未同意回到房间，继续对局`);
+          return sendJson(res, 200, { ok: true, cancelled: true });
+        }
+
+        room.returnVote.votes[seatIdx] = 'agree';
+        const allAgreed = requiredSeats.every(s => room.returnVote.votes[s] === 'agree');
+        if (allAgreed) {
+          endToWaiting();
+          return sendJson(res, 200, { ok: true, returned: true });
+        }
+        broadcastRoom(room);
+        return sendJson(res, 200, { ok: true, pending: true });
+      }
+
       if (pathname === '/api/room/leave') {
         if (room.game && room.game.phase !== 'ROUND_END') {
           return sendJson(res, 409, { error: '对局中可托管，本局结算后可退出' });
         }
+        const wasRoundEnd = room.game?.phase === 'ROUND_END';
+        const leaverName = room.seats[seatIdx]?.name || '有玩家';
         syncRoomParticipants(room);
         recordRoomMatch(room);
         closeStream(room, clientId);
         removeSeat(room, seatIdx);
-        syncRoom(room);
+        if (wasRoundEnd) {
+          endMatchToWaiting(room, `${leaverName} 已退出，其余玩家已返回房间`);
+        } else {
+          syncRoom(room);
+        }
         return sendJson(res, 200, { ok: true });
       }
 
@@ -747,8 +1204,12 @@ const server = http.createServer(async (req, res) => {
         }
 
         room.status = 'PLAYING';
+        if (room.returnVoteTimer) { clearTimeout(room.returnVoteTimer); room.returnVoteTimer = null; }
+        room.returnVote = null;
         room.matchStartedAt = Date.now();
+        room.matchAllFourHumans = room.seats.every(s => !!(s && s.clientId));
         room.matchParticipants = new Map();
+        room.matchRoundStats = [];
         syncRoomParticipants(room);
         room.nextRoundReady.clear();
         room.lastSplashEvent = null;
@@ -771,6 +1232,13 @@ const server = http.createServer(async (req, res) => {
                 room.lastSplashEvent = { seq: ++room.eventSeq, seat: ev.seat, kind: 'call', label: '烧庄' };
               }
             } else if (ev.type === 'round_end') {
+              if (room.matchAllFourHumans) {
+                const {matchId, roundNumber, deltas, result} = room.game.lastRoundReplay;
+                room.matchRoundStats.push({matchId, roundNumber, deltas, result: {
+                  type: result.type, isTsumo: result.isTsumo, loserSeat: result.loserSeat,
+                  winners: result.winners?.map(w => ({seat: w.seat, result: {name: w.result.name}}))
+                }});
+              }
               room.nextRoundReady.clear();
               syncRoomParticipants(room);
               recordRoomMatch(room);
@@ -794,7 +1262,7 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(parsed.searchParams.get('roomId'));
       const clientId = parsed.searchParams.get('clientId');
       const seatIdx = room?.seats.findIndex(s => s && s.clientId === clientId);
-      const member = room?.seats[seatIdx];
+      const member = room?.seats[seatIdx] || room?.spectators.get(clientId);
       res.writeHead(200, Object.assign({
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
@@ -809,11 +1277,16 @@ const server = http.createServer(async (req, res) => {
       // 网络切换时旧连接可能还未触发 close，先让对端清理旧语音连接。
       if (room.clients.has(clientId)) {
         closeStream(room, clientId);
-        markOffline(room, seatIdx);
+        if (seatIdx >= 0) markOffline(room, seatIdx);
         broadcastEvent(room, 'voice_state', { seat: seatIdx, clientId, micOn: false });
       }
       room.clients.set(clientId, res);
-      markOnline(room, seatIdx);
+      if (seatIdx < 0) member.initial = true;
+      if (seatIdx >= 0) markOnline(room, seatIdx);
+      else {
+        clearTimeout(member.timer);
+        member.connected = true;
+      }
       member.lastAck = Date.now();
       // 反向代理保活注释心跳（每 22 秒）
       const ssePing = setInterval(() => {
@@ -835,7 +1308,7 @@ const server = http.createServer(async (req, res) => {
         disconnect(room, clientId, res);
       });
       syncRoom(room);
-      if (room.chatHistory.length > 0) {
+      if (seatIdx >= 0 && room.chatHistory.length > 0) {
         res.write(`event: chat_history\ndata: ${JSON.stringify(room.chatHistory.slice(-20))}\n\n`);
       }
       return;

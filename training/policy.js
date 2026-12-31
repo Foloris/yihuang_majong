@@ -109,21 +109,23 @@ function choose(model,g,seat,waiter) {
   const {acts,scores}=scoreActions(model,g,seat,waiter);
   return acts[scores.indexOf(Math.max(...scores))];
 }
-// 回放只在摸牌、碰牌后分析。无需重建牌山，天胡等分数不影响自摸是否合法。
-function replayOptions(model, state) {
-  const seat=state.currentSeat;
+// 回放分析：支持自己回合（waiter=null）及他人出牌/补杠响应（CALL_WAIT）。
+function replayOptions(model, state, waiter = null, pendingCall = null) {
+  const seat = waiter ? waiter.seat : state.currentSeat;
   const view=Object.assign(Object.create(engine.Game.prototype), {
-    currentSeat:seat, phase:'TURN', firstTurnOpen:false,
-    dealerSeat:state.dealerSeat, mustDiscardAfterPon:state.mustDiscardAfterPon,
+    currentSeat:state.currentSeat, phase:waiter?'CALL_WAIT':'TURN', firstTurnOpen:false,
+    dealerSeat:state.dealerSeat, mustDiscardAfterPon:!waiter && state.mustDiscardAfterPon,
+    pendingCall:waiter ? pendingCall : null,
     liveWall:{length:state.wallRemain},
     players:state.players.map((p,i)=>({
       discards:p.discards, melds:p.melds.filter(m=>i===seat || m.open),
-      hand:i===seat ? p.hand : []
+      hand:i===seat ? p.hand : [],
+      tempFuriten:!!p.tempFuriten
     }))
   });
   if (!view.players[seat]?.hand.length || !Number.isFinite(state.wallRemain)) return [];
-  // 按训练时的合法动作集合做 softmax。杠和自摸也占概率，显示时不再归一化。
-  const {acts,scores}=scoreActions(model,view,seat);
+  // 按训练时的合法动作集合做 softmax。碰/杠/胡/自摸/跳过均参与归一化。
+  const {acts,scores}=scoreActions(model,view,seat,waiter);
   const best=Math.max(...scores);
   const weights=scores.map(s=>Math.exp(s-best));
   const total=weights.reduce((a,b)=>a+b,0);

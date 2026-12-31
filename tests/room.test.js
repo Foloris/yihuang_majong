@@ -48,7 +48,28 @@ test('等待室离线立即取消准备，重连需重新准备，30 秒转移�
   assert.equal(registry.size, 0);
 });
 
-test('20 秒超时打出末张牌，重连与无关更新不延长时限，旧操作失效', t => {
+test('每巡先用五秒，仅扣本人超时部分，换局重置', t => {
+  const {room, g, run, send, tick} = fixture(t);
+  const i = g.currentSeat;
+  tick(8200);
+  assert.ok(send(i, 'discard', {tileUid:g.players[i].hand.at(-1).uid}));
+  assert.equal(room.banks[i],116800);
+  assert.equal(room.banks[(i+1)%4],120000);
+  g.phase = 'TURN';
+  g.currentSeat = i;
+  g.pendingCall = null;
+  run();
+  assert.equal(room.deadline - Date.now(),121800);
+  tick(4000);
+  g.finishDraw();
+  run();
+  assert.equal(room.banks[i],116800);
+  g.nextRound();
+  run();
+  assert.deepEqual(room.banks,Array(4).fill(120000));
+});
+
+test('125 秒超时打出末张牌，重连与无关更新不延长时限，旧操作失效', t => {
   const { room, g, offline, online, tick, send, run } = fixture(t);
   const i = g.currentSeat;
   const tileUid = g.players[i].hand.at(-1).uid;
@@ -58,7 +79,7 @@ test('20 秒超时打出末张牌，重连与无关更新不延长时限，旧�
   tick(9000);
   online(i);
   run();
-  tick(999);
+  tick(105999);
   assert.equal(g.totalDiscards, 0);
   tick(1);
   assert.equal(g.totalDiscards, 1);
@@ -303,6 +324,13 @@ test('建房、准备、重复开局、跨局语音、重连、退房与座位�
   }
   assert.equal(g.players.reduce((sum, p) => sum + p.score, 0), 0);
   await post(0, 'start', {}, 409);
+  const replay = id => fetch(base + 'replay?' + new URLSearchParams({
+    roomId, clientId:users[0].clientId, sessionId:users[0].sessionId, replayId:id
+  }));
+  const first = g.lastRoundReplay.id;
+  const res = await replay(first);
+  assert.match(res.headers.get('cache-control'), /no-store/);
+  assert.equal((await res.json()).id,first);
   for (const i of [0, 1, 2]) await action(i, 'next_round');
   await action(2, 'next_round', { ready: false });
   assert.equal(room.nextRoundReady.size, 2);
@@ -312,6 +340,8 @@ test('建房、准备、重复开局、跨局语音、重连、退房与座位�
   assert.ok(room.seats[0].micOn && room.seats[1].micOn);
   g.finishDraw();
   syncRoom(room);
+  assert.equal((await replay(first)).status,409);
+  assert.equal((await (await replay(g.lastRoundReplay.id)).json()).roundNumber,1);
   await post(0, 'leave');
   assert.equal(room.hostClientId, users[1].clientId);
   assert.equal(g.players[0].name, 'AI·东');

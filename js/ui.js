@@ -41,7 +41,9 @@
   }
   function resolveAvatarUrl(src) {
     const s = String(src || '').trim();
-    if (!s) return './img/avatars/av1.svg';
+    // Keep the existing preset IDs in accounts and saved replays.
+    const preset = PRESET_AVATARS.find(item => item.src === s) || (!s && PRESET_AVATARS[0]);
+    if (preset) return preset.image;
     return s.startsWith('/api/') ? apiUrl(s) : s;
   }
 
@@ -53,18 +55,19 @@
   const PROFILE_STORAGE_KEY = 'yihuang_profile_v1';
   const CUSTOM_MAT_STORAGE_KEY = 'yihuang_custom_mat_v1';
   const CLIENT_ID_KEY = 'yihuang_client_id_v1';
+  const AUTH_TOKEN_KEY = 'yihuang_auth_token_v1';
   const ACTIVE_ROOM_KEY = 'yihuang_active_room_v1';
   const VALID_MATS = ['indigo', 'jade', 'crimson', 'bamboo', 'gilded', 'seigaiha', 'custom'];
   const VALID_MAT_FITS = ['cover', 'contain', 'tile'];
   const VALID_MAT_POS = ['center', 'top', 'bottom'];
 
   const PRESET_AVATARS = [
-    { src: './img/avatars/av1.svg', label: '招财猫' },
-    { src: './img/avatars/av2.svg', label: '发财雀' },
-    { src: './img/avatars/av3.svg', label: '红中崽' },
-    { src: './img/avatars/av4.svg', label: '锦鲤娘' },
-    { src: './img/avatars/av5.svg', label: '白团子' },
-    { src: './img/avatars/av6.svg', label: '玉狐' }
+    { src: './img/avatars/av1.svg', image: './img/avatars/openmoji-1F43C.svg', label: '熊猫' },
+    { src: './img/avatars/av2.svg', image: './img/avatars/openmoji-1F431.svg', label: '小猫' },
+    { src: './img/avatars/av3.svg', image: './img/avatars/openmoji-1F436.svg', label: '小狗' },
+    { src: './img/avatars/av4.svg', image: './img/avatars/openmoji-1F430.svg', label: '兔子' },
+    { src: './img/avatars/av5.svg', image: './img/avatars/openmoji-1F43B.svg', label: '棕熊' },
+    { src: './img/avatars/av6.svg', image: './img/avatars/openmoji-1F98A.svg', label: '狐狸' }
   ];
 
   const AI_DEFAULT_AVATARS = [
@@ -226,7 +229,7 @@
     seatBubbles: [0, 1, 2, 3].map(i => document.getElementById('seatBubble' + i)),
     assistDrawer: document.getElementById('assistDrawer'),
     btnAssistHandle: document.getElementById('btnAssistHandle'),
-    assistActiveDot: document.getElementById('assistActiveDot'),
+    chkAutoSort: document.getElementById('chkAutoSort'),
     chkAutoWin: document.getElementById('chkAutoWin'),
     chkNoCall: document.getElementById('chkNoCall'),
     chkAutoTsumogiri: document.getElementById('chkAutoTsumogiri'),
@@ -242,6 +245,7 @@
     callSplashText: document.getElementById('callSplashText'),
     turnClock: document.getElementById('turnClock'),
     turnClockNum: document.getElementById('turnClockNum'),
+    turnClockBank: document.getElementById('turnClockBank'),
     tableBanner: document.getElementById('tableBanner'),
 
     btnMic: document.getElementById('btnMic'),
@@ -316,9 +320,6 @@
     roundModalSub: document.getElementById('roundModalSub'),
     roundModalBody: document.getElementById('roundModalBody'),
     btnModalHall: document.getElementById('btnModalHall'),
-    roundVoice: document.getElementById('roundVoice'),
-    roundMic: document.getElementById('roundMic'),
-    roundMute: document.getElementById('roundMute'),
     btnNextRound: document.getElementById('btnNextRound'),
 
     matchSummaryModal: document.getElementById('matchSummaryModal'),
@@ -342,6 +343,7 @@
     repRightStack: document.getElementById('repRightStack'),
     repDiffNav: document.getElementById('repDiffNav'),
     repRatings: document.getElementById('repRatings'),
+    repCallWeights: document.getElementById('repCallWeights'),
     repMatchRate: document.getElementById('repMatchRate'),
     repRoundRate: document.getElementById('repRoundRate'),
     btnRepPrevDiff: document.getElementById('btnRepPrevDiff'),
@@ -395,11 +397,223 @@
   let roundModalDelayTimer = null;
   let pendingRoundModalKey = null;
   let lastSeenSplashSeq = 0;
+  let lastSeenBannerSeq = 0;
   let lastSplashMeta = { text: '', ts: 0 };
+  let table3d = null;
+  let table3dInitializing = false;
+  let lastTable3dPayload = null;
+  let table3dResizeObs = null;
+  let table3dMatCfg = { style: 'indigo', customUrl: '' };
+
+  // 投影使用牌桌的局部坐标。竖屏浏览器旋转 90° 后仍按同一套尺寸排布。
+  let tableOverlayFrame = 0;
+  function scheduleTableOverlays() {
+    if (tableOverlayFrame) return;
+    tableOverlayFrame = requestAnimationFrame(() => {
+      tableOverlayFrame = 0;
+      if (!isTable3DActive() || !table3d.canvas.clientWidth) return;
+      const canvasRect = table3d.canvas.getBoundingClientRect();
+      const rect = node => rectInStage(node.getBoundingClientRect(), canvasRect);
+      const w = table3d.canvas.clientWidth, h = table3d.canvas.clientHeight;
+      const tiles = table3d.projectedTileBounds();
+      const hand = el.hands[0];
+      // 摸牌空位也计入宽度，避免摸切时缩放整排。DOM 副露只保留给动画定位。
+      const melds = tiles.filter(tile => tile.ownMeld);
+      // 从原始锚点测量，重复刷新或切换回放视角时不累加位移。
+      hand.style.removeProperty('translate');
+      if (melds.length && hand.children.length) {
+        const span = Math.min(...melds.map(tile => tile.left)) - rect(hand).left;
+        const room = span - Math.max(6, w * .012);
+        const slots = Math.max(hand.children.length, 14 - table3d.liveState.seats[0].melds.length * 3);
+        const handWidth = slots * .9 + .32;
+        hand.style.setProperty('--meld-limit', Math.max(1, room) / handWidth + 'px');
+        // 仅利用多余的空白，摸牌后与副露留约一张牌宽，最多右移桌宽的 11%。
+        hand.style.translate = `clamp(0px, ${span}px - ${handWidth + .9} * var(--hand-w), 11cqw) 0`;
+      } else {
+        hand.style.removeProperty('--meld-limit');
+      }
+
+      const badges = el.seatBadges;
+      const waits = el.seatBadgeTenpais;
+      for (const node of [...badges, ...waits, el.waitBar]) node.style.removeProperty('translate');
+      const far = table3d.projectWorldToScreenNorm(0, .12, -3);
+      const near = table3d.projectWorldToScreenNorm(3, 0, 3);
+      const blocked = [...tiles, {left:(1-near.u)*w, top:far.v*h, right:near.u*w, bottom:near.v*h}];
+      const controls = '#hand0, #replayBar, #btnRepWrenchTab, #btnAssistHandle, #btnRepToolbarToggle, #repRightStack, #repRatings, #btnTableExit, #btnRepExit, #btnSettings, #turnClock, #btnTenpaiInfo, #commDock, .action-bar';
+      for (const node of document.querySelectorAll(controls)) {
+        const r = rect(node);
+        if (r.width && r.height) blocked.push(r);
+      }
+      const original = badges.map(rect);
+      const waitRects = waits.map(rect);
+      function place(node, r, parentX = 0, parentY = 0) {
+        if (!r.width || !r.height) return [0, 0];
+        const x0 = r.left + parentX, y0 = r.top + parentY;
+        const fits = (x, y) => x >= 2 && y >= 2 && x + r.width <= w - 2 && y + r.height <= h - 2 &&
+          !blocked.some(b => x < b.right + 3 && x + r.width > b.left - 3 &&
+            y < b.bottom + 3 && y + r.height > b.top - 3);
+        // 优先沿原有边缘就近挪动，不固定某一种屏幕的坐标。
+        let x = x0, y = y0;
+        if (!fits(x, y)) {
+          let best = Infinity;
+          for (const b of blocked) {
+            for (const [px, py] of [[b.left - r.width - 4, y0], [b.right + 4, y0],
+              [x0, b.top - r.height - 4], [x0, b.bottom + 4]]) {
+              const dist = Math.abs(px - x0) + Math.abs(py - y0);
+              if (dist < best && fits(px, py)) {
+                x = px; y = py; best = dist;
+              }
+            }
+          }
+          // 两轴同时偏移往往能留在头像近旁，避免听牌框跨过整条牌河。
+          const step = Math.max(4, Math.round(h / 90));
+          for (let radius = step; radius < best && radius <= Math.max(w, h); radius += step) {
+            for (let i = -radius; i <= radius; i += step) {
+              const dist = radius + Math.abs(i);
+              if (dist >= best) continue;
+              for (const [dx, dy] of [[i,radius], [i,-radius], [radius,i], [-radius,i]]) {
+                if (fits(x0 + dx, y0 + dy)) {
+                  x = x0 + dx; y = y0 + dy; best = dist;
+                  break;
+                }
+              }
+            }
+          }
+          node.style.translate = (x - x0) + 'px ' + (y - y0) + 'px';
+        }
+        blocked.push({left:x, top:y, right:x+r.width, bottom:y+r.height});
+        return [x - x0, y - y0];
+      }
+      place(el.waitBar, rect(el.waitBar));
+      const shifts = badges.map((badge, i) => place(badge, original[i]));
+      waits.forEach((box, i) => {
+        if (waitRects[i].width) place(box, waitRects[i], ...shifts[i]);
+      });
+    });
+  }
+
+  function ensureTable3D() {
+    const canvas = document.getElementById('table3dCanvas');
+    if (!canvas || !el.mahjongTable) return null;
+    if (table3d) return table3d;
+    if (table3dInitializing || typeof window.MahjongTable3D !== 'function') return null;
+    table3dInitializing = true;
+    try {
+      const inst = new window.MahjongTable3D(canvas, { autoScene: false });
+      inst.init().then(() => {
+        table3d = inst;
+        el.mahjongTable._table3d = inst;
+        window.__table3d = inst;
+        table3dInitializing = false;
+        el.mahjongTable.classList.add('is-3d-mode');
+        if (typeof ResizeObserver === 'function' && !table3dResizeObs) {
+          table3dResizeObs = new ResizeObserver(() => {
+            if (table3d && el.tableView && !el.tableView.classList.contains('hidden')) {
+              table3d.resize();
+              scheduleTableOverlays();
+            }
+          });
+          table3dResizeObs.observe(el.mahjongTable);
+          const overlayObserver = new ResizeObserver(scheduleTableOverlays);
+          for (const box of [...el.seatBadgeTenpais, el.waitBar, el.replayBar, el.actionBar]) {
+            if (box) overlayObserver.observe(box);
+          }
+        }
+        table3d.setMatStyle(table3dMatCfg.style, table3dMatCfg.customUrl);
+        if (lastTable3dPayload) {
+          table3d.setLiveState(lastTable3dPayload);
+        }
+        table3d.resize();
+        scheduleTableOverlays();
+      }).catch(err => {
+        table3dInitializing = false;
+        el.mahjongTable.classList.remove('is-3d-mode');
+        console.warn('[table3d] init failed, falling back to 2.5D:', err);
+      });
+    } catch (err) {
+      table3dInitializing = false;
+      el.mahjongTable.classList.remove('is-3d-mode');
+      console.warn('[table3d] WebGL unavailable, falling back to 2.5D:', err);
+    }
+    return null;
+  }
+
+  function buildTable3DPayload(state, opts = {}) {
+    if (!state || !Array.isArray(state.players)) return null;
+    const viewerSeat = state.viewerSeat || 0;
+    const latestDiscardUid = state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : null;
+    const ronDangerIds = opts.ronDangerIds || null;
+    const openHands = !!opts.openHands;
+    const consoleInfo = {
+      roundLabel: state.roundLabel || '第 1 局',
+      wallRemain: state.wallRemain ?? 0,
+      activeSeat: state.phase === 'TURN' ? ((state.currentSeat - viewerSeat + 4) % 4) : -1,
+      dealerRelSeat: (state.dealerSeat - viewerSeat + 4) % 4,
+      scores: [0, 1, 2, 3].map(r => {
+        const sc = Number(state.players[(viewerSeat + r) % 4]?.score) || 0;
+        return sc > 0 ? `+${sc}` : String(sc);
+      }),
+      winds: [0, 1, 2, 3].map(r => {
+        const abs = (viewerSeat + r) % 4;
+        return WINDS[(abs - state.dealerSeat + 4) % 4];
+      })
+    };
+    const seats = [0, 1, 2, 3].map(rel => {
+      const abs = (viewerSeat + rel) % 4;
+      const p = state.players[abs];
+      if (!p) return null;
+      const discards = (p.discards || [])
+        .filter(d => !d.called && d.tile)
+        .map(d => ({
+          uid: d.tile.uid,
+          id: d.tile.id,
+          tsumogiri: !!d.tsumogiri,
+          ronDanger: !!(ronDangerIds && ronDangerIds.has(d.tile.id)),
+          latest: latestDiscardUid !== null && d.tile.uid === latestDiscardUid
+        }));
+      const melds = (p.melds || []).map(m => {
+        const tiles = m.tiles || [];
+        let kind = 'pon';
+        if (!m.open) kind = 'ankan';
+        else if (m.kanType === 'kakan') kind = 'kakan';
+        else if (m.kanType === 'daiminkan' || tiles.length === 4) kind = 'kan';
+        const fromRel = (m.fromSeat !== null && m.fromSeat !== undefined)
+          ? (m.fromSeat - abs + 4) % 4
+          : 3;
+        return { kind, id: tiles[0] ? tiles[0].id : 0, fromRel };
+      });
+      const isRevealed = rel !== 0 && openHands && Array.isArray(p.hand);
+      const handIds = isRevealed ? p.hand.map(t => t.id) : [];
+      const handUids = isRevealed ? p.hand.map(t => t.uid) : [];
+      const handCount = Array.isArray(p.hand) ? p.hand.length : (p.handCount || 0);
+      const drawGap = handCount % 3 === 2 && !(state.mustDiscardAfterPon && abs === state.currentSeat);
+      return { discards, melds, open: isRevealed, hand: handIds, handUids, handCount, drawGap };
+    });
+    return { consoleInfo, seats };
+  }
+
+  function isTable3DActive() {
+    return !!(table3d && el.mahjongTable && el.mahjongTable.classList.contains('is-3d-mode'));
+  }
+
+  function syncTable3D(state, opts = {}) {
+    const payload = buildTable3DPayload(state, opts);
+    if (!payload) return;
+    lastTable3dPayload = payload;
+    const inst = ensureTable3D();
+    if (inst) {
+      inst.setLiveState(payload);
+      scheduleTableOverlays();
+    }
+  }
+
+  window.addEventListener('yihuang:table3d-ready', () => {
+    ensureTable3D();
+  });
   let matchHistoryPushed = false;
   let turnClockTimer = null;
   let turnClockKey = null;
-  let turnClockRemain = 20;
+
   let cachedZhVoice = null;
   let toastTimer = null;
   const bubbleTimers = [null, null, null, null];
@@ -414,7 +628,18 @@
   let micRequest = 0;
   let micPending = false;
   let voiceRevision = 0;
-  let onlineClientId = getOrCreateClientId();
+  const guestClientId = getOrCreateClientId();
+  let onlineClientId = guestClientId;
+  let authToken = '';
+  let authAutoLoginPref = true;
+  let currentAuthUser = null;
+  let authMode = 'login';
+  try {
+    const savedLocal = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+    const savedSess = sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+    authToken = savedLocal || savedSess;
+    authAutoLoginPref = !!savedLocal || !savedSess;
+  } catch (_) {}
   let onlineSeat = 0;
   let onlineIsHost = false;
   let onlineEventSource = null;
@@ -452,15 +677,17 @@
   let replayRoundIdx = 0;
   let replayRecord = null;
   let replayStepIdx = 0;
+  let lastReplayRenderedStep = -1;
   let replayPlaying = false;
   let replayTimer = null;
   let replaySpeed = 1;
   let replayModel = null;
+  let replayModelV2 = null;
   let replayModelPromise = null;
   let replayAdviceOn = false;
 
   function loadPolicyModel() {
-    if (replayModel) return Promise.resolve(replayModel);
+    if (replayModel) return Promise.resolve(replayModelV2 || replayModel);
     if (replayModelPromise) return replayModelPromise;
     replayModelPromise = (async () => {
       try {
@@ -469,10 +696,19 @@
         const data = await res.json();
         if (data && data.version === 'yh-bc-v1' && window.YihuangPolicy && typeof window.YihuangPolicy.choose === 'function') {
           replayModel = data;
-          if (localGame && !localGame.aiPolicy) {
-            localGame.aiPolicy = { choose: window.YihuangPolicy.choose, model: replayModel };
+          try {
+            if (window.YihuangPolicyV2 && typeof window.YihuangPolicyV2.choose === 'function') {
+              const r2 = await fetch('./training/rl/v2.json');
+              if (r2.ok) {
+                const d2 = await r2.json();
+                if (d2 && Array.isArray(d2.layers)) replayModelV2 = d2;
+              }
+            }
+          } catch (_) {}
+          if (localGame) {
+            localGame.aiPolicy = getActiveAiPolicy();
           }
-          return replayModel;
+          return replayModelV2 || replayModel;
         }
       } catch (_) {}
       return null;
@@ -483,6 +719,13 @@
   }
 
   function getActiveAiPolicy() {
+    if (replayModel && replayModelV2 && window.YihuangPolicyV2 && typeof window.YihuangPolicyV2.choose === 'function') {
+      const v1 = replayModel;
+      return {
+        choose: (m, g, seat, waiter) => window.YihuangPolicyV2.choose(m, v1, g, seat, waiter),
+        model: replayModelV2
+      };
+    }
     if (replayModel && window.YihuangPolicy && typeof window.YihuangPolicy.choose === 'function') {
       return { choose: window.YihuangPolicy.choose, model: replayModel };
     }
@@ -655,6 +898,8 @@
       el.tableMatLayer.style.removeProperty('--mat-blur');
       el.tableMatVeil.style.setProperty('--mat-dim', '0.02');
     }
+    table3dMatCfg = { style: effective, customUrl: effective === 'custom' ? customUrl : '' };
+    if (table3d) table3d.setMatStyle(table3dMatCfg.style, table3dMatCfg.customUrl);
   }
 
   function syncBgmButton() {
@@ -666,9 +911,9 @@
   }
 
   function applyProfileToUI() {
-    el.topAvatar.src = profile.avatar;
-    el.topNickname.textContent = profile.nickname;
-    el.hallAvatar.src = profile.avatar;
+    if (el.topAvatar) el.topAvatar.src = resolveAvatarUrl(profile.avatar);
+    if (el.topNickname) el.topNickname.textContent = profile.nickname;
+    el.hallAvatar.src = resolveAvatarUrl(profile.avatar);
     el.hallNickname.textContent = profile.nickname;
     applyTableMat(profile, customMatDataUrl);
     if (AudioAPI) {
@@ -704,7 +949,9 @@
     bannerTimer = setTimeout(() => el.tableBanner.classList.add('hidden'), duration);
   }
 
+  let watching = false;
   function isMatchInProgress() {
+    if (watching) return false;
     if (appMode === 'local' && localGame && localGame.phase !== 'ROUND_END') return true;
     if (appMode === 'online' && onlineRoomId && onlineLastState && onlineLastState.phase !== 'ROUND_END') return true;
     return false;
@@ -712,19 +959,10 @@
 
   function syncBackHallButton() {
     if (!el.btnBackHall) return;
-    if (appMode === 'online' && isMatchInProgress()) {
-      const auto = onlineLastState.auto;
-      el.btnBackHall.classList.remove('is-locked');
-      el.btnBackHall.setAttribute('aria-disabled', 'false');
-      el.btnBackHall.textContent = auto ? '接管' : '托管';
-      el.btnBackHall.title = auto ? '恢复自己操作' : '开启自动摸切托管，可随时接管';
-      return;
-    }
-    const locked = isMatchInProgress();
-    el.btnBackHall.classList.toggle('is-locked', locked);
-    el.btnBackHall.setAttribute('aria-disabled', locked ? 'true' : 'false');
-    el.btnBackHall.textContent = locked ? '对局中' : '返回大厅';
-    el.btnBackHall.title = locked ? '对局进行中，本局结算后可退出' : '返回大厅';
+    el.btnBackHall.classList.remove('is-locked');
+    el.btnBackHall.setAttribute('aria-disabled', 'false');
+    el.btnBackHall.textContent = onlineRoomId ? '退出房间' : '返回大厅';
+    el.btnBackHall.title = el.btnBackHall.textContent;
   }
 
   function pushMatchHistoryGuard() {
@@ -1152,6 +1390,19 @@
     if (el.leaderboardView) el.leaderboardView.classList.toggle('hidden', viewName !== 'leaderboard');
     el.tableView.classList.toggle('hidden', viewName !== 'table');
     el.btnBackHall.classList.toggle('hidden', viewName === 'hall' || viewName === 'replay' || viewName === 'leaderboard');
+    const inLiveGame = viewName === 'table' && !inReplayMode;
+    const appShellEl = document.getElementById('appShell');
+    if (appShellEl) {
+      appShellEl.classList.toggle('is-in-game', inLiveGame);
+      appShellEl.classList.toggle('is-local-mode', inLiveGame && appMode === 'local');
+    }
+    const tableExitBtn = document.getElementById('btnTableExit');
+    if (tableExitBtn) tableExitBtn.classList.toggle('hidden', !inLiveGame);
+    if (inLiveGame && typeof syncInGameSettingsUI === 'function') syncInGameSettingsUI();
+    if (viewName === 'table') {
+      ensureTable3D();
+      if (table3d) requestAnimationFrame(() => table3d && table3d.resize());
+    }
 
     if (viewName === 'hall') {
       stopTurnClock();
@@ -1208,12 +1459,12 @@
       btn.className = 'avatar-choice' + (draftProfile.avatar === item.src ? ' active' : '');
       btn.title = item.label;
       const img = document.createElement('img');
-      img.src = item.src;
+      img.src = item.image;
       img.alt = item.label;
       btn.appendChild(img);
       btn.addEventListener('click', () => {
         draftProfile.avatar = item.src;
-        el.profilePreviewImg.src = item.src;
+        el.profilePreviewImg.src = item.image;
         el.avatarPresetGrid.querySelectorAll('.avatar-choice').forEach(node => {
           node.classList.toggle('active', node === btn);
         });
@@ -1290,10 +1541,19 @@
     });
   }
 
+  function paintVolume(input) {
+    input.style.setProperty('--volume', input.value + '%');
+  }
+  document.querySelectorAll('input[type="range"][id$="VolRange"]').forEach(input => {
+    paintVolume(input);
+    input.addEventListener('input', () => paintVolume(input));
+  });
+
   function openProfileModal() {
     draftProfile = Object.assign({}, profile);
     draftCustomMat = customMatDataUrl;
-    el.profilePreviewImg.src = draftProfile.avatar;
+    el.profilePreviewImg.src = resolveAvatarUrl(draftProfile.avatar);
+    resetProfileSections();
     el.profileNickInput.value = draftProfile.nickname;
     el.profileTtsToggle.checked = !!draftProfile.ttsEnabled;
     if (el.profileVoiceToggle) el.profileVoiceToggle.checked = draftProfile.voicePlaybackEnabled !== false;
@@ -1301,15 +1561,19 @@
     if (el.profileSfxToggle) el.profileSfxToggle.checked = !!draftProfile.sfxEnabled;
     if (el.profileBgmVolRange && el.profileBgmVolVal) {
       el.profileBgmVolRange.value = String(draftProfile.bgmVolume);
+      paintVolume(el.profileBgmVolRange);
       el.profileBgmVolVal.textContent = `${draftProfile.bgmVolume}%`;
     }
     if (el.profileSfxVolRange && el.profileSfxVolVal) {
       el.profileSfxVolRange.value = String(draftProfile.sfxVolume);
+      paintVolume(el.profileSfxVolRange);
       el.profileSfxVolVal.textContent = `${draftProfile.sfxVolume}%`;
     }
     syncDiscardModePills();
     renderPresetAvatars();
     syncMatSwatches();
+    if (typeof showPwdMsg === 'function') showPwdMsg('');
+    if (typeof setProfileTab === 'function') setProfileTab('account');
     el.profileModal.classList.remove('hidden');
   }
 
@@ -1433,6 +1697,9 @@
       } catch (err) {
         showToast(err.message || '同步资料失败');
       }
+    }
+    if (authToken && currentAuthUser) {
+      syncCloudProfile();
     }
   }
 
@@ -1724,6 +1991,7 @@
   }
 
   function openPropMenu(relSeat) {
+    if (watching) return;
     const viewerSeat = appMode === 'online' ? onlineSeat : 0;
     const targetAbsSeat = (viewerSeat + relSeat) % 4;
     const badge = el.seatBadges[relSeat];
@@ -2100,20 +2368,20 @@
     return profile.voicePlaybackEnabled !== false;
   }
 
+  function isVoiceMicSupported() {
+    return !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
   function syncVoiceButtons() {
-    if (el.roundMic) {
-      el.roundMic.textContent = micPending ? '取消开麦' : micActive ? '关闭麦克风' : '开启麦克风';
-      el.roundMic.setAttribute('aria-pressed', String(micActive));
-    }
     const playbackOn = voicePlaybackOn();
-    if (el.roundMute) {
-      el.roundMute.textContent = playbackOn ? '静音' : '恢复声音';
-      el.roundMute.setAttribute('aria-pressed', String(!playbackOn));
-    }
+    const micSupported = isVoiceMicSupported();
     if (el.btnMic) {
       el.btnMic.classList.toggle('active', micActive);
       el.btnMic.classList.toggle('pending', micPending);
-      el.btnMic.title = micActive ? '关闭麦克风' : (micPending ? '正在获取麦克风…' : '开启麦克风');
+      el.btnMic.classList.toggle('is-insecure', !micSupported);
+      el.btnMic.title = !micSupported
+        ? '语音通话需启用 HTTPS 域名后方可使用'
+        : (micActive ? '关闭麦克风' : (micPending ? '正在获取麦克风…' : '开启麦克风'));
       el.btnMic.setAttribute('aria-pressed', String(micActive));
     }
     if (el.seatBadges[0]) el.seatBadges[0].classList.toggle('mic-on', micActive);
@@ -2122,12 +2390,6 @@
       el.btnSpeaker.classList.toggle('muted', !playbackOn);
       el.btnSpeaker.setAttribute('aria-pressed', String(playbackOn));
       el.btnSpeaker.title = playbackOn ? '接收玩家语音（开启）' : '接收玩家语音（已关闭）';
-    }
-    if (el.btnVoiceAudioToggle) {
-      el.btnVoiceAudioToggle.classList.toggle('muted', !playbackOn);
-      el.btnVoiceAudioToggle.textContent = playbackOn ? '🔊' : '🔇';
-      el.btnVoiceAudioToggle.setAttribute('aria-pressed', String(playbackOn));
-      el.btnVoiceAudioToggle.title = playbackOn ? '关闭接收玩家语音' : '开启接收玩家语音';
     }
   }
 
@@ -2625,6 +2887,7 @@
   }
 
   function publishMic() {
+    if (watching) return;
     if (!streamReady || !onlineRoomId || appMode !== 'online') return;
     const revision = ++voiceRevision;
     apiPost('/api/room/voice-state', {
@@ -3108,6 +3371,7 @@
   }
 
   async function syncPeers() {
+    if (watching) return;
     if (!onlineRoomId || appMode !== 'online' || !streamReady) return;
     const activeIds = getActiveVoicePeerIds();
     for (const id of [...voicePeers.keys()]) {
@@ -3141,8 +3405,8 @@
       showToast('麦克风已关闭');
       return;
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showToast('当前环境不支持麦克风，请使用 HTTPS 或本机访问');
+    if (!isVoiceMicSupported()) {
+      showToast('语音通话需启用 HTTPS 域名后方可使用', 2800);
       return;
     }
     const request = ++micRequest;
@@ -3392,6 +3656,7 @@
   function applySameTileHighlight(tileId) {
     hoveredTileId = tileId;
     el.mahjongTable.querySelectorAll('.same-highlight').forEach(node => node.classList.remove('same-highlight'));
+    if (table3d) table3d.setHighlightTileId(tileId);
     if (tileId === null || tileId === undefined) return;
     el.mahjongTable.querySelectorAll(`[data-tile-id="${tileId}"]`).forEach(node => node.classList.add('same-highlight'));
   }
@@ -3462,6 +3727,7 @@
     }
     el.waitBar.appendChild(listBox);
     el.waitBar.classList.remove('hidden');
+    scheduleTableOverlays();
   }
 
   function updateWaitPreview(state, candidateTileUid) {
@@ -3595,7 +3861,7 @@
 
   /* ------------------------ 牌河渲染（牌头朝中心） ------------------------ */
 
-  function createRiverCell(t, ori, latestDiscardUid) {
+  function createRiverCell(t, ori, latestDiscardUid, isTsumogiri = false) {
     const cell = document.createElement('div');
     cell.className = `rv-cell ${ori.normalBox}`;
     cell.dataset.tileUid = String(t.uid);
@@ -3607,6 +3873,7 @@
     }
     const inner = document.createElement('div');
     inner.className = `rv-tile ${ori.normalRot}`;
+    if (isTsumogiri) inner.classList.add('is-tsumogiri');
     inner.dataset.tileId = String(t.id);
     const img = document.createElement('img');
     img.decoding = 'async';
@@ -3632,7 +3899,7 @@
     const ori = ORIENT[relSeat];
     const visible = (discards || []).filter(d => !d.called);
     const uids = visible.map(e => e.tile.uid);
-    const sig = uids.join(',');
+    const sig = visible.map(e => `${e.tile.uid}:${e.tsumogiri ? 1 : 0}`).join(',');
 
     // 快速路径 1：牌河牌序未变化，仅同步高亮与动画隐藏状态，避免重建 <img>
     if (container._riverRel === relSeat && container._riverSig === sig) {
@@ -3657,7 +3924,7 @@
           line.className = 'river-line';
           container.appendChild(line);
         }
-        line.appendChild(createRiverCell(visible[prevLen].tile, ori, latestDiscardUid));
+        line.appendChild(createRiverCell(visible[prevLen].tile, ori, latestDiscardUid, !!visible[prevLen].tsumogiri));
         container._riverUids = uids;
         container._riverSig = sig;
         return;
@@ -3676,7 +3943,7 @@
       const line = document.createElement('div');
       line.className = 'river-line';
       for (const entry of rowEntries) {
-        line.appendChild(createRiverCell(entry.tile, ori, latestDiscardUid));
+        line.appendChild(createRiverCell(entry.tile, ori, latestDiscardUid, !!entry.tsumogiri));
       }
       container.appendChild(line);
     }
@@ -3685,160 +3952,158 @@
     container._riverSig = sig;
   }
 
-  /* ------------------------ 三方连续笔直 3D 立体牌墙（零锯齿 / 零缝隙） ------------------------ */
+  // 立牌和摊牌共用一个摸牌位。SVG 的 26 个单位等于 CSS 中的一张牌宽。
+  const wallPitch = 26;
+  const wallGap = wallPitch * .3;
 
-  function buildTopWallSvg(count, afterPon) {
+  function buildStandingHand(count, edge, afterPon, gapIdx) {
     if (count <= 0) return '';
-    const tileW = 26;
-    const hasDrawGap = !afterPon && count % 3 === 2 && count >= 2;
-    const baseCount = hasDrawGap ? count - 1 : count;
-    const gap = 8;
-    const padX = 3;
-    const slotSpan = tileW + gap;
-    // 左右对称预留摸牌位，确保基础牌墙居中且摸/切牌纹丝不动
-    const totalW = padX * 2 + baseCount * tileW + slotSpan * 2;
-
-    const parts = [
-      `<svg class="opp-wall-svg opp-wall-top" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} 62" aria-hidden="true">`,
-      `<defs>`,
-      `<linearGradient id="stIv" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#fffefb"/><stop offset="100%" stop-color="#e8dec6"/></linearGradient>`,
-      `<linearGradient id="stBlTop" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#6bc7fc"/><stop offset="100%" stop-color="#2987cb"/></linearGradient>`,
-      `<linearGradient id="stBlFace" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#339be2"/><stop offset="56%" stop-color="#175d95"/><stop offset="100%" stop-color="#0b355a"/></linearGradient>`,
-      `<linearGradient id="stSh" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#000" stop-opacity="0.48"/><stop offset="100%" stop-color="#000" stop-opacity="0.06"/></linearGradient>`,
-      `</defs>`
-    ];
-
-    const baseStartX = padX + slotSpan;
-    const segs = [];
-    if (hasDrawGap) segs.push({ a: padX, b: padX + tileW, count: 1, isDraw: true });
-    if (baseCount > 0) segs.push({ a: baseStartX, b: baseStartX + baseCount * tileW, count: baseCount, isDraw: false });
-
-    for (const s of segs) {
-      if (s.isDraw) parts.push(`<g class="opp-drawn-tile">`);
-      parts.push(`<polygon points="${s.a + 1},52 ${s.b - 1},52 ${s.b + 2},60 ${s.a - 2},60" fill="url(#stSh)"/>`);
-      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="7" fill="url(#stIv)"/>`);
-      parts.push(`<rect x="${s.a}" y="10" width="${s.b - s.a}" height="5" fill="url(#stBlTop)"/>`);
-      parts.push(`<rect x="${s.a}" y="15" width="${s.b - s.a}" height="38" fill="url(#stBlFace)"/>`);
-      parts.push(`<rect x="${s.a}" y="50.4" width="${s.b - s.a}" height="2.6" fill="#08233c" opacity="0.72"/>`);
-      parts.push(`<line x1="${s.a + 0.5}" y1="4" x2="${s.b - 0.5}" y2="4" stroke="#ffffff" stroke-width="0.9" stroke-opacity="0.86"/>`);
-      for (let k = 0; k < s.count; k++) {
-        const x0 = s.a + k * tileW;
-        const x1 = x0 + tileW;
-        parts.push(`<rect x="${x0 + 2.8}" y="18.2" width="${tileW - 5.6}" height="29.5" rx="2" fill="none" stroke="#9fd9ff" stroke-width="0.85" stroke-opacity="0.3"/>`);
-        if (k < s.count - 1) {
-          parts.push(`<line x1="${x1}" y1="3" x2="${x1}" y2="10" stroke="#9d9078" stroke-width="0.9"/>`);
-          parts.push(`<line x1="${x1}" y1="10" x2="${x1}" y2="15" stroke="#12507f" stroke-width="0.9"/>`);
-          parts.push(`<line x1="${x1}" y1="15" x2="${x1}" y2="53" stroke="#08233d" stroke-width="1"/>`);
-          parts.push(`<line x1="${x1 + 0.85}" y1="15.6" x2="${x1 + 0.85}" y2="50.2" stroke="#8ad1ff" stroke-width="0.65" stroke-opacity="0.32"/>`);
-        }
-      }
-      parts.push(`<rect x="${s.a}" y="3" width="${s.b - s.a}" height="50" rx="1.8" fill="none" stroke="#0a2845" stroke-width="1.05"/>`);
-      parts.push(`<line x1="${s.a}" y1="10" x2="${s.b}" y2="10" stroke="#1a639a" stroke-width="0.85"/>`);
-      parts.push(`<line x1="${s.a}" y1="15" x2="${s.b}" y2="15" stroke="#0b3458" stroke-width="0.95"/>`);
-      if (s.isDraw) parts.push(`</g>`);
+    const top = edge === 'top';
+    const right = edge === 'right';
+    const inserting = gapIdx >= 0 && gapIdx < count;
+    const drawn = inserting || (!afterPon && count % 3 === 2);
+    const base = count - Number(drawn && !inserting);
+    const slot = wallPitch + wallGap;
+    const length = base * wallPitch + slot;
+    const start = top || right ? slot : 0;
+    const positions = [];
+    for (let i = 0; i < base; ++i) {
+      if (i !== gapIdx) positions.push({ at: start + i * wallPitch });
     }
-
-    parts.push(`</svg>`);
+    if (drawn) positions.push({ at: start ? 0 : base * wallPitch + wallGap, draw: true });
+    // 由远到近覆盖相邻的端面，摸牌空隙、手切空位也能露出瓷层。
+    positions.sort((a, b) => a.at - b.at);
+    const id = 'standing-' + edge;
+    const width = wallPitch * 4 / 3;
+    const box = top ? `0 0 ${length} 37` : `0 0 ${width} ${length}`;
+    const parts = [
+      `<svg class="opp-wall-svg opp-wall-${edge}" xmlns="http://www.w3.org/2000/svg" viewBox="${box}" aria-hidden="true">`,
+      `<defs>
+        <linearGradient id="${id}-back" x2="0" y2="1">
+          <stop stop-color="#1c6197"/><stop offset=".55" stop-color="#308fbd"/><stop offset="1" stop-color="#5eb2ce"/>
+        </linearGradient>
+        <linearGradient id="${id}-cap" x2="0" y2="1">
+          <stop stop-color="#fffef7"/><stop offset="1" stop-color="#d9dfe1"/>
+        </linearGradient>
+        <g id="${id}-mark" fill="none" stroke="#134870" stroke-width="1.65" opacity=".74">
+          <path d="M0 -9Q2 -3 8 0Q2 3 0 9Q-2 3 -8 0Q-2 -3 0 -9Z"/>
+          <circle r="2" fill="#164f7d"/>
+          <path d="M-8 -3Q-7 -7 -3 -8M3 8Q7 7 8 3"/>
+        </g>
+        <g id="${id}-piece" stroke-linejoin="round" stroke="#193851" stroke-width=".85">`
+    ];
+    if (top) {
+      parts.push(`
+          <rect x=".2" y=".4" width="25.6" height="36" rx="2.6" fill="url(#${id}-cap)"/>
+          <rect x=".2" y="4.6" width="25.6" height="31.8" rx="2.4" fill="#408fbc" stroke="none"/>
+          <rect x=".2" y="9" width="25.6" height="27.4" rx="2.4" fill="url(#${id}-back)"/>
+          <path d="M2 6H24" stroke="#a3d8ef"/>
+          <use href="#${id}-mark" transform="translate(13 22.5) scale(1.15)"/>`);
+    } else {
+      // 顶面、朝向桌心的背面、朝向镜头的窄端。预补偿桌面投影造成的横移。
+      parts.push(`
+          <path d="M.4 24H21L33.9 49Q34 51 32 51H13Q11 51 10 49Z" fill="#bdc5c8"/>
+          <path d="M11 24H21L33.9 49Q34 51 32 51H22Z" fill="#2e83ac" stroke="none"/>
+          <path d="M22 .6L33.8 24Q34.2 25 34.2 27V49Q34 51 32 50L21 26Z" fill="url(#${id}-back)"/>
+          <use href="#${id}-mark" transform="matrix(.57 1.15 0 1 28 25.5)"/>
+          <rect x=".4" y="0" width="22" height="26" rx="1.6" fill="url(#${id}-cap)"/>
+          <path d="M12 .45H20.6Q22 .45 22 2V24Q22 25.55 20.5 25.55H12Z" fill="#3189b7" stroke="none"/>
+          <path d="M12 1V25" stroke="#8dcbe5"/>`);
+    }
+    parts.push('</g></defs>');
+    for (const { at, draw } of positions) {
+      const pos = top ? `translate(${at} 0)` :
+        `translate(${right ? width : 0} ${at - 14}) scale(${right ? -1 : 1} 1)`;
+      if (draw) parts.push('<g class="opp-drawn-tile">');
+      parts.push(`<use href="#${id}-piece" transform="${pos}"/>`);
+      if (draw) parts.push('</g>');
+    }
+    parts.push('</svg>');
     return parts.join('');
   }
 
-  function buildSideWallSvg(count, isRight, afterPon) {
-    if (count <= 0) return '';
-    const pitch = 26;
-    const hasDrawGap = !afterPon && count % 3 === 2 && count >= 2;
-    const baseCount = hasDrawGap ? count - 1 : count;
-    const gap = 10;
-    const slotSpan = pitch + gap;
-    // 左右对称预留上下摸牌位，确保上家/下家基础牌墙高度范围严格对称且摸/切牌纹丝不动
-    const totalH = 6 + baseCount * pitch + slotSpan * 2 + 20;
-    const pfx = isRight ? 'sr' : 'sl';
+  function buildTopWallSvg(count, afterPon, gapIdx = -1) {
+    return buildStandingHand(count, 'top', afterPon, gapIdx);
+  }
 
-    // 5 条严格笔直的纵线坐标（绝无锯齿/凸起，比例自然修长）
-    const X_OUT = 4;    // 象牙外缘
-    const X_MID = 19;   // 顶面象牙/蓝背分界
-    const X_TOP = 27;   // 顶面内棱（蓝背上沿）
-    const X_BACK = 43;  // 朝向牌桌中心的蓝色背面底棱
-    const X_SH = 56;    // 桌面投影外缘
-    const DX = 16;      // 3D 挤压 dx
-    const DY = 12;      // 3D 挤压 dy
+  function buildSideWallSvg(count, isRight, afterPon, gapIdx = -1) {
+    return buildStandingHand(count, isRight ? 'right' : 'left', afterPon, gapIdx);
+  }
 
-    const parts = [
-      `<svg class="opp-wall-svg ${isRight ? 'opp-wall-right' : 'opp-wall-left'}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 62 ${totalH}" aria-hidden="true">`,
-      `<defs>`,
-      `<linearGradient id="${pfx}IvTop" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#fffefb"/><stop offset="100%" stop-color="#ebe1ca"/></linearGradient>`,
-      `<linearGradient id="${pfx}BlTop" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#6cc8fc"/><stop offset="100%" stop-color="#2a87cb"/></linearGradient>`,
-      `<linearGradient id="${pfx}BlBack" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#359de4"/><stop offset="56%" stop-color="#175f98"/><stop offset="100%" stop-color="#0b3860"/></linearGradient>`,
-      `<linearGradient id="${pfx}IvCap" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#dfd5be"/><stop offset="100%" stop-color="#b0a182"/></linearGradient>`,
-      `<linearGradient id="${pfx}BlCap" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#165285"/><stop offset="100%" stop-color="#092c4e"/></linearGradient>`,
-      `<linearGradient id="${pfx}Sh" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#000" stop-opacity="0.46"/><stop offset="100%" stop-color="#000" stop-opacity="0.06"/></linearGradient>`,
-      `</defs>`
-    ];
+  const oppTedashiTimers = [null, null, null, null];
 
-    if (isRight) {
-      parts.push(`<g transform="translate(62,0) scale(-1,1)">`);
+  function clearOpponentTedashiAnim(relSeat) {
+    if (relSeat === undefined) {
+      for (let i = 0; i < 4; i++) clearOpponentTedashiAnim(i);
+      return;
+    }
+    if (oppTedashiTimers[relSeat]) {
+      clearTimeout(oppTedashiTimers[relSeat]);
+      oppTedashiTimers[relSeat] = null;
+    }
+  }
+
+  function triggerOpponentTedashiAnim(container, count, relSeat, gapIdx) {
+    if (!container || count <= 0 || relSeat === 0 || inReplayMode && replayOpenHands) return;
+    clearOpponentTedashiAnim(relSeat);
+    const clampedIdx = Math.max(0, Math.min(count - 1, gapIdx));
+    if (relSeat === 2) {
+      container.innerHTML = buildTopWallSvg(count, false, clampedIdx);
+    } else if (relSeat === 3) {
+      container.innerHTML = buildSideWallSvg(count, false, false, clampedIdx);
     } else {
-      parts.push(`<g>`);
+      container.innerHTML = buildSideWallSvg(count, true, false, clampedIdx);
     }
-
-    // 上下对称：左右基础牌墙均严格从 y0 = 4 + slotSpan 开始；右家摸牌位在顶部，左家摸牌位在底部
-    const baseY0 = 4 + slotSpan;
-    const segs = [];
-    if (isRight) {
-      if (hasDrawGap) segs.push({ start: 0, len: 1, y0: 4, isDraw: true });
-      if (baseCount > 0) segs.push({ start: hasDrawGap ? 1 : 0, len: baseCount, y0: baseY0, isDraw: false });
+    const drawnEl = container.querySelector('.opp-drawn-tile');
+    const closeWall = () => {
+      oppTedashiTimers[relSeat] = null;
+      if (relSeat === 2) container.innerHTML = buildTopWallSvg(count, false);
+      else if (relSeat === 3) container.innerHTML = buildSideWallSvg(count, false, false);
+      else container.innerHTML = buildSideWallSvg(count, true, false);
+    };
+    if (!drawnEl || typeof drawnEl.animate !== 'function') {
+      closeWall();
+      return;
+    }
+    let keyframes;
+    if (relSeat === 2) {
+      const targetX = (clampedIdx + 1) * wallPitch + wallGap;
+      keyframes = [
+        { offset: 0,    transform: 'translate(0px, 0px)',               easing: 'cubic-bezier(0.25, 0.8, 0.35, 1)' },
+        { offset: 0.22, transform: 'translate(0px, -22px)',             easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' },
+        { offset: 0.78, transform: `translate(${targetX}px, -22px)`,    easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { offset: 1,    transform: `translate(${targetX}px, 0px)` }
+      ];
+    } else if (relSeat === 1) {
+      const targetY = (clampedIdx + 1) * wallPitch + wallGap;
+      keyframes = [
+        { offset: 0,    transform: 'translate(0px, 0px)',               easing: 'cubic-bezier(0.25, 0.8, 0.35, 1)' },
+        { offset: 0.22, transform: 'translate(-20px, 0px)',             easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' },
+        { offset: 0.78, transform: `translate(-20px, ${targetY}px)`,    easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { offset: 1,    transform: `translate(0px, ${targetY}px)` }
+      ];
     } else {
-      if (baseCount > 0) segs.push({ start: 0, len: baseCount, y0: baseY0, isDraw: false });
-      if (hasDrawGap) segs.push({ start: baseCount, len: 1, y0: baseY0 + baseCount * pitch + gap, isDraw: true });
+      const targetY = -((count - clampedIdx) * wallPitch + wallGap);
+      keyframes = [
+        { offset: 0,    transform: 'translate(0px, 0px)',               easing: 'cubic-bezier(0.25, 0.8, 0.35, 1)' },
+        { offset: 0.22, transform: 'translate(-20px, 0px)',             easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)' },
+        { offset: 0.78, transform: `translate(-20px, ${targetY}px)`,    easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { offset: 1,    transform: `translate(0px, ${targetY}px)` }
+      ];
     }
-
-    for (const s of segs) {
-      if (s.isDraw) parts.push(`<g class="opp-drawn-tile">`);
-      const yA = s.y0;
-      const yB = s.y0 + s.len * pitch;
-
-      // 连续软投影
-      parts.push(`<polygon points="${X_BACK},${yA + DY} ${X_SH},${yA + DY + 4} ${X_SH},${yB + DY + 5} ${X_BACK - 12},${yB + DY + 4} ${X_OUT + DX},${yB + DY} ${X_BACK},${yB + DY}" fill="url(#${pfx}Sh)"/>`);
-
-      // 面3：底端朝向观察者的 3D 厚度切面（每段尾张完整露出）
-      parts.push(`<polygon points="${X_OUT},${yB} ${X_MID},${yB} ${X_MID + DX},${yB + DY} ${X_OUT + DX},${yB + DY}" fill="url(#${pfx}IvCap)" stroke="#7c7059" stroke-width="0.9" stroke-linejoin="round"/>`);
-      parts.push(`<polygon points="${X_MID},${yB} ${X_TOP},${yB} ${X_TOP + DX},${yB + DY} ${X_MID + DX},${yB + DY}" fill="url(#${pfx}BlCap)" stroke="#08243f" stroke-width="0.9" stroke-linejoin="round"/>`);
-
-      // 面2：连续笔直、朝向牌桌中心的蓝色牌背立面
-      parts.push(`<polygon points="${X_TOP},${yA} ${X_BACK},${yA + DY} ${X_BACK},${yB + DY} ${X_TOP},${yB}" fill="url(#${pfx}BlBack)"/>`);
-
-      // 面1：连续笔直的双层顶面（外侧象牙白 + 内侧天蓝夹层）
-      parts.push(`<rect x="${X_OUT}" y="${yA}" width="${X_MID - X_OUT}" height="${yB - yA}" fill="url(#${pfx}IvTop)"/>`);
-      parts.push(`<rect x="${X_MID}" y="${yA}" width="${X_TOP - X_MID}" height="${yB - yA}" fill="url(#${pfx}BlTop)"/>`);
-
-      // 段内逐牌分界线（全部平行，绝不改变外缘直线度）
-      for (let k = 1; k < s.len; k++) {
-        const yy = yA + k * pitch;
-        parts.push(`<line x1="${X_OUT}" y1="${yy}" x2="${X_MID}" y2="${yy}" stroke="#9a8d75" stroke-width="0.85"/>`);
-        parts.push(`<line x1="${X_OUT + 0.8}" y1="${yy + 0.9}" x2="${X_MID - 0.8}" y2="${yy + 0.9}" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.75"/>`);
-        parts.push(`<line x1="${X_MID}" y1="${yy}" x2="${X_TOP}" y2="${yy}" stroke="#12507f" stroke-width="0.85"/>`);
-        parts.push(`<line x1="${X_TOP}" y1="${yy}" x2="${X_BACK}" y2="${yy + DY}" stroke="#082540" stroke-width="0.95"/>`);
-        parts.push(`<line x1="${X_TOP + 1}" y1="${yy + 1.4}" x2="${X_BACK - 1}" y2="${yy + DY + 0.2}" stroke="#9ad7ff" stroke-width="0.6" stroke-opacity="0.35"/>`);
-      }
-
-      // 顶部首棱高光
-      parts.push(`<line x1="${X_OUT}" y1="${yA}" x2="${X_TOP}" y2="${yA}" stroke="#8a7e66" stroke-width="0.9"/>`);
-      parts.push(`<line x1="${X_TOP}" y1="${yA}" x2="${X_BACK}" y2="${yA + DY}" stroke="#9edbff" stroke-width="0.85" stroke-opacity="0.6"/>`);
-
-      // 4 条绝对笔直的纵棱描边
-      parts.push(`<line x1="${X_OUT}" y1="${yA}" x2="${X_OUT}" y2="${yB}" stroke="#8b7f68" stroke-width="0.95"/>`);
-      parts.push(`<line x1="${X_MID}" y1="${yA}" x2="${X_MID}" y2="${yB}" stroke="#16588a" stroke-width="0.8"/>`);
-      parts.push(`<line x1="${X_TOP}" y1="${yA}" x2="${X_TOP}" y2="${yB}" stroke="#0c3a61" stroke-width="0.95"/>`);
-      parts.push(`<line x1="${X_BACK}" y1="${yA + DY}" x2="${X_BACK}" y2="${yB + DY}" stroke="#082540" stroke-width="1"/>`);
-      if (s.isDraw) parts.push(`</g>`);
-    }
-
-    parts.push(`</g></svg>`);
-    return parts.join('');
+    const anim = drawnEl.animate(keyframes, {
+      duration: 600,
+      fill: 'forwards'
+    });
+    soundInsert(anim, 0.22, true);
+    anim.finished.then(closeWall, () => {});
+    oppTedashiTimers[relSeat] = setTimeout(closeWall, 680);
   }
 
   function renderOpponentHand(container, count, relSeat, roundLabel, afterPon) {
     const sig = `${roundLabel || ''}|${count}|${afterPon}`;
     if (lastOppHandSigs[relSeat] === sig && container.children.length > 0) return;
+    clearOpponentTedashiAnim(relSeat);
     const prevCount = prevOppHandCounts[relSeat];
     lastOppHandSigs[relSeat] = sig;
     prevOppHandCounts[relSeat] = count;
@@ -3852,10 +4117,9 @@
     }
 
     if (!afterPon && prevCount !== null && count % 3 === 2 && prevCount % 3 !== 2) {
-      if (AudioAPI) AudioAPI.playTileDraw(true);
       const drawnEl = container.querySelector('.opp-drawn-tile');
       if (drawnEl && typeof drawnEl.animate === 'function') {
-        drawnEl.animate([
+        const drop = drawnEl.animate([
           { transform: 'translateY(-14px)', opacity: 0 },
           { transform: 'translateY(0px)', opacity: 1 }
         ], {
@@ -3863,6 +4127,9 @@
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           fill: 'none'
         });
+        atTileMotion(drop, 0.97, () => AudioAPI.playTileDraw(true));
+      } else if (AudioAPI) {
+        AudioAPI.playTileDraw(true);
       }
     }
   }
@@ -3979,6 +4246,28 @@
 
   /* ------------------------ 自己手牌渲染 ------------------------ */
 
+  // Follow the animation's eased progress. A falling tile visually lands
+  // before the easing tail ends. Ignore stale callbacks after a table reset.
+  let motionEpoch = 0;
+  document.addEventListener('visibilitychange', () => { motionEpoch++; });
+  function atTileMotion(anim, threshold, play) {
+    if (!AudioAPI || document.hidden) return;
+    const epoch = motionEpoch;
+    function frame() {
+      if (epoch !== motionEpoch || anim.playState === 'idle' || !anim.effect?.target?.isConnected
+          || el.tableView.classList.contains('hidden')) return;
+      const progress = anim.effect.getComputedTiming().progress;
+      if (progress >= threshold || anim.playState === 'finished') play();
+      else requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function soundInsert(anim, slideStart, opponent = false) {
+    atTileMotion(anim, slideStart, () => AudioAPI.playTileInsert(false, opponent));
+    atTileMotion(anim, 0.88, () => AudioAPI.playTileSettle(opponent));
+  }
+
   function animateOwnDraw(btn) {
     return btn.animate([
       { transform: 'translate3d(0, -28px, 0)', opacity: 0 },
@@ -3994,12 +4283,14 @@
 
   function stopOpeningDeal() {
     if (!openingDeal) return;
+    AudioAPI?.stopTileSounds();
     const { timers, animations, buttons } = openingDeal;
     openingDeal = null;
     timers.forEach(clearTimeout);
     animations.forEach(anim => anim.cancel());
     for (const btn of buttons) {
       btn.style.removeProperty('order');
+      btn.style.removeProperty('z-index');
       btn.style.removeProperty('visibility');
     }
     el.hands[0].inert = false;
@@ -4027,44 +4318,90 @@
         btn.style.visibility = '';
         deal.animations.push(animateOwnDraw(btn));
       }
-      if (AudioAPI) AudioAPI.playTileDraw(false);
+      const lastDrop = deal.animations[deal.animations.length - 1];
+      atTileMotion(lastDrop, 0.97, () => {
+        if (group.length === 4) AudioAPI.playDealBatch();
+        else AudioAPI.playTileDraw(false);
+      });
+      return lastDrop.finished;
     }
     function dealBatch(i) {
-      land(row.slice(i * 4, i * 4 + 4));
-      if (i < 3) later(265, () => dealBatch(i + 1));
-      else later(355, sortHand);
+      land(row.slice(i * 4, i * 4 + 4)).then(() => {
+        if (openingDeal !== deal) return;
+        if (i < 3) later(5, () => dealBatch(i + 1));
+        else later(80, sortHand);
+      }, () => {});
     }
     function sortHand() {
-      const upright = 'perspective(520px) rotateX(0deg)';
-      const down = 'perspective(520px) rotateX(74deg)';
-      for (const btn of row) {
-        const frame = (transform, offset) => ({ transform, offset, transformOrigin: '50% 100%' });
-        deal.animations.push(btn.animate([
-          frame(upright, 0), frame(down, .36), frame(down, .62), frame(upright, 1)
-        ], { duration: 680, easing: 'ease-in-out' }));
-        deal.animations.push(btn.firstElementChild.animate([
-          { opacity: 1, offset: .30 }, { opacity: 0, offset: .35 },
-          { opacity: 0, offset: .64 }, { opacity: 1, offset: .69 }
-        ], { duration: 680 }));
-        deal.animations.push(btn.animate([
-          { backgroundColor: '#f8fbff', offset: .30 }, { backgroundImage: 'none', backgroundColor: '#2789bc', offset: .35 },
-          { backgroundImage: 'none', backgroundColor: '#2789bc', offset: .64 }, { backgroundColor: '#f8fbff', offset: .69 }
-        ], { duration: 680 }));
+      if (!el.chkAutoSort.checked) {
+        const ordered = row.concat(buttons.slice(13));
+        const placeholder = el.hands[0].querySelector('.hand-draw-placeholder');
+        for (const btn of ordered) {
+          btn.style.removeProperty('order');
+          el.hands[0].insertBefore(btn, placeholder);
+        }
+        prevOwnHandSnapshot.uids = ordered.map(btn => Number(btn.dataset.tileUid));
+        lastOwnHandSig = null;
+        afterSort();
+        return;
       }
-      later(335, () => {
-        row.forEach(btn => { btn.style.order = ''; });
-        if (AudioAPI) AudioAPI.playTileInsert();
+      // Read the 13 equally sized slots in table coordinates before restoring DOM order.
+      // Matching duplicates left to right avoids needless swaps of identical faces.
+      const stage = el.mahjongTable.getBoundingClientRect();
+      const starts = new Map();
+      const slots = row.map(btn => {
+        const x = rectInStage(btn.getBoundingClientRect(), stage).left;
+        const id = btn.dataset.tileId;
+        if (!starts.has(id)) starts.set(id, []);
+        starts.get(id).push(x);
+        return x;
       });
+      row.forEach(btn => btn.style.removeProperty('order'));
+      const slides = [];
+      let longestSlide = null;
+      const pitch = (slots[12] - slots[0]) / 12;
+      buttons.slice(0, 13).forEach((btn, i) => {
+        const dx = starts.get(btn.dataset.tileId).shift() - slots[i];
+        if (Math.abs(dx) < 0.5 || pitch <= 0) return;
+        const distance = Math.round(Math.abs(dx) / pitch);
+        // Longer moves pass in front; nearby tiles settle first.
+        btn.style.zIndex = String(distance);
+        const slide = btn.animate([
+          { transform: 'translateX(' + dx + 'px)' },
+          { transform: 'translateX(0px)' }
+        ], { duration: 285 + 13 * distance, easing: 'cubic-bezier(.32, .05, .22, 1)' });
+        slides.push(slide.finished);
+        if (!longestSlide || slide.effect.getTiming().duration > longestSlide.effect.getTiming().duration) {
+          longestSlide = slide;
+        }
+        deal.animations.push(slide);
+      });
+      if (longestSlide && AudioAPI) {
+        AudioAPI.playTileInsert(true);
+        atTileMotion(longestSlide, 0.98, () => AudioAPI.playTileSettle());
+      }
+      Promise.allSettled(slides).then(() => {
+        if (openingDeal !== deal) return;
+        row.forEach(btn => btn.style.removeProperty('z-index'));
+        afterSort();
+      });
+    }
+    function afterSort() {
       if (buttons.length === 14) {
-        later(750, () => {
-          land([buttons[13]]);
-          later(260, finish);
+        later(70, () => {
+          land([buttons[13]]).then(() => {
+            if (openingDeal === deal) finish();
+          }, () => {});
         });
-      } else later(680, finish);
+      } else finish();
     }
     function finish() {
       stopOpeningDeal();
-      if (appMode === 'local') scheduleLocalAI();
+      if (!lastOwnHandSig && latestTableState) renderOwnHand(latestTableState);
+      if (appMode === 'local') {
+        syncTurnClock(latestTableState);
+        scheduleLocalAI();
+      }
       if (latestTableState) scheduleAutoAssist(latestTableState);
     }
     dealBatch(0);
@@ -4082,7 +4419,15 @@
 
     const myTurnCanDiscard = !state.auto && state.phase === 'TURN' && state.currentSeat === viewerSeat && me.hand.length % 3 === 2;
     const hasDraw = !state.mustDiscardAfterPon && me.hand.length % 3 === 2;
-    const newUids = me.hand.map(t => t.uid);
+    // Preserve the visual order by tile UID only. Never change game or replay data.
+    let hand = me.hand;
+    if (!el.chkAutoSort.checked && !watching && !inReplayMode && prevOwnHandSnapshot?.roundLabel === state.roundLabel) {
+      const order = new Map(prevOwnHandSnapshot.uids.map((uid, i) => [uid, i]));
+      const rest = hasDraw ? hand.slice(0, -1) : hand.slice();
+      rest.sort((a, b) => (order.get(a.uid) ?? 99) - (order.get(b.uid) ?? 99));
+      hand = hasDraw ? [...rest, me.hand.at(-1)] : rest;
+    }
+    const newUids = hand.map(t => t.uid);
     const handSig = `${state.roundLabel || ''}|${myTurnCanDiscard ? 1 : 0}|${hasDraw}|${newUids.join(',')}`;
 
     // 手牌序列与可切状态未变化时，跳过重建以保护进行中的摸牌/插牌动画
@@ -4108,7 +4453,7 @@
     const finePointer = isFinePointerDesktop();
     const renderedBtns = [];
 
-    me.hand.forEach((tile, idx) => {
+    hand.forEach((tile, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'hand-tile';
@@ -4137,34 +4482,126 @@
         if (finePointer) updateWaitPreview(latestTableState || state, selectedTileUid);
       });
 
-      btn.addEventListener('click', () => {
+      const isMyTurnDiscardable = () => {
         const cur = latestTableState || state;
         const curMe = cur && cur.players ? cur.players[cur.viewerSeat] : null;
-        const canDiscardNow = cur && !cur.auto && cur.phase === 'TURN' && cur.currentSeat === cur.viewerSeat && curMe && Array.isArray(curMe.hand) && curMe.hand.length % 3 === 2;
+        return !!(cur && !cur.auto && cur.phase === 'TURN' && cur.currentSeat === cur.viewerSeat && curMe && Array.isArray(curMe.hand) && curMe.hand.length % 3 === 2);
+      };
+
+      const captureBtnOrigin = () => {
+        const fxRect = el.fxLayer.getBoundingClientRect();
+        const btnRect = rectInStage(btn.getBoundingClientRect(), fxRect);
+        pendingDiscardOrigin = {
+          tileUid: tile.uid,
+          x: btnRect.left + btnRect.width / 2,
+          y: btnRect.top + btnRect.height / 2,
+          width: btnRect.width,
+          height: btnRect.height,
+          stageW: btnRect.stageW,
+          stageH: btnRect.stageH
+        };
+      };
+
+      let dragState = null;
+      btn.addEventListener('pointerdown', e => {
+        if (inReplayMode) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (!isMyTurnDiscardable()) return;
+        const rotated = isAutoLandscapeRotated();
+        const rect = btn.getBoundingClientRect();
+        dragState = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          rotated,
+          tileH: rotated ? rect.width : rect.height,
+          dragging: false,
+          dx: 0,
+          dy: 0
+        };
+      });
+
+      btn.addEventListener('pointermove', e => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const rawX = e.clientX - dragState.startX;
+        const rawY = e.clientY - dragState.startY;
+        const dx = dragState.rotated ? rawY : rawX;
+        const dy = dragState.rotated ? -rawX : rawY;
+        dragState.dx = dx;
+        dragState.dy = dy;
+        if (!dragState.dragging) {
+          if (Math.hypot(dx, dy) <= 8) return;
+          dragState.dragging = true;
+          if (AudioAPI) AudioAPI.playTileSelect();
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          btn.classList.add('is-dragging');
+          applySameTileHighlight(tile.id);
+          const cur = latestTableState || state;
+          if (isMyTurnDiscardable()) updateWaitPreview(cur, tile.uid);
+        }
+        const thresh = Math.max(44, dragState.tileH * 0.65);
+        btn.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.06)`;
+        btn.classList.toggle('is-drag-ready', dy < -thresh);
+      });
+
+      const resetDragVisual = () => {
+        btn.classList.remove('is-dragging', 'is-drag-ready');
+        btn.style.transform = '';
+      };
+
+      btn.addEventListener('pointerup', e => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const finished = dragState;
+        dragState = null;
+        if (!finished.dragging) return;
+        btn.dataset.suppressClickUntil = String(Date.now() + 260);
+        try { btn.releasePointerCapture(e.pointerId); } catch (_) {}
+        const thresh = Math.max(44, finished.tileH * 0.65);
+        const shouldDiscard = isMyTurnDiscardable() && finished.dy < -thresh;
+        if (shouldDiscard) {
+          captureBtnOrigin();
+          resetDragVisual();
+          applySameTileHighlight(null);
+          selectedTileUid = null;
+          updateWaitPreview(null, null);
+          sendAction({ type: 'discard', tileUid: tile.uid });
+        } else {
+          resetDragVisual();
+          applySameTileHighlight(null);
+          updateWaitPreview(latestTableState || state, selectedTileUid);
+        }
+      });
+
+      btn.addEventListener('pointercancel', e => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const wasDragging = dragState.dragging;
+        dragState = null;
+        if (wasDragging) {
+          resetDragVisual();
+          applySameTileHighlight(null);
+          updateWaitPreview(latestTableState || state, selectedTileUid);
+        }
+      });
+
+      btn.addEventListener('click', () => {
+        if (Number(btn.dataset.suppressClickUntil || 0) > Date.now()) return;
+        const cur = latestTableState || state;
+        const canDiscardNow = isMyTurnDiscardable();
         if (!canDiscardNow) {
           applySameTileHighlight(hoveredTileId === tile.id ? null : tile.id);
           return;
         }
-        const captureOrigin = () => {
-          const fxRect = el.fxLayer.getBoundingClientRect();
-          const btnRect = rectInStage(btn.getBoundingClientRect(), fxRect);
-          pendingDiscardOrigin = {
-            tileUid: tile.uid,
-            x: btnRect.left + btnRect.width / 2,
-            y: btnRect.top + btnRect.height / 2,
-            width: btnRect.width,
-            height: btnRect.height
-          };
-        };
         const requireDoubleClick = profile.discardMode === 'double';
         if (!requireDoubleClick) {
-          captureOrigin();
+          captureBtnOrigin();
+          applySameTileHighlight(null);
           selectedTileUid = null;
           updateWaitPreview(null, null);
           sendAction({ type: 'discard', tileUid: tile.uid });
         } else {
           if (selectedTileUid === tile.uid) {
-            captureOrigin();
+            captureBtnOrigin();
+            applySameTileHighlight(null);
             selectedTileUid = null;
             updateWaitPreview(null, null);
             sendAction({ type: 'discard', tileUid: tile.uid });
@@ -4211,13 +4648,11 @@
       const lastTile = me.hand.length > 0 ? me.hand[me.hand.length - 1] : null;
       const hasNewlyDrawn = hasDraw && lastTile && !prevUidSet.has(lastTile.uid) && prevUids.length > 0;
       const isHandCutInsert = prevDrawnUid !== null && me.hand.length === prevUids.length - 1 && newUidSet.has(prevDrawnUid);
-      if (hasNewlyDrawn && AudioAPI) AudioAPI.playTileDraw(false);
-      let insertSoundPlayed = false;
 
       renderedBtns.forEach(({ btn, tile, idx }) => {
         const newRect = rectInStage(btn.getBoundingClientRect(), stageRect);
         if (hasNewlyDrawn && idx === me.hand.length - 1) {
-          animateOwnDraw(btn);
+          atTileMotion(animateOwnDraw(btn), 0.97, () => AudioAPI.playTileDraw(false));
           return;
         }
 
@@ -4226,10 +4661,6 @@
         const dx = prevRect.left - newRect.left;
 
         if (isHandCutInsert && tile.uid === prevDrawnUid) {
-          if (Math.abs(dx) > 1 && !insertSoundPlayed && AudioAPI) {
-            insertSoundPlayed = true;
-            AudioAPI.playTileInsert();
-          }
           if (Math.abs(dx) > newRect.width * 0.8) {
             const liftY = -Math.round(newRect.height * 0.85);
             btn.style.zIndex = '15';
@@ -4242,10 +4673,11 @@
               duration: 600,
               fill: 'none'
             });
+            soundInsert(anim, 0.2);
             const clearZ = () => { btn.style.zIndex = ''; };
             anim.finished.then(clearZ, clearZ);
           } else if (Math.abs(dx) > 1) {
-            btn.animate([
+            const anim = btn.animate([
               { offset: 0,    transform: `translate3d(${dx}px, 0px, 0)`,   easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
               { offset: 0.28, transform: `translate3d(${dx}px, -16px, 0)`, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
               { offset: 0.72, transform: 'translate3d(0px, -16px, 0)',     easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
@@ -4254,6 +4686,7 @@
               duration: 390,
               fill: 'none'
             });
+            soundInsert(anim, 0.28);
           }
           return;
         }
@@ -4281,22 +4714,54 @@
 
   /* ------------------------ 附露 / 跳过操作按钮栏 ------------------------ */
 
+  function getActionButtonMotifSvg(actionKey) {
+    if (actionKey === 'ron' || actionKey === 'tsumo') {
+      return '<svg viewBox="0 0 120 72" fill="none" aria-hidden="true">'
+        + '<circle cx="88" cy="36" r="24" stroke="rgba(255,250,224,0.34)" stroke-width="2"/>'
+        + '<circle cx="88" cy="36" r="36" stroke="rgba(255,244,196,0.22)" stroke-width="1.5" stroke-dasharray="6 5"/>'
+        + '<path d="M88 2 L92 22 M88 70 L92 50 M54 36 L74 36 M122 36 L102 36 M64 12 L78 26 M112 60 L98 46 M64 60 L78 46 M112 12 L98 26" stroke="rgba(255,252,230,0.30)" stroke-width="1.8" stroke-linecap="round"/>'
+        + '</svg>';
+    }
+    if (actionKey === 'pon') {
+      return '<svg viewBox="0 0 120 72" fill="none" aria-hidden="true">'
+        + '<path d="M-8 54 Q20 26 52 44 T124 22" stroke="rgba(235,249,255,0.28)" stroke-width="2.4" stroke-linecap="round"/>'
+        + '<path d="M12 68 Q44 40 76 56 T132 38" stroke="rgba(218,244,255,0.20)" stroke-width="1.8" stroke-linecap="round"/>'
+        + '<circle cx="96" cy="20" r="10" stroke="rgba(235,249,255,0.24)" stroke-width="1.6"/>'
+        + '</svg>';
+    }
+    if (actionKey === 'kan' || actionKey === 'ankan' || actionKey === 'kakan') {
+      return '<svg viewBox="0 0 120 72" fill="none" aria-hidden="true">'
+        + '<polygon points="90,8 114,36 90,64 66,36" stroke="rgba(220,255,246,0.28)" stroke-width="2"/>'
+        + '<polygon points="90,19 104,36 90,53 76,36" stroke="rgba(220,255,246,0.18)" stroke-width="1.5"/>'
+        + '<path d="M6 18 H46 M14 36 H42 M6 54 H46" stroke="rgba(214,255,244,0.20)" stroke-width="1.8" stroke-linecap="round"/>'
+        + '</svg>';
+    }
+    return '<svg viewBox="0 0 120 72" fill="none" aria-hidden="true">'
+      + '<path d="M72 18 L92 36 L72 54 M88 18 L108 36 L88 54" stroke="rgba(50,74,102,0.14)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '</svg>';
+  }
+
   function renderActionBar(state) {
     el.actionBar.innerHTML = '';
     const buttons = [];
+    const viewerSeat = state.viewerSeat || 0;
+    const me = state.players && state.players[viewerSeat] ? state.players[viewerSeat] : null;
 
     if (state.phase === 'TURN' && state.currentSeat === state.viewerSeat && state.turnActions) {
       const ta = state.turnActions;
-      if (ta.canTsumo) buttons.push({ label: '自摸', cls: 'btn-call', action: { type: 'tsumo' } });
-      const totalKan = (ta.ankanOptions || []).length + (ta.kakanOptions || []).length;
-      for (const id of (ta.ankanOptions || [])) buttons.push({ label: totalKan > 1 ? `杠 ${YH.tileName(id)}` : '杠', cls: 'btn-call', action: { type: 'ankan', tileId: id } });
-      for (const id of (ta.kakanOptions || [])) buttons.push({ label: totalKan > 1 ? `杠 ${YH.tileName(id)}` : '杠', cls: 'btn-call', action: { type: 'kakan', tileId: id } });
+      const drawnId = me && Array.isArray(me.hand) && me.hand.length > 0 ? me.hand[me.hand.length - 1].id : null;
+      if (ta.canTsumo) buttons.push({ label: '自摸', cls: 'btn-call', tileId: drawnId, action: { type: 'tsumo' } });
+      for (const id of (ta.ankanOptions || [])) buttons.push({ label: '杠', cls: 'btn-call', tileId: id, action: { type: 'ankan', tileId: id } });
+      for (const id of (ta.kakanOptions || [])) buttons.push({ label: '杠', cls: 'btn-call', tileId: id, action: { type: 'kakan', tileId: id } });
     } else if (state.phase === 'CALL_WAIT' && state.callOptions) {
       const co = state.callOptions;
-      if (co.canRon) buttons.push({ label: '胡', cls: 'btn-call', action: { type: 'call', callType: 'ron' } });
-      if (co.canDaiminkan) buttons.push({ label: '杠', cls: 'btn-call', action: { type: 'call', callType: 'kan' } });
-      if (co.canPon) buttons.push({ label: '碰', cls: 'btn-call', action: { type: 'call', callType: 'pon' } });
-      if (buttons.length > 0) buttons.push({ label: '跳过', cls: 'btn-skip', action: { type: 'call', callType: 'skip' } });
+      const callTileId = Number.isInteger(co.tileId)
+        ? co.tileId
+        : (state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.id : null);
+      if (co.canRon) buttons.push({ label: '胡', cls: 'btn-call', tileId: callTileId, action: { type: 'call', callType: 'ron' } });
+      if (co.canDaiminkan) buttons.push({ label: '杠', cls: 'btn-call', tileId: callTileId, action: { type: 'call', callType: 'kan' } });
+      if (co.canPon) buttons.push({ label: '碰', cls: 'btn-call', tileId: callTileId, action: { type: 'call', callType: 'pon' } });
+      if (buttons.length > 0) buttons.push({ label: '跳过', cls: 'btn-skip', tileId: null, action: { type: 'call', callType: 'skip' } });
     }
 
     if (!buttons.length) {
@@ -4312,15 +4777,51 @@
       }
     }
 
-    for (const b of buttons) {
+    buttons.forEach((b, idx) => {
+      const actionKey = b.action.callType || b.action.type;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = b.cls;
-      btn.dataset.action = b.action.callType || b.action.type;
-      btn.textContent = b.label;
+      btn.dataset.action = actionKey;
+      btn.style.setProperty('--btn-idx', String(idx));
+      btn.setAttribute('aria-label', Number.isInteger(b.tileId) ? `${b.label} ${YH.tileName(b.tileId)}` : b.label);
+
+      const motif = document.createElement('span');
+      motif.className = 'action-btn-motif';
+      motif.setAttribute('aria-hidden', 'true');
+      motif.innerHTML = getActionButtonMotifSvg(actionKey);
+      btn.appendChild(motif);
+
+      const inner = document.createElement('span');
+      inner.className = 'action-btn-inner';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'action-btn-label';
+      lbl.textContent = b.label;
+      inner.appendChild(lbl);
+
+      if (Number.isInteger(b.tileId)) {
+        const tileWrap = document.createElement('span');
+        tileWrap.className = 'action-btn-tile';
+        tileWrap.setAttribute('aria-hidden', 'true');
+        const img = document.createElement('img');
+        img.src = tileSvgSrc(b.tileId);
+        img.alt = '';
+        img.draggable = false;
+        tileWrap.appendChild(img);
+        inner.appendChild(tileWrap);
+      } else if (actionKey === 'skip') {
+        const ico = document.createElement('span');
+        ico.className = 'action-btn-skip-ico';
+        ico.setAttribute('aria-hidden', 'true');
+        ico.textContent = '›';
+        inner.appendChild(ico);
+      }
+
+      btn.appendChild(inner);
       btn.addEventListener('click', () => sendAction(b.action));
       el.actionBar.appendChild(btn);
-    }
+    });
     el.actionBar.classList.remove('hidden');
   }
 
@@ -4341,7 +4842,9 @@
     if (!res) return;
 
     const roundKey = `${state.roundLabel}_${res.type}_${res.nextDealerSeat}`;
-    el.roundVoice.classList.toggle('hidden', appMode !== 'online');
+    document.getElementById('btnReturnRoom').classList.toggle('hidden', appMode !== 'online' || watching);
+    el.btnModalHall.textContent = appMode === 'online' ? '退出房间' : '返回大厅';
+    el.btnNextRound.classList.toggle('hidden', watching);
     syncVoiceButtons();
     lastShownRoundKey = roundKey;
 
@@ -4388,11 +4891,6 @@
         }
         el.roundModalBody.appendChild(block);
       }
-    } else {
-      const reason = document.createElement('div');
-      reason.className = 'kan-log-list';
-      reason.textContent = res.reason || '牌山已摸完（无后烧）';
-      el.roundModalBody.appendChild(reason);
     }
 
     const readySet = new Set(Array.isArray(state.nextRoundReady) ? state.nextRoundReady : []);
@@ -4405,6 +4903,11 @@
       const delta = (res.deltas && res.deltas[s]) || 0;
       const cell = document.createElement('div');
       cell.className = 'score-summary-cell';
+      const avatar = document.createElement('img');
+      avatar.className = 'round-avatar';
+      avatar.src = resolveAvatarUrl(p.avatar);
+      avatar.alt = '';
+      cell.appendChild(avatar);
       const nm = document.createElement('div');
       nm.className = 'score-summary-name';
       nm.textContent = `${p ? p.name : '玩家'}${s === state.dealerSeat ? '（庄）' : ''}`;
@@ -4421,7 +4924,8 @@
 
       if (appMode === 'online' && activeHumans.includes(s)) {
         const rt = document.createElement('span');
-        const isRdy = readySet.has(s);
+        const isRdy = p.connected && readySet.has(s);
+        cell.classList.toggle('is-ready', isRdy);
         rt.className = 'score-ready-tag' + (isRdy ? ' ready' : '');
         rt.textContent = !p.connected ? '离线保留中' : isRdy ? '已准备' : '待准备';
         cell.appendChild(rt);
@@ -4436,7 +4940,7 @@
       const iAmReady = readySet.has(state.viewerSeat);
       el.btnNextRound.textContent = iAmReady
         ? `取消准备 (${readyCount}/${totalHumans})`
-        : `准备下一局 (${readyCount}/${totalHumans})`;
+        : `准备 (${readyCount}/${totalHumans})`;
       el.btnNextRound.disabled = !streamReady;
     } else {
       el.btnNextRound.textContent = '下一局';
@@ -4445,7 +4949,7 @@
     el.roundModal.classList.remove('hidden');
   }
 
-  /* ------------------------ 出牌 20s 黄色小闹钟 ------------------------ */
+  /* ------------------------ 每局思考时间 + 每巡免费时间 ------------------------ */
 
   function playClockRingTick() {
     if (!profile.sfxEnabled) return;
@@ -4471,76 +4975,55 @@
     } catch (_) {}
   }
 
-  function renderTurnClockFace(remain) {
-    if (!el.turnClock || !el.turnClockNum) return;
-    el.turnClockNum.textContent = String(remain);
-    const isUrgent = remain <= 3;
-    const isRinging = remain >= 1 && remain <= 3;
-    el.turnClock.classList.toggle('urgent', isUrgent);
-    el.turnClock.classList.toggle('ringing', isRinging);
-  }
+  let localBankMs = 120000;
+  let localTurnEnd = 0;
 
   function stopTurnClock() {
-    if (turnClockTimer) {
-      clearInterval(turnClockTimer);
-      turnClockTimer = null;
-    }
+    if (localTurnEnd) localBankMs = Math.min(localBankMs, Math.max(0, localTurnEnd - Date.now()));
+    localTurnEnd = 0;
+    clearInterval(turnClockTimer);
+    turnClockTimer = null;
     turnClockKey = null;
-    if (el.turnClock) {
-      el.turnClock.classList.remove('urgent', 'ringing');
-      el.turnClock.classList.add('hidden');
-    }
-  }
-
-  function startTurnClockInterval() {
-    const end = Date.now() + turnClockRemain * 1000;
-    if (turnClockTimer) {
-      clearInterval(turnClockTimer);
-      turnClockTimer = null;
-    }
-    turnClockTimer = setInterval(() => {
-      if (turnClockRemain <= 0) {
-        clearInterval(turnClockTimer);
-        turnClockTimer = null;
-        return;
-      }
-      turnClockRemain = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-      renderTurnClockFace(turnClockRemain);
-      if (turnClockRemain >= 1 && turnClockRemain <= 3) {
-        playClockRingTick();
-      } else if (turnClockRemain === 0) {
-        // 联机由服务器处理超时，本地模式仅提醒
-        clearInterval(turnClockTimer);
-        turnClockTimer = null;
-      }
-    }, 1000);
+    el.turnClock?.classList.add('hidden');
   }
 
   function syncTurnClock(state) {
-    if (!el.turnClock || !el.turnClockNum) return;
     const online = appMode === 'online';
     const responding = online && state?.phase === 'CALL_WAIT' && state.callOptions;
-    if (!state || (!responding && state.phase !== 'TURN')) {
+    if (!state || watching || inReplayMode || (!online && openingDeal) || state.spectator || state.auto ||
+        (!responding && (state.phase !== 'TURN' || state.currentSeat !== state.viewerSeat))) {
       stopTurnClock();
       return;
     }
-
-    const viewerSeat = state.viewerSeat || 0;
-    const rel = responding ? 0 : (state.currentSeat - viewerSeat + 4) % 4;
-    const key = online ? state.decisionId : [state.roundLabel, state.currentSeat, state.wallRemain].join('_');
-
-    el.turnClock.classList.remove('clock-rel-0', 'clock-rel-1', 'clock-rel-2', 'clock-rel-3', 'hidden');
-    el.turnClock.classList.add(`clock-rel-${rel}`);
-
-    if (key === turnClockKey && (!online || Math.abs((state.remainingMs ?? 0) / 1000 - turnClockRemain) < 1.5)) {
-      renderTurnClockFace(turnClockRemain);
-      return;
-    }
-
+    const key = online ? state.decisionId : [state.roundLabel, state.wallRemain, state.players[0].discards.length].join('/');
+    if (turnClockKey === key && turnClockTimer) return;
+    stopTurnClock();
     turnClockKey = key;
-    turnClockRemain = online ? Math.ceil((state.remainingMs ?? 20000) / 1000) : 20;
-    renderTurnClockFace(turnClockRemain);
-    startTurnClockInterval();
+    const bank = online ? (state.turnBankMs ?? 120000) : localBankMs;
+    const end = online ? (state.clockDeadline ?? Date.now() + bank + 5000) : Date.now() + bank + 5000;
+    if (!online) localTurnEnd = end;
+    el.turnClock.classList.remove('hidden');
+    let last = -1;
+    function tick() {
+      const ms = Math.max(0, end - Date.now());
+      const remain = Math.ceil(ms / 1000);
+      const free = Math.ceil(Math.max(0, ms - bank) / 1000);
+      const usingBank = !responding && free === 0;
+      el.turnClockNum.textContent = String(responding || usingBank ? remain : free);
+      el.turnClockBank.textContent = responding || usingBank ? '' : '+' + Math.ceil(bank / 1000);
+      el.turnClock.classList.toggle('using-bank', usingBank);
+      el.turnClock.classList.toggle('urgent', remain <= 3);
+      if (remain > 0 && remain <= 3 && remain !== last) playClockRingTick();
+      last = remain;
+      if (!remain) {
+        stopTurnClock();
+        if (!online && appMode === 'local' && localGame?.phase === 'TURN' && localGame.currentSeat === 0) {
+          sendAction({type: 'discard', tileUid: localGame.players[0].hand.at(-1).uid});
+        }
+      }
+    }
+    turnClockTimer = setInterval(tick, 150);
+    tick();
   }
 
   /* ------------------------ 鸣牌 / 胡牌配音与音效（委托至 sound.js） ------------------------ */
@@ -4597,10 +5080,8 @@
     if (el.chkAutoWin) el.chkAutoWin.checked = !!assistState.autoWin;
     if (el.chkNoCall) el.chkNoCall.checked = !!assistState.noCall;
     if (el.chkAutoTsumogiri) el.chkAutoTsumogiri.checked = !!assistState.autoTsumogiri;
-    if (el.assistActiveDot) {
-      const anyOn = assistState.autoWin || assistState.noCall || assistState.autoTsumogiri;
-      el.assistActiveDot.classList.toggle('hidden', !anyOn);
-    }
+    const enabled = [...el.assistDrawer.querySelectorAll('input:checked')].map(input => input.nextElementSibling.textContent);
+    el.btnAssistHandle.setAttribute('aria-label', '对局辅助，已开启' + (enabled.join('、') || '无'));
   }
 
   function resetAssistState() {
@@ -4669,7 +5150,9 @@
               x: btnRect.left + btnRect.width / 2,
               y: btnRect.top + btnRect.height / 2,
               width: btnRect.width,
-              height: btnRect.height
+              height: btnRect.height,
+              stageW: btnRect.stageW,
+              stageH: btnRect.stageH
             };
           }
           selectedTileUid = null;
@@ -4681,7 +5164,10 @@
   }
 
   function resetTableAnimState() {
+    motionEpoch++;
+    if (AudioAPI) AudioAPI.stopTileSounds();
     stopOpeningDeal();
+    clearOpponentTedashiAnim();
     gatedDrawDiscardUid = null;
     lastSettledDiscardUid = null;
     pendingDiscardOrigin = null;
@@ -4754,15 +5240,17 @@
     latestRawState = rawState;
     if (openingDeal && (rawState.phase !== 'TURN' || rawState.lastDiscardInfo)) stopOpeningDeal();
 
-    if (rawState.roundLabel !== lastRenderedRoundLabel) {
+    const newRound = rawState.roundLabel !== lastRenderedRoundLabel;
+    if (newRound) {
+      stopTurnClock();
+      localBankMs = 120000;
       resetTableAnimState();
       resetAssistState();
       lastRenderedRoundLabel = rawState.roundLabel;
-      if (appMode !== 'hall' && AudioAPI) AudioAPI.playRoundStart();
     }
 
     let state = rawState;
-    if (shouldGateNextDraw(rawState)) {
+    if (!watching && shouldGateNextDraw(rawState)) {
       gatedDrawDiscardUid = rawState.lastDiscardInfo.tile.uid;
       state = buildPreDrawDisplayState(rawState);
     } else if (gatedDrawDiscardUid !== null) {
@@ -4773,11 +5261,21 @@
     const latestDiscardUid = state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : null;
 
     renderConsoleAndBadges(state);
+    const autoBar = document.getElementById('autoTakeoverBar');
+    if (autoBar) {
+      const showTakeover = appMode === 'online' && !inReplayMode && !state.spectator && !!state.auto && state.phase !== 'ROUND_END';
+      autoBar.classList.toggle('hidden', !showTakeover);
+    }
     renderOwnHand(state);
+    if (newRound && appMode !== 'hall' && AudioAPI && !state.lastDiscardInfo && state.phase === 'TURN') {
+      AudioAPI.playRoundStart(!!openingDeal);
+    }
 
     if (Array.isArray(state.roundHistory) && state.roundHistory.length > 0) {
       lastMatchSnapshot = {
-        players: state.players.map(p => ({ name: p ? p.name : '玩家', score: p ? Number(p.score) || 0 : 0 })),
+        players: state.players.map((p, seat) => ({ name: p ? p.name : '玩家',
+          avatar: p?.avatar || (seat === viewerSeat ? profile.avatar : AI_DEFAULT_AVATARS[seat % AI_DEFAULT_AVATARS.length]),
+          score: p ? Number(p.score) || 0 : 0 })),
         roundHistory: state.roundHistory.slice()
       };
     }
@@ -4832,16 +5330,19 @@
       renderRiver(el.rivers[rel], p.discards || [], rel, latestDiscardUid);
     }
 
-    renderActionBar(state);
-    syncTenpaiIndicator(state);
+    if (!watching) {
+      renderActionBar(state);
+      syncTenpaiIndicator(state);
+    }
     if (el.furitenBadge) {
       const meP = state.players[viewerSeat];
       el.furitenBadge.classList.toggle('hidden', !(state.phase !== 'ROUND_END' && meP && meP.tempFuriten));
     }
     syncTurnClock(state);
     syncBackHallButton();
-    syncDiscardAnimation(rawState);
+    if (!watching) syncDiscardAnimation(rawState);
     if (hoveredTileId !== null) applySameTileHighlight(hoveredTileId);
+    syncTable3D(state, { openHands: state.phase === 'ROUND_END', ronDangerIds: null, isReplay: false });
     scheduleAutoAssist(state);
 
     if (rawState.phase === 'ROUND_END' && rawState.lastRoundResult) {
@@ -4945,6 +5446,9 @@
     if (anim) {
       if (anim.el) anim.el.remove();
       activeDiscardAnims.delete(uid);
+      if (anim.is3d && table3d) {
+        table3d.finishDiscardAnimation(uid);
+      }
     }
     if (gatedDrawDiscardUid === uid) {
       gatedDrawDiscardUid = null;
@@ -4959,6 +5463,9 @@
     for (const uid of Array.from(activeDiscardAnims.keys())) {
       finishDiscardAnim(uid, immediateReveal);
     }
+    if (table3d) {
+      table3d.clearAnimations();
+    }
     if (immediateReveal && el.mahjongTable) {
       el.mahjongTable.querySelectorAll('.rv-anim-hidden').forEach(node => {
         node.classList.remove('rv-anim-hidden');
@@ -4966,9 +5473,36 @@
     }
   }
 
+  function soundDiscardContact(anim) {
+    if (anim.sounded || anim.disposed || !AudioAPI) return;
+    anim.sounded = true;
+    AudioAPI.playTileDiscard();
+  }
+
   function settleDiscardAnim(anim) {
     if (!anim || anim.disposed || anim.stage === 'settling') return;
     if (anim.pauseTimer) { clearTimeout(anim.pauseTimer); anim.pauseTimer = null; }
+
+    if (anim.is3d) {
+      anim.stage = 'settling';
+      if (!isTable3DActive()) {
+        finishDiscardAnim(anim.uid, true);
+        return;
+      }
+      table3d.settleDiscardAnimation(anim.uid, {
+        settleMs: DISCARD_SETTLE_MS,
+        onDone: () => {
+          if (!anim.disposed) {
+            soundDiscardContact(anim);
+            finishDiscardAnim(anim.uid, true);
+          }
+        }
+      });
+      anim.settleTimer = setTimeout(() => {
+        if (!anim.disposed) finishDiscardAnim(anim.uid, true);
+      }, DISCARD_SETTLE_MS + 140);
+      return;
+    }
 
     const targetCell = el.mahjongTable && el.mahjongTable.querySelector(`.rv-cell[data-tile-uid="${anim.uid}"]`);
     if (!targetCell) {
@@ -5025,6 +5559,8 @@
       easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
       fill: 'forwards'
     });
+    // A quick pass may redirect a flying tile before the first contact.
+    if (!anim.sounded) atTileMotion(anim.webAnim, 0.98, () => soundDiscardContact(anim));
 
     anim.webAnim.finished.then(() => {
       if (!anim.disposed) finishDiscardAnim(anim.uid, true);
@@ -5055,17 +5591,92 @@
 
     const viewerSeat = state.viewerSeat || 0;
     const relSeat = (discardInfo.seat - viewerSeat + 4) % 4;
+    const isTsumogiri = !!(discardInfo && discardInfo.tsumogiri);
+
+    if (isTable3DActive()) {
+      const visibleDiscards = (state.players && state.players[discardInfo.seat] && Array.isArray(state.players[discardInfo.seat].discards))
+        ? state.players[discardInfo.seat].discards.filter(d => !d.called && d.tile)
+        : [];
+      const riverIdx = visibleDiscards.findIndex(d => d.tile.uid === tile.uid);
+      if (riverIdx < 0) {
+        releaseGatedDraw(tile.uid);
+        return;
+      }
+      let screenOrigin = null;
+      if (pendingDiscardOrigin && pendingDiscardOrigin.tileUid === tile.uid) {
+        if (relSeat === 0 && pendingDiscardOrigin.stageW > 0 && pendingDiscardOrigin.stageH > 0) {
+          screenOrigin = {
+            u: pendingDiscardOrigin.x / pendingDiscardOrigin.stageW,
+            v: pendingDiscardOrigin.y / pendingDiscardOrigin.stageH,
+            normW: pendingDiscardOrigin.width / pendingDiscardOrigin.stageW
+          };
+        }
+        pendingDiscardOrigin = null;
+      }
+      const playerObj = state && state.players ? state.players[discardInfo.seat] : null;
+      const baseCount = playerObj
+        ? Math.max(1, (Array.isArray(playerObj.hand) ? playerObj.hand.length : (playerObj.handCount || 13)))
+        : 13;
+      const tedashiSlotIdx = (!isTsumogiri && relSeat !== 0)
+        ? Math.floor(Math.random() * Math.max(1, baseCount))
+        : -1;
+      const isLatest = !!(state.lastDiscardInfo && state.lastDiscardInfo.tile && state.lastDiscardInfo.tile.uid === tile.uid);
+      const holdCall = state.phase === 'CALL_WAIT';
+
+      const anim = {
+        uid: tile.uid,
+        relSeat,
+        el: null,
+        is3d: true,
+        stage: holdCall ? 'holding_call' : 'flying',
+        pauseTimer: null,
+        settleTimer: null,
+        sounded: false,
+        disposed: false
+      };
+      activeDiscardAnims.set(tile.uid, anim);
+
+      const started = table3d.startDiscardAnimation({
+        uid: tile.uid,
+        tileId: tile.id,
+        relSeat,
+        riverIdx,
+        isTsumogiri,
+        ronDanger: false,
+        isLatest,
+        holdCall,
+        screenOrigin,
+        handTileUid: relSeat !== 0 ? tile.uid : null,
+        tedashiSlotIdx,
+        baseHandCount: baseCount,
+        flyMs: DISCARD_FLY_MS,
+        onContact: () => soundDiscardContact(anim),
+        onLanded: () => {
+          if (anim.disposed || anim.stage === 'settling' || anim.stage === 'holding_call') return;
+          anim.stage = 'holding_pause';
+          const pauseMs = inReplayMode ? 180 : DISCARD_PAUSE_MS;
+          anim.pauseTimer = setTimeout(() => {
+            if (!anim.disposed) settleDiscardAnim(anim);
+          }, pauseMs);
+        }
+      });
+      if (!started) {
+        activeDiscardAnims.delete(tile.uid);
+        releaseGatedDraw(tile.uid);
+      }
+      return;
+    }
+
     const tr = rectInStage(targetCell.getBoundingClientRect(), fxRect);
     const tx = tr.left + tr.width / 2;
     const ty = tr.top + tr.height / 2;
     const rvW = (relSeat === 1 || relSeat === 3) ? tr.height : tr.width;
     const rvH = (relSeat === 1 || relSeat === 3) ? tr.width : tr.height;
-
     let sx;
     let sy;
     let startScaleX = 1;
     let startScaleY = 1;
-    if (relSeat === 0 && pendingDiscardOrigin && pendingDiscardOrigin.tileUid === tile.uid) {
+    if (pendingDiscardOrigin && pendingDiscardOrigin.tileUid === tile.uid) {
       sx = pendingDiscardOrigin.x;
       sy = pendingDiscardOrigin.y;
       if (rvW > 0 && pendingDiscardOrigin.width > 0) {
@@ -5078,8 +5689,37 @@
     } else {
       const handEl = el.hands[relSeat];
       const hr = handEl ? rectInStage(handEl.getBoundingClientRect(), fxRect) : { left: 0, top: 0, width: tr.stageW, height: tr.stageH };
-      sx = hr.left + hr.width / 2;
-      sy = hr.top + hr.height / 2;
+      const playerObj = state && state.players ? state.players[discardInfo.seat] : null;
+      const baseCount = playerObj ? Math.max(1, (Array.isArray(playerObj.hand) ? playerObj.hand.length : (playerObj.handCount || 13))) : 13;
+      if (isTsumogiri) {
+        if (relSeat === 0) {
+          sx = hr.left + hr.width - 28;
+          sy = hr.top + hr.height / 2;
+        } else if (relSeat === 1) {
+          sx = hr.left + hr.width / 2;
+          sy = hr.top + hr.height * 0.06;
+        } else if (relSeat === 2) {
+          sx = hr.left + hr.width * 0.06;
+          sy = hr.top + hr.height / 2;
+        } else {
+          sx = hr.left + hr.width / 2;
+          sy = hr.top + hr.height * 0.94;
+        }
+      } else if (relSeat !== 0 && !(inReplayMode && replayOpenHands) && handEl && baseCount > 0) {
+        const slotIdx = Math.floor(Math.random() * baseCount);
+        const totalSlots = baseCount + 2.35;
+        if (relSeat === 2) {
+          sx = hr.left + hr.width * ((1.18 + slotIdx + 0.5) / totalSlots);
+          sy = hr.top + hr.height / 2;
+        } else {
+          sx = hr.left + hr.width / 2;
+          sy = hr.top + hr.height * ((1.18 + slotIdx + 0.5) / totalSlots);
+        }
+        triggerOpponentTedashiAnim(handEl, baseCount, relSeat, slotIdx);
+      } else {
+        sx = hr.left + hr.width / 2;
+        sy = hr.top + hr.height / 2;
+      }
     }
 
     const { dx, dy } = getStagedOffset(relSeat);
@@ -5119,11 +5759,10 @@
     activeDiscardAnims.set(tile.uid, anim);
 
     if (typeof floater.animate !== 'function') {
+      soundDiscardContact(anim);
       finishDiscardAnim(tile.uid, true);
       return;
     }
-
-    if (AudioAPI) AudioAPI.playTileDiscard();
 
     anim.webAnim = floater.animate([
       {
@@ -5139,14 +5778,16 @@
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       fill: 'forwards'
     });
+    atTileMotion(anim.webAnim, 0.99, () => soundDiscardContact(anim));
 
     anim.webAnim.finished.then(() => {
       if (anim.disposed || anim.stage === 'settling') return;
       if (anim.stage === 'holding_call') return;
       anim.stage = 'holding_pause';
+      const pauseMs = inReplayMode ? 180 : DISCARD_PAUSE_MS;
       anim.pauseTimer = setTimeout(() => {
         if (!anim.disposed) settleDiscardAnim(anim);
-      }, DISCARD_PAUSE_MS);
+      }, pauseMs);
     }, () => {});
   }
 
@@ -5165,7 +5806,8 @@
       if (!cell) {
         finishDiscardAnim(other.uid, true);
       } else if (other.uid !== uid) {
-        other.el.classList.remove('is-latest');
+        if (other.el) other.el.classList.remove('is-latest');
+        if (other.is3d && table3d) table3d.setDiscardAnimLatest(other.uid, false);
         if (other.stage !== 'settling') settleDiscardAnim(other);
       }
     }
@@ -5181,9 +5823,11 @@
       if (state.phase === 'CALL_WAIT') {
         if (anim.stage !== 'settling') {
           anim.stage = 'holding_call';
+          if (anim.is3d && table3d) table3d.setDiscardAnimHoldCall(uid, true);
           if (anim.pauseTimer) { clearTimeout(anim.pauseTimer); anim.pauseTimer = null; }
         }
       } else if (anim.stage === 'holding_call') {
+        if (anim.is3d && table3d) table3d.setDiscardAnimHoldCall(uid, false);
         settleDiscardAnim(anim);
       }
     }
@@ -5222,7 +5866,10 @@
         if (g.phase !== 'CALL_WAIT' || !g.pendingCall) return null;
         if (g.pendingCall.responses[viewerSeat]) return null;
         const opt = g.getCallOptionsForSeat(viewerSeat);
-        return opt ? Object.assign({}, opt, { isChankan: g.pendingCall.kind === 'chankan' }) : null;
+        return opt ? Object.assign({}, opt, {
+          isChankan: g.pendingCall.kind === 'chankan',
+          tileId: g.pendingCall.tile ? g.pendingCall.tile.id : null
+        }) : null;
       })(),
       lastRoundResult: g.lastRoundResult,
       wallCommitment: g.wallBundle ? g.wallBundle.commitment : null,
@@ -5341,35 +5988,31 @@
   function ensureBackendReady({ interactive = false } = {}) {
     if (backendAwake) return Promise.resolve(true);
     if (interactive) {
-      setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
-      showToast('正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…', 3200);
+      setWakeBanner(true, '正在连接服务器，请稍候…');
     }
     if (backendWakePromise) return backendWakePromise;
 
     backendWakePromise = (async () => {
       const startTs = Date.now();
-      const maxWaitMs = 70000;
+      const maxWaitMs = 30000;
       const slowTimer = setTimeout(() => {
         if (!backendAwake) {
-          setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
+          setWakeBanner(true, '正在连接服务器，请稍候…');
         }
-      }, 1200);
+      }, 2500);
 
       try {
         while (Date.now() - startTs < maxWaitMs) {
-          const ok = await probeBackendHealth(8000);
+          const ok = await probeBackendHealth(6000);
           if (ok) {
             backendAwake = true;
             setWakeBanner(false);
             loadAvailableAudioFiles();
             return true;
           }
-          if (!backendAwake) {
-            setWakeBanner(true, '正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…（人机对战可立即游玩）');
-          }
-          await new Promise(r => setTimeout(r, 2500));
+          await new Promise(r => setTimeout(r, 2000));
         }
-        setWakeBanner(true, '联机服务器暂未响应，点击创建/加入房间时会自动重试（人机对战不受影响）');
+        setWakeBanner(true, '暂无法连接联机服务器，点击创建/加入房间时会重试（人机对战不受影响）');
         return false;
       } finally {
         clearTimeout(slowTimer);
@@ -5401,6 +6044,19 @@
     onlineLastMeta = roomInfo;
     el.waitRoomCode.textContent = roomInfo.roomId;
     onlineIsHost = roomInfo.hostClientId === onlineClientId;
+    const slots = document.getElementById('watchSlots');
+    slots.replaceChildren();
+    for (let i = 0; i < 4; i++) {
+      const w = roomInfo.spectators?.[i];
+      const slot = document.createElement('span');
+      if (w) {
+        const img = document.createElement('img');
+        img.src = resolveAvatarUrl(w.avatar);
+        img.alt = '';
+        slot.append(img, document.createTextNode(w.name));
+      } else slot.textContent = '空席 ' + (i + 1);
+      slots.appendChild(slot);
+    }
     for (let i = 0; i < 4; i++) {
       const seat = roomInfo.seats[i];
       const box = el.waitSeats[i];
@@ -5416,11 +6072,29 @@
         av.alt = '';
         left.appendChild(av);
       }
+      if (!seat) {
+        const empty = document.createElement('span');
+        empty.className = 'wait-invite';
+        empty.textContent = '＋';
+        left.appendChild(empty);
+      }
       const wind = document.createElement('span');
       wind.className = 'wait-seat-wind';
       wind.textContent = WINDS[i];
       const nm = document.createElement('span');
-      nm.textContent = seat ? seat.name : '空位（补 AI）';
+      nm.className = 'wait-name';
+      nm.textContent = seat ? seat.name : '点击邀请好友';
+      box.title = !seat && !watching ? '点击复制邀请链接' : '';
+      box.onclick = !seat && !watching ? () => el.btnCopyLink.click() : null;
+      if (!seat && !watching) {
+        box.tabIndex = 0;
+        box.setAttribute('role','button');
+        box.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.click(); } };
+      } else {
+        box.removeAttribute('role');
+        box.removeAttribute('tabindex');
+        box.onkeydown = null;
+      }
       left.appendChild(wind);
       left.appendChild(nm);
 
@@ -5431,7 +6105,7 @@
         else if (seat.clientId === roomInfo.hostClientId) { tag.textContent = '房主'; tag.classList.add('host'); }
         else if (seat.ready) { tag.textContent = '已准备'; tag.classList.add('host'); }
         else tag.textContent = seat.connected ? '未准备' : '重连中';
-      } else tag.textContent = 'AI';
+      } else tag.textContent = '空位补 AI';
       box.appendChild(left);
       box.appendChild(tag);
     }
@@ -5443,7 +6117,9 @@
     el.btnReadyRoom.disabled = !streamReady;
     const mySeat = roomInfo.seats.find(s => s && s.clientId === onlineClientId);
     el.btnStartRoom.classList.toggle('hidden', !onlineIsHost);
-    el.btnReadyRoom.classList.toggle('hidden', onlineIsHost);
+    el.btnReadyRoom.classList.toggle('hidden', onlineIsHost || watching);
+    if (watching) el.waitingStatus.textContent = roomInfo.buffering ? '观战延迟 5 分钟，画面就绪后自动进入' : '观战席 · 开局 5 分钟后可观看';
+    el.waitingView.classList.toggle('watching', watching);
     if (onlineIsHost) {
       el.btnStartRoom.disabled = !allReady;
       el.btnStartRoom.textContent = allReady ? '开始对局' : '等待全员准备';
@@ -5475,14 +6151,42 @@
         const reconnected = !streamReady;
         streamReady = true;
         onlineLastMeta = msg;
+        if (msg.state?.remainingMs != null) msg.state.clockDeadline = Date.now() + msg.state.remainingMs;
         if (reconnected) publishMic();
         syncPeers();
         syncAllRemoteAudio('room');
         flushAllPendingOutgoingIce();
         if (msg.status === 'WAITING') {
+          if (typeof syncReturnVoteUI === 'function') syncReturnVoteUI(null);
+          clearTimeout(roundModalDelayTimer);
+          roundModalDelayTimer = null;
+          clearTimeout(splashTimer);
+          el.callSplash.classList.add('hidden');
+          el.roundModal.classList.add('hidden');
+          document.getElementById('watchExit').classList.add('hidden');
+          const hadGameState = !!onlineLastState;
+          if (hadGameState) {
+            stopTurnClock();
+            closeChatPanel();
+            closePropMenu();
+            resetTableAnimState();
+            resetAssistState();
+            pendingRoundModalKey = lastShownRoundKey = latestTableState = latestRawState = onlineLastState = null;
+            if (!watching && lastMatchSnapshot) openMatchSummaryModal(lastMatchSnapshot);
+            lastMatchSnapshot = null;
+          } else {
+            pendingRoundModalKey = null;
+          }
+          if (msg.bannerEvent && msg.bannerEvent.text && msg.bannerEvent.seq !== lastSeenBannerSeq) {
+            lastSeenBannerSeq = msg.bannerEvent.seq;
+            showToast(msg.bannerEvent.text, 2800);
+          }
           setActiveView('waiting');
           renderWaitingRoom(msg);
         } else if (msg.status === 'PLAYING' && msg.state) {
+          document.getElementById('watchExit').classList.toggle('hidden', !watching);
+          el.matchSummaryModal.classList.add('hidden');
+          if (watching && onlineSeat !== msg.state.viewerSeat) resetTableAnimState();
           onlineSeat = msg.state.viewerSeat;
           onlineIsHost = msg.hostClientId === onlineClientId;
           onlineLastState = msg.state;
@@ -5496,6 +6200,7 @@
             );
           }
           setActiveView('table');
+          if (typeof syncReturnVoteUI === 'function') syncReturnVoteUI(msg);
           if (!inReplayMode) {
             renderTableState(msg.state);
           } else if (msg.state.phase === 'ROUND_END' && msg.state.lastRoundReplay && msg.state.lastRoundReplay.id !== lastSavedReplayId) {
@@ -5586,21 +6291,21 @@
     return enterRoom(null);
   }
 
-  function joinOnlineRoom(roomId, silent = false) {
+  function joinOnlineRoom(roomId, silent = false, watch = false) {
     const clean = String(roomId || '').replace(/\D/g, '').slice(0, 6);
     if (clean.length !== 6) {
       el.joinError.textContent = '请输入 6 位数字房间号';
       el.joinError.classList.remove('hidden');
       return;
     }
-    return enterRoom(clean, silent);
+    return enterRoom(clean, silent, watch);
   }
 
-  async function enterRoom(code, silent = false) {
+  async function enterRoom(code, silent = false, watch = false) {
     if (entering || appMode !== 'hall') return;
     if (!silent) tryNativeLandscapeFromGesture();
     entering = true;
-    const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin];
+    const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin, document.getElementById('btnWatchRoom')];
     controls.forEach(b => { b.disabled = true; });
     el.joinError.classList.add('hidden');
     try {
@@ -5610,7 +6315,7 @@
       }
       const data = await apiPost(code ? '/api/room/join' : '/api/room/create', {
         clientId: onlineClientId, name: profile.nickname, avatar: profile.avatar,
-        ...(code ? { roomId: code } : { createId: onlineClientId + '-' + Date.now() })
+        ...(code ? { roomId: code, watch } : { createId: onlineClientId + '-' + Date.now() })
       });
       clearLocalTimer();
       stopVoiceSession(false);
@@ -5619,8 +6324,10 @@
       onlineRoomId = data.roomId;
       sessionId = data.sessionId;
       onlineSeat = data.seat;
+      watching = data.seat === -1;
+      el.tableView.classList.toggle('watching', watching);
       try {
-        sessionStorage.setItem(ACTIVE_ROOM_KEY, data.roomId);
+        sessionStorage.setItem(ACTIVE_ROOM_KEY, (watching ? 'watch:' : '') + data.roomId);
         const url = new URL(location.href);
         url.searchParams.delete('room');
         history.replaceState(history.state, '', url);
@@ -5648,6 +6355,9 @@
   }
 
   function resetRoom() {
+    watching = false;
+    el.tableView.classList.remove('watching');
+    document.getElementById('watchExit').classList.add('hidden');
     streamReady = false;
     voiceRevision++;
     closeOnlineStream();
@@ -5661,11 +6371,14 @@
     resetTableAnimState();
     resetAssistState();
     lastSeenSplashSeq = 0;
+    lastSeenBannerSeq = 0;
     lastSplashMeta = { text: '', ts: 0 };
     try { sessionStorage.removeItem(ACTIVE_ROOM_KEY); } catch (_) {}
     matchHistoryPushed = false;
     sessionId = onlineRoomId = onlineLastState = onlineLastMeta = null;
     appMode = 'hall';
+    const autoBar = document.getElementById('autoTakeoverBar');
+    if (autoBar) autoBar.classList.add('hidden');
     el.roundModal.classList.add('hidden');
     setActiveView('hall');
   }
@@ -5684,12 +6397,13 @@
 
   function openMatchSummaryModal(snap) {
     if (!el.matchSummaryModal || !el.matchSummaryBody || !snap || !snap.roundHistory || !snap.roundHistory.length) return;
+    el.btnCloseSummary.textContent = onlineRoomId ? '返回房间' : '返回大厅';
     el.matchSummarySub.textContent = `共 ${snap.roundHistory.length} 局`;
     el.matchSummaryBody.innerHTML = '';
 
     // 1. 最终排名卡片
     const ranked = snap.players
-      .map((p, idx) => ({ idx, name: p.name, score: Number(p.score) || 0 }))
+      .map((p, idx) => ({ idx, name: p.name, avatar: p.avatar, score: Number(p.score) || 0 }))
       .sort((a, b) => b.score - a.score);
     const rankGrid = document.createElement('div');
     rankGrid.className = 'summary-rank-grid';
@@ -5705,8 +6419,11 @@
       const sc = document.createElement('div');
       sc.className = 'summary-rank-score ' + (p.score > 0 ? 'text-pos' : (p.score < 0 ? 'text-neg' : 'text-zero'));
       sc.textContent = p.score > 0 ? `+${p.score}` : String(p.score);
-      card.appendChild(badge);
-      card.appendChild(nm);
+      const avatar = document.createElement('img');
+      avatar.className = 'summary-avatar';
+      avatar.src = resolveAvatarUrl(p.avatar);
+      avatar.alt = '';
+      card.append(avatar, badge, nm);
       card.appendChild(sc);
       rankGrid.appendChild(card);
     });
@@ -5753,7 +6470,7 @@
     const tLbl = document.createElement('td');
     tLbl.textContent = '总计';
     const tEmpty = document.createElement('td');
-    tEmpty.textContent = '最终点数';
+    tEmpty.textContent = '净得分';
     totalTr.appendChild(tLbl);
     totalTr.appendChild(tEmpty);
     snap.players.forEach(p => {
@@ -5763,9 +6480,8 @@
       td.textContent = sc > 0 ? `+${sc}` : String(sc);
       totalTr.appendChild(td);
     });
-    tbody.appendChild(totalTr);
-
     table.appendChild(tbody);
+    table.createTFoot().appendChild(totalTr);
     wrap.appendChild(table);
     el.matchSummaryBody.appendChild(wrap);
     el.matchSummaryModal.dataset.copyText = formatSummaryText(snap);
@@ -5778,7 +6494,7 @@
       showToast('对局中可托管，本局结算后可退出');
       return;
     }
-    const snap = lastMatchSnapshot;
+    const snap = watching ? null : lastMatchSnapshot;
     leaving = true;
     try {
       await apiPost('/api/room/leave');
@@ -5797,7 +6513,8 @@
   /* ------------------------ 统一动作分发 ------------------------ */
 
   async function sendAction(action) {
-    if (openingDeal) return;
+    if (watching) return;
+    if (openingDeal && action.type !== 'auto') return;
     if (appMode === 'local') {
       if (!localGame) return;
       const seat = 0;
@@ -5852,7 +6569,16 @@
   });
 
   // 个人中心
-  el.btnProfile.addEventListener('click', openProfileModal);
+  let lastSfxPreviewTs = 0;
+  function playSfxPreview() {
+    const now = Date.now();
+    if (now - lastSfxPreviewTs < 180) return;
+    lastSfxPreviewTs = now;
+    if (AudioAPI && typeof AudioAPI.playTileDiscard === 'function' && profile.sfxEnabled) {
+      AudioAPI.playTileDiscard();
+    }
+  }
+  if (el.btnProfile) el.btnProfile.addEventListener('click', openProfileModal);
   el.hallProfileBar.addEventListener('click', openProfileModal);
   el.btnCloseProfile.addEventListener('click', closeProfileModalCancel);
   el.btnCancelProfile.addEventListener('click', closeProfileModalCancel);
@@ -5871,6 +6597,7 @@
       draftProfile.sfxVolume = v;
       el.profileSfxVolVal.textContent = `${v}%`;
       if (AudioAPI && typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(v / 100);
+      playSfxPreview();
     });
   }
   if (el.discardModeGroup) {
@@ -5912,6 +6639,10 @@
       }
     });
   }
+  el.chkAutoSort.addEventListener('change', () => {
+    syncAssistUI();
+    if (!openingDeal && latestTableState && !inReplayMode && !watching) renderOwnHand(latestTableState);
+  });
   if (el.chkAutoWin) {
     el.chkAutoWin.addEventListener('change', () => {
       assistState.autoWin = !!el.chkAutoWin.checked;
@@ -6024,7 +6755,7 @@
     });
   }
   el.profileModal.addEventListener('click', e => {
-    if (e.target === el.profileModal) el.profileModal.classList.add('hidden');
+    if (e.target === el.profileModal) closeProfileModalCancel();
   });
 
   // 对话大厅 & 语音
@@ -6044,8 +6775,6 @@
   }
 
   el.btnMic.addEventListener('click', toggleMicrophone);
-  el.roundMic.addEventListener('click', toggleMicrophone);
-  el.roundMute.addEventListener('click', toggleVoicePlayback);
   if (el.btnVoiceAudioToggle) el.btnVoiceAudioToggle.addEventListener('click', toggleVoicePlayback);
   if (el.btnSpeaker) el.btnSpeaker.addEventListener('click', toggleVoicePlayback);
   if (el.btnVoiceResume) el.btnVoiceResume.addEventListener('click', () => resumeVoicePlayback('button'));
@@ -6188,6 +6917,10 @@
         renderReplayStep(replayStepIdx);
         return;
       }
+      if (watching) {
+        if (rel) apiPost('/api/room/view', { seat: (onlineSeat + rel) % 4 }).catch(err => showToast(err.message));
+        return;
+      }
       if (rel !== 0) openPropMenu(rel);
     });
   });
@@ -6198,18 +6931,12 @@
 
   el.btnCopyCode.addEventListener('click', () => {
     if (!onlineRoomId) return;
-    navigator.clipboard?.writeText(onlineRoomId).then(
-      () => showToast('房间号已复制'),
-      () => showToast(`房间号：${onlineRoomId}`)
-    );
+    copyPlainText(onlineRoomId, '房间号已复制', `房间号：${onlineRoomId}`);
   });
   el.btnCopyLink.addEventListener('click', () => {
     if (!onlineRoomId) return;
     const url = `${location.origin}${location.pathname}?room=${onlineRoomId}`;
-    navigator.clipboard?.writeText(url).then(
-      () => showToast('邀请链接已复制'),
-      () => showToast(url, 3200)
-    );
+    copyPlainText(url, '邀请链接已复制', url);
   });
 
   el.btnReadyRoom.addEventListener('click', async () => {
@@ -6287,22 +7014,38 @@
     }
   });
 
+  document.getElementById('btnWatchRoom').onclick = () => joinOnlineRoom(el.joinCodeInput.value, false, true);
+  document.getElementById('watchExit').onclick = leaveOnlineRoom;
+  document.getElementById('btnReturnRoom').onclick = async e => {
+    if (!onlineRoomId || watching || onlineLastState?.phase !== 'ROUND_END') return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await apiPost('/api/room/end-match', { decisionId: onlineLastState.decisionId });
+    } catch (err) { showToast(err.message); }
+    finally { btn.disabled = false; }
+  };
   el.btnModalHall.addEventListener('click', () => el.btnBackHall.click());
   el.btnNextRound.addEventListener('click', () => {
     const ready = !onlineLastState?.nextRoundReady.includes(onlineSeat);
     sendAction({ type: 'next_round', ready });
   });
 
-  el.btnRules.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
+  el.btnRules.addEventListener('click', () => { renderRulesExamples(); el.rulesModal.classList.remove('hidden'); });
+  const btnInGameRulesEl = document.getElementById('btnInGameRules');
+  if (btnInGameRulesEl) {
+    btnInGameRulesEl.addEventListener('click', () => {
+      settingsMenu.open = false;
+      renderRulesExamples();
+      el.rulesModal.classList.remove('hidden');
+    });
+  }
   el.btnCloseRules.addEventListener('click', () => el.rulesModal.classList.add('hidden'));
   if (el.btnCopySummary) {
     el.btnCopySummary.addEventListener('click', () => {
       const text = el.matchSummaryModal?.dataset.copyText || '';
       if (!text) return;
-      navigator.clipboard?.writeText(text).then(
-        () => showToast('终局战绩已复制'),
-        () => showToast('复制失败，请手动查看')
-      );
+      copyPlainText(text, '终局战绩已复制', '复制失败，请手动查看');
     });
   }
   if (el.btnCloseSummary) {
@@ -6384,24 +7127,46 @@
 
   /* ------------------------ 牌谱存储 / 牌局回放 / 雀魂式牌山校验 ------------------------ */
 
-  function copyPlainText(text, okMsg = '已复制') {
+  function fallbackExecCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    if (typeof ta.setSelectionRange === 'function') {
+      ta.setSelectionRange(0, text.length);
+    }
+    let ok = false;
+    try {
+      ok = !!document.execCommand('copy');
+    } catch (_) {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+
+  function copyPlainText(text, okMsg = '已复制', failMsg = '复制失败，请手动选中复制') {
     if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => showToast(okMsg)).catch(() => showToast('复制失败，请手动选中复制'));
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(okMsg),
+        () => {
+          const ok = fallbackExecCopy(text);
+          showToast(ok ? okMsg : failMsg, ok ? 2200 : 3200);
+        }
+      );
       return;
     }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
+    if (fallbackExecCopy(text)) {
       showToast(okMsg);
-    } catch (_) {
-      showToast('复制失败，请手动选中复制');
+    } else {
+      showToast(failMsg, 3200);
     }
   }
 
@@ -6435,18 +7200,62 @@
     return null;
   }
 
+  // Keep synchronous reads for the replay UI. Large histories overflow Web Storage.
+  let replayCache = null;
+  function mergeRounds(a, b) {
+    const rounds = new Map();
+    for (const r of [...a, ...b]) if (r) rounds.set(r.id ?? r.roundNumber, r);
+    return [...rounds.values()].sort((x,y) => x.roundNumber - y.roundNumber);
+  }
+  const replayDB = new Promise((resolve, reject) => {
+    const req = indexedDB.open('yihuang-replays', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('history');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => resolve(req.result);
+  }).catch(() => null);
+  const replayHydrated = replayDB.then(db => {
+    if (!db) return;
+    return new Promise(resolve => {
+      const read = db.transaction('history').objectStore('history').get('matches');
+      read.onerror = () => resolve();
+      read.onsuccess = () => {
+        if (Array.isArray(read.result)) {
+          const all = new Map(read.result.map(m => [m.id, m]));
+          for (const m of loadMatchesFromStorage()) {
+            const old = all.get(m.id);
+            all.set(m.id, old ? {...m, rounds:mergeRounds(old.rounds, m.rounds)} : m);
+          }
+          replayCache = [...all.values()].sort((a,b) => b.timestamp - a.timestamp).slice(0,MAX_MATCH_REPLAYS);
+        }
+        resolve();
+      };
+    });
+  });
+
   function saveMatchesToStorage(list) {
-    const trimmed = list.slice(0, MAX_MATCH_REPLAYS);
+    replayCache = list.slice(0, MAX_MATCH_REPLAYS);
+    let small = false;
     try {
-      localStorage.setItem(MATCH_REPLAY_STORAGE_KEY, JSON.stringify(trimmed));
-    } catch (_) {
-      try {
-        localStorage.setItem(MATCH_REPLAY_STORAGE_KEY, JSON.stringify(trimmed.slice(0, 5)));
-      } catch (__) {}
-    }
+      localStorage.setItem(MATCH_REPLAY_STORAGE_KEY, JSON.stringify(replayCache));
+      small = true;
+    } catch (_) {}
+    const warn = () => { if (!small) showToast('牌谱存储空间不足，请及时导出'); };
+    replayHydrated.then(() => replayDB).then(db => {
+      if (!db) return warn();
+      const listAtWrite = replayCache;
+      const tx = db.transaction('history','readwrite');
+      tx.objectStore('history').put(listAtWrite, 'matches');
+      tx.onabort = warn;
+      tx.oncomplete = () => {
+        if (!small && replayCache === listAtWrite) {
+          try { localStorage.removeItem(MATCH_REPLAY_STORAGE_KEY); } catch (_) {}
+        }
+      };
+    }).catch(warn);
   }
 
   function loadMatchesFromStorage() {
+    if (replayCache) return replayCache.slice();
     try {
       const raw = localStorage.getItem(MATCH_REPLAY_STORAGE_KEY);
       let list = raw ? JSON.parse(raw) : null;
@@ -6510,6 +7319,7 @@
       }
     }
     saveMatchesToStorage(list);
+    if (authToken && currentAuthUser) syncCloudReplayUpload({...match, rounds:[rec]});
   }
 
   function saveMatchToStorage(matchObj) {
@@ -6518,6 +7328,7 @@
     const list = loadMatchesFromStorage().filter(m => m.id !== normalized.id);
     list.unshift(normalized);
     saveMatchesToStorage(list);
+    if (authToken && currentAuthUser) syncCloudReplayUpload(normalized);
     return true;
   }
 
@@ -6534,15 +7345,15 @@
   }
 
   function appendWallRows(container, items) {
-    for (let r = 0; r < items.length; r += 12) {
+    for (let r = 0; r < items.length; r += 24) {
       const row = document.createElement('div');
       row.className = 'wall-ms-row';
-      for (let g = 0; g < 3; g++) {
+      for (let g = 0; g < 6; g++) {
         const start = r + g * 4;
         if (start >= items.length) break;
         const group = document.createElement('div');
         group.className = 'wall-ms-group';
-        const end = Math.min(start + 4, r + 12, items.length);
+        const end = Math.min(start + 4, r + 24, items.length);
         for (let k = start; k < end; k++) {
           group.appendChild(buildWallTileEl(items[k].uid, items[k].cls));
         }
@@ -6568,7 +7379,7 @@
     const dealerSeat = Number.isInteger(fair.dealerSeat) ? fair.dealerSeat : (record.dealerSeat || 0);
     const events = Array.isArray(fair.events) ? fair.events : [];
 
-    // 1. 起手配牌 0..51（按每家 4 张一组视觉排布，12 张一排，当前视角淡黄色、他家灰色）
+    // 1. 起手配牌 0..51（按每家 4 张一组视觉排布，24 张一排，当前视角淡黄色、他家灰色）
     const dealItems = [];
     for (let round = 0; round < 3; round++) {
       for (let i = 0; i < 4; i++) {
@@ -6586,7 +7397,7 @@
     }
     appendWallRows(el.wallDealGrid, dealItems);
 
-    // 2. 摸牌牌山 52..135（12 张一排，独立 4 张分组容器避免第 4 张被压缩；未摸纯白、他家已摸灰、自己已摸淡黄）
+    // 2. 摸牌牌山 52..135（24 张一排，独立 4 张分组容器避免第 4 张被压缩；未摸纯白、他家已摸灰、自己已摸淡黄）
     const drawInfo = new Map();
     let head = 52;
     let tail = 135;
@@ -6628,6 +7439,7 @@
       if (!replayRecord) return;
       renderWallOverlay(replayRecord, replayRecord.steps[replayStepIdx] || null);
       el.wallOverlay.classList.remove('hidden');
+      document.getElementById('wallOverlayScroll').scrollTop = 0;
     } else {
       el.wallOverlay.classList.add('hidden');
     }
@@ -6653,16 +7465,113 @@
     }
   }
 
+  // 每个等级相隔五个百分点，按全场有效出牌次数加权。
+  const matchGrades = ['S+', 'S', 'S-', 'A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D'];
+  const gradeStorageKey = 'yh-replay-grades-bc-v1';
+  const matchGradeCache = new Map();
+  try {
+    for (const [key, stats] of JSON.parse(localStorage.getItem(gradeStorageKey) || '[]')) {
+      if (Array.isArray(stats) && stats.length === 4 && stats.every(s =>
+        Number.isInteger(s?.total) && Number.isInteger(s?.matched) && s.matched >= 0 && s.matched <= s.total
+      )) matchGradeCache.set(key, stats);
+    }
+  } catch (_) { /* 可选缓存，不影响原始牌谱 */ }
+
+  function gradeKey(match) {
+    return JSON.stringify([match.id, match.timestamp, match.rounds.map(r => [r.id, r.timestamp, r.steps?.length])]);
+  }
+
+  function persistGrades() {
+    try {
+      localStorage.setItem(gradeStorageKey, JSON.stringify([...matchGradeCache].slice(-MAX_MATCH_REPLAYS)));
+    } catch (_) { /* 空间不足时仅在当前页面保存 */ }
+  }
+
+  function buildStandings(match, names, lastRound, analyze) {
+    const grid = document.createElement('div');
+    grid.className = 'record-grid';
+    const key = gradeKey(match);
+    const scores = lastRound.finalScores || lastRound.steps?.at(-1)?.players?.map(p => p.s) || [];
+    const seats = [0, 1, 2, 3];
+    const ranked = seats.every(i => Number.isFinite(scores[i]));
+    if (ranked) seats.sort((a, b) => scores[b] - scores[a] || a - b);
+    const badges = [];
+    seats.forEach((seat, i) => {
+      const row = document.createElement('div');
+      row.className = 'record-player';
+      const name = names[seat] || ('玩家' + (seat + 1));
+      if (name === profile.nickname && names.filter(n => n === name).length === 1) row.classList.add('record-self');
+      const field = (cls, value) => {
+        const span = document.createElement('span');
+        span.className = cls;
+        span.textContent = value;
+        row.appendChild(span);
+        return span;
+      };
+      field('record-rank', ranked ? (i + 1) + '位' : '座' + (seat + 1));
+      field('record-name', name).title = name;
+      const score = scores[seat];
+      field('record-score', Number.isFinite(score) ? (score > 0 ? '+' : '') + score : '—');
+      badges[seat] = field('record-grade', '·');
+      grid.appendChild(row);
+    });
+    function paint(stats) {
+      badges.forEach((badge, seat) => {
+        const { matched, total } = stats[seat];
+        const rate = total ? 100 * matched / total : 0;
+        const grade = total ? matchGrades[Math.min(12, Math.floor((100 - rate) / 5))] : '—';
+        badge.textContent = grade;
+        badge.dataset.tier = grade[0];
+        badge.title = total ? 'AI 出牌一致率 ' + rate.toFixed(1) + '%（' + matched + '/' + total + '）' : '无有效出牌';
+        badge.setAttribute('aria-label', grade + ' ' + badge.title);
+      });
+      analyze.textContent = '查看评分';
+      grid.classList.add('rated');
+    }
+    const detail = document.createElement('div');
+    detail.className = 'record-detail';
+    detail.hidden = true;
+    grid.appendChild(detail);
+    const cached = matchGradeCache.get(key);
+    if (cached) paint(cached);
+    analyze.onclick = async () => {
+      if (matchGradeCache.has(key)) {
+        detail.hidden = !detail.hidden;
+        detail.textContent = seats.map(i => (names[i] || '玩家' + (i+1)) + '  ' + badges[i].title).join('　 ·　 ');
+        analyze.textContent = detail.hidden ? '查看评分' : '收起评分';
+        return;
+      }
+      analyze.disabled = true;
+      analyze.textContent = '分析中…';
+      try {
+        if (!await loadPolicyModel()) throw Error('模型加载失败');
+        const stats = [];
+        for (let seat = 0; seat < 4; seat++) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (!grid.isConnected) return;
+          const { matched, total } = reviewForSeat(match, seat);
+          stats.push({ matched, total });
+        }
+        matchGradeCache.set(key, stats);
+        persistGrades();
+        paint(stats);
+      } catch (err) {
+        analyze.textContent = '重新分析';
+        showToast('分析失败，请检查模型和牌谱数据');
+      } finally {
+        analyze.disabled = false;
+      }
+    };
+    return grid;
+  }
+
   function renderReplayList() {
     const container = el.replayListContainer;
     if (!container) return;
     const list = loadMatchesFromStorage();
+    document.getElementById('recordCount').textContent = '共 ' + list.length + ' 场';
     container.innerHTML = '';
     if (!list.length) {
-      const empty = document.createElement('div');
-      empty.className = 'chat-empty';
-      empty.textContent = '暂无本地牌谱，打完一局或导入 JSON 即可回放与校验。';
-      container.appendChild(empty);
       return;
     }
 
@@ -6680,16 +7589,20 @@
       info.className = 'replay-item-info';
       const title = document.createElement('div');
       title.className = 'replay-item-title';
-      title.textContent = `${names.join(' / ')} · 共 ${rounds.length} 局`;
-      const meta = document.createElement('div');
+      title.textContent = '宜黄麻将 · 四人场';
+      const meta = document.createElement('time');
       meta.className = 'replay-item-meta';
-      const tStr = match.timestamp ? new Date(match.timestamp).toLocaleString() : '';
-      const scoreSummary = (lastRound && Array.isArray(lastRound.finalScores))
-        ? lastRound.finalScores.map((sc, i) => `${names[i] || `P${i + 1}`} ${sc > 0 ? '+' + sc : sc}`).join(' / ')
-        : '';
-      meta.textContent = `${tStr}${scoreSummary ? ` · 终局 ${scoreSummary}` : ''}`;
-      info.appendChild(title);
-      info.appendChild(meta);
+      const when = new Date(match.timestamp || lastRound.timestamp || NaN);
+      const pad = n => String(n).padStart(2, '0');
+      meta.textContent = Number.isFinite(+when)
+        ? `${when.getFullYear()}/${pad(when.getMonth()+1)}/${pad(when.getDate())}  ${pad(when.getHours())}:${pad(when.getMinutes())}` : '时间未知';
+      info.append(title, meta);
+      const analyze = document.createElement('button');
+      analyze.type = 'button';
+      analyze.className = 'rep-chip record-ai';
+      analyze.textContent = 'AI 分析';
+      analyze.title = '按全场出牌与 AI 首选的一致率评级，95% 起为 S+，每 5 个百分点降一级';
+      const grid = buildStandings(match, names, lastRound, analyze);
 
       const isExpanded = expandedMatchIds.has(match.id);
       const acts = document.createElement('div');
@@ -6700,7 +7613,7 @@
       bPlayAll.addEventListener('click', () => enterReplayMode(match, 0, { view: 'replay' }));
 
       const bToggle = document.createElement('button');
-      bToggle.type = 'button'; bToggle.className = 'rep-chip'; bToggle.textContent = `小局 (${rounds.length}) ${isExpanded ? '▴' : '▾'}`;
+      bToggle.type = 'button'; bToggle.className = 'rep-chip';
       bToggle.addEventListener('click', () => {
         if (expandedMatchIds.has(match.id)) expandedMatchIds.delete(match.id);
         else expandedMatchIds.add(match.id);
@@ -6717,20 +7630,25 @@
         const next = loadMatchesFromStorage().filter(x => x && x.id !== match.id);
         saveMatchesToStorage(next);
         expandedMatchIds.delete(match.id);
+        matchGradeCache.delete(gradeKey(match));
+        persistGrades();
         renderReplayList();
       });
 
-      acts.appendChild(bPlayAll);
-      acts.appendChild(bToggle);
-      acts.appendChild(bExp);
-      acts.appendChild(bDel);
-      head.appendChild(info);
-      head.appendChild(acts);
-      card.appendChild(head);
+      bToggle.textContent = rounds.length + ' 局 ' + (isExpanded ? '▴' : '▾');
+      bToggle.setAttribute('aria-expanded', String(isExpanded));
+      bToggle.title = '小局明细、导出和删除';
+      acts.append(bToggle, analyze, bPlayAll);
+      head.append(info, acts);
+      card.append(head, grid);
 
       if (isExpanded) {
         const rList = document.createElement('div');
         rList.className = 'match-rounds-list';
+        const tools = document.createElement('div');
+        tools.className = 'record-tools';
+        tools.append(bExp, bDel);
+        rList.appendChild(tools);
         rounds.forEach((rec, rIdx) => {
           const row = document.createElement('div');
           row.className = 'match-round-row';
@@ -6755,7 +7673,8 @@
     });
   }
 
-  function openReplayPage() {
+  async function openReplayPage() {
+    await replayHydrated;
     renderReplayList();
     setActiveView('replay');
   }
@@ -6764,47 +7683,42 @@
     if (!replayId || !onlineRoomId || !sessionId || fetchingReplayIds.has(replayId) || replayId === lastSavedReplayId) return;
     fetchingReplayIds.add(replayId);
     const qs = new URLSearchParams({ roomId: onlineRoomId, clientId: onlineClientId, sessionId });
-    fetch(apiUrl(`/api/room/replay?${qs.toString()}`), { cache: 'default' })
+    qs.set('replayId', replayId);
+    fetch(apiUrl(`/api/room/replay?${qs.toString()}`), { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(rec => {
-        if (rec && rec.id && rec.id !== lastSavedReplayId) {
+        if (!rec || rec.id !== replayId) throw new Error('replay mismatch');
+        if (rec.id !== lastSavedReplayId) {
           lastSavedReplayId = rec.id;
           saveRoundToMatchStorage(rec);
         }
       })
-      .catch(() => {})
+      .catch(() => showToast('本局牌谱下载失败'))
       .finally(() => { fetchingReplayIds.delete(replayId); });
   }
 
-  function reportLocalMatchLeaderboard(rawState) {
-    try {
-      if (!localGame || !rawState || !Array.isArray(rawState.players) || !rawState.players[0]) return;
-      const rounds = Array.isArray(rawState.roundHistory) ? rawState.roundHistory.length : 1;
-      if (rounds < 1) return;
-      fetch(apiUrl('/api/leaderboard/record'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          matchId: localGame.matchId,
-          clientId: onlineClientId,
-          name: profile.nickname,
-          avatar: profile.avatar,
-          score: Number(rawState.players[0].score) || 0,
-          rounds
-        })
-      }).catch(() => {});
-    } catch (_) {}
+  function reportLocalMatchLeaderboard() {
+    // 仅四名真人联机对局计入排行榜，人机对战不上报积分
   }
 
   function renderLeaderboardRows(data) {
     const container = el.leaderboardList;
     if (!container) return;
     container.innerHTML = '';
+    const personal = document.getElementById('lbPersonal');
+    personal.replaceChildren();
+    personal.classList.add('hidden');
+    container.scrollTop = 0;
     const players = data && Array.isArray(data.players) ? data.players : [];
     if (!players.length) {
       const empty = document.createElement('div');
-      empty.className = 'lb-empty';
-      empty.textContent = '暂无真人对局记录，完成一局即可上榜。';
+      empty.className = 'lb-empty lb-no-games';
+      const icon = document.createElement('img');
+      icon.src = './img/tiles/Chun.svg';
+      icon.alt = '';
+      const title = document.createElement('strong');
+      title.textContent = '暂无上榜记录';
+      empty.append(icon, title, '四名真人联机完成对局后计入积分榜');
       container.appendChild(empty);
       return;
     }
@@ -6812,6 +7726,7 @@
       const isMe = p.clientId === onlineClientId;
       const row = document.createElement('div');
       row.className = 'lb-row' + (isMe ? ' is-me' : '');
+      if (p.rank <= 3) row.dataset.medal = String(p.rank);
 
       const rankCol = document.createElement('div');
       rankCol.className = 'lb-col-rank';
@@ -6858,11 +7773,15 @@
       row.appendChild(rateCol);
       row.appendChild(matchCol);
       container.appendChild(row);
+      if (isMe) personal.appendChild(row.cloneNode(true));
     }
+    if (!personal.hasChildNodes()) personal.textContent = '我的排名 · 暂未上榜';
+    personal.classList.remove('hidden');
   }
 
   async function loadAndRenderLeaderboard() {
     if (!el.leaderboardList) return;
+    document.getElementById('lbPersonal').classList.add('hidden');
     el.leaderboardList.innerHTML = '<div class="lb-empty">正在加载积分榜…</div>';
     try {
       const res = await fetch(apiUrl('/api/leaderboard'), { cache: 'no-store' });
@@ -6959,6 +7878,7 @@
   }
 
   function renderReplayTenpaiBoxes(fakeState) {
+    scheduleTableOverlays();
     const players = fakeState.players || [];
     const viewerSeat = fakeState.viewerSeat;
     for (let rel = 0; rel < 4; rel++) {
@@ -7026,6 +7946,22 @@
     return !!step && step.seat === seat && (step.kind === 'draw' || step.kind === 'pon');
   }
 
+  function findFirstViewTurn(steps, seat) {
+    if (!Array.isArray(steps) || !steps.length) return 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (isViewTurnStep(steps[i], seat)) return i;
+    }
+    return 0;
+  }
+
+  function findLastViewTurn(steps, seat) {
+    if (!Array.isArray(steps) || !steps.length) return 0;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (isViewTurnStep(steps[i], seat)) return i;
+    }
+    return Math.max(0, steps.length - 1);
+  }
+
   function findAdjacentViewTurn(steps, curIdx, seat, delta) {
     if (!Array.isArray(steps) || !steps.length) return -1;
     if (delta > 0) {
@@ -7069,17 +8005,25 @@
     const wrap = document.createElement('div');
     wrap.className = relSeat === 2 ? 'opp-open-top' : (relSeat === 1 ? 'opp-open-right' : 'opp-open-left');
     const tiles = Array.isArray(handTiles) ? handTiles : [];
+    const hasDraw = !afterPon && tiles.length % 3 === 2;
     tiles.forEach((t, idx) => {
       const div = document.createElement('div');
       div.className = 'opp-open-tile' + (relSeat === 1 || relSeat === 3 ? ' is-side' : '');
       div.dataset.tileId = String(t.id);
-      if (!afterPon && tiles.length % 3 === 2 && idx === tiles.length - 1) div.classList.add('opp-open-draw-gap');
+      div.dataset.tileUid = String(t.uid);
+      if (hasDraw && idx === tiles.length - 1) div.classList.add('opp-open-draw-gap');
       const img = document.createElement('img');
       img.src = tileSvgSrc(t.id);
       img.alt = YH.tileName(t.id);
       div.appendChild(img);
       wrap.appendChild(div);
     });
+    if (!hasDraw) {
+      const ph = document.createElement('div');
+      ph.className = 'opp-open-tile opp-open-draw-placeholder opp-open-draw-gap' + (relSeat === 1 || relSeat === 3 ? ' is-side' : '');
+      ph.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(ph);
+    }
     container.appendChild(wrap);
   }
 
@@ -7396,7 +8340,10 @@
   function optionsForStep(record, step, state) {
     if (!replayOptionsCache.has(step)) {
       const snapshot = state || buildReplayState(record, step);
-      replayOptionsCache.set(step, window.YihuangPolicy.replayOptions(replayModel, snapshot));
+      const opts = (replayModel && replayModelV2 && window.YihuangPolicyV2 && typeof window.YihuangPolicyV2.replayOptions === 'function')
+        ? window.YihuangPolicyV2.replayOptions(replayModelV2, replayModel, snapshot)
+        : window.YihuangPolicy.replayOptions(replayModel, snapshot);
+      replayOptionsCache.set(step, opts);
     }
     return replayOptionsCache.get(step);
   }
@@ -7445,14 +8392,30 @@
     return delta > 0 ? differences.find(d => distance(d) > 0) : differences.findLast(d => distance(d) < 0);
   }
 
+  function rateToGrade(s) {
+    if (!s || !s.total) return '—';
+    const pct = 100 * s.matched / s.total;
+    if (pct >= 90) return 'S+';
+    if (pct >= 82) return 'S';
+    if (pct >= 74) return 'A+';
+    if (pct >= 66) return 'A';
+    if (pct >= 58) return 'B+';
+    if (pct >= 50) return 'B';
+    if (pct >= 40) return 'C+';
+    if (pct >= 30) return 'C';
+    return 'D';
+  }
+
   function renderReplayRatings(review) {
     const round = review.rounds[replayRoundIdx];
     const rate = s => s.total ? (100 * s.matched / s.total).toFixed(1) + '%' : '—';
     const count = s => s.total ? s.matched + '/' + s.total : '无有效出牌';
-    el.repMatchRate.textContent = rate(review);
-    el.repRoundRate.textContent = rate(round);
-    el.repRatings.title = `AI 出牌一致率 · 全场 ${count(review)} · 本局 ${count(round)}`;
-    el.repRatings.setAttribute('aria-label', `全场评分 ${rate(review)}，本局评分 ${rate(round)}，${el.repRatings.title}`);
+    const gMatch = rateToGrade(review);
+    const gRound = rateToGrade(round);
+    el.repMatchRate.textContent = gMatch;
+    el.repRoundRate.textContent = gRound;
+    el.repRatings.title = `AI 出牌一致率 · 全场 ${gMatch}（${rate(review)}，${count(review)}）· 本局 ${gRound}（${rate(round)}，${count(round)}）`;
+    el.repRatings.setAttribute('aria-label', `全场评级 ${gMatch}，本局评级 ${gRound}，${el.repRatings.title}`);
   }
 
   function syncReplayDifferences() {
@@ -7483,6 +8446,261 @@
       tag.parentElement.removeAttribute('aria-description');
       tag.remove();
     });
+    if (el.repCallWeights) {
+      el.repCallWeights.classList.add('hidden');
+      el.repCallWeights.textContent = '';
+      el.repCallWeights.removeAttribute('title');
+    }
+  }
+
+  // 根据回放历史推算当前视角在该帧是否处于临时振听（同局自上次摸/碰/出牌后若跳过荣和）。
+  function isReplayTempFuriten(record, stepIdx, seat) {
+    const steps = record?.steps;
+    if (!Array.isArray(steps) || !window.YihuangMahjong) return false;
+    const { evaluateWin } = window.YihuangMahjong;
+    for (let i = stepIdx - 1; i >= 0; i--) {
+      const s = steps[i];
+      if (!s) continue;
+      if (s.seat === seat && (s.kind === 'draw' || s.kind === 'pon' || s.kind === 'kan' || s.kind === 'discard')) {
+        return false;
+      }
+      if (s.kind === 'discard' && s.lastDiscard && s.lastDiscard.seat !== seat) {
+        const sp = s.players?.[seat];
+        if (!sp || !Array.isArray(sp.h)) continue;
+        const handIds = sp.h.map(u => uidToObj(u).id);
+        const melds = (sp.m || []).map(m => ({ kind: m.k, open: !!m.o, kanType: m.kt, tiles: (m.t || []).map(uidToObj) }));
+        const tileId = uidToObj(s.lastDiscard.uid).id;
+        if (evaluateWin(handIds, melds, tileId, { tsumo: false })) return true;
+      }
+    }
+    return false;
+  }
+
+  function replayOptionsForCall(state, waiter, pendingCall) {
+    if (!replayModel || !window.YihuangPolicy || typeof window.YihuangPolicy.replayOptions !== 'function') return [];
+    if (replayModelV2 && window.YihuangPolicyV2 && typeof window.YihuangPolicyV2.replayOptions === 'function') {
+      return window.YihuangPolicyV2.replayOptions(replayModelV2, replayModel, state, waiter, pendingCall);
+    }
+    return window.YihuangPolicy.replayOptions(replayModel, state, waiter, pendingCall);
+  }
+
+  // 检测当前回放帧下 replayViewSeat 是否存在碰 / 杠 / 荣和（含抢杠）鸣牌机会。
+  function buildReplayCallContext(record, stepIdx, state, seat) {
+    const step = record?.steps?.[stepIdx];
+    if (!step || state.phase === 'ROUND_END' || !window.YihuangMahjong) return null;
+    const { evaluateWin, tileName } = window.YihuangMahjong;
+    const p = state.players?.[seat];
+    if (!p || !Array.isArray(p.hand) || !p.hand.length) return null;
+
+    if (step.kind === 'discard' && step.lastDiscard && step.lastDiscard.seat !== seat) {
+      const fromSeat = step.lastDiscard.seat;
+      const tile = uidToObj(step.lastDiscard.uid);
+      const isChiihou = step.totalDiscards === 1 && fromSeat === (record.dealerSeat || 0);
+      const tempFuriten = isReplayTempFuriten(record, stepIdx, seat);
+      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, tile.id, { tsumo: false, chiihou: isChiihou });
+      const canCallMeld = Number.isFinite(step.wallRemain) && step.wallRemain > 0;
+      const same = p.hand.filter(t => t.id === tile.id).length;
+      const canPon = canCallMeld && same >= 2;
+      const canDaiminkan = canCallMeld && same >= 3;
+      if (!canRon && !canPon && !canDaiminkan) return null;
+      return {
+        mode: 'call',
+        title: `${tileName ? tileName(tile.id) : ''}鸣牌`,
+        tileId: tile.id,
+        waiter: { seat, canRon, canPon, canDaiminkan, chiOptions: [] },
+        pendingCall: { kind: 'discard', fromSeat, tile },
+        stateWithFuriten: Object.assign({}, state, {
+          players: state.players.map((pl, idx) => idx === seat ? Object.assign({}, pl, { tempFuriten }) : pl)
+        })
+      };
+    }
+
+    if (step.kind === 'kan' && step.seat !== seat && step.tileId !== null && step.tileId !== undefined) {
+      const actor = state.players?.[step.seat];
+      const addedMeld = actor?.melds?.find(m => m.kanType === 'kakan' && m.tiles?.[0]?.id === step.tileId);
+      if (!addedMeld) return null;
+      const tempFuriten = isReplayTempFuriten(record, stepIdx, seat);
+      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, step.tileId, { tsumo: false, chankan: true });
+      if (!canRon) return null;
+      return {
+        mode: 'chankan',
+        title: `抢杠 ${tileName ? tileName(step.tileId) : ''}`,
+        tileId: step.tileId,
+        waiter: { seat, canRon: true, canPon: false, canDaiminkan: false, chiOptions: [] },
+        pendingCall: { kind: 'chankan', fromSeat: step.seat, tile: uidToObj(addedMeld.tiles[addedMeld.tiles.length - 1].uid) },
+        stateWithFuriten: Object.assign({}, state, {
+          players: state.players.map((pl, idx) => idx === seat ? Object.assign({}, pl, { tempFuriten }) : pl)
+        })
+      };
+    }
+
+    return null;
+  }
+
+  function inferActualCallChoice(record, stepIdx, seat, mode, tileId) {
+    const next = record?.steps?.[stepIdx + 1];
+    if (!next) return null;
+    const viewName = record?.names?.[seat] || '';
+    if (mode === 'turn') {
+      if (next.kind === 'win' && next.seat === seat) return 'tsumo';
+      if (next.kind === 'kan' && next.seat === seat) {
+        const meld = next.players?.[seat]?.m?.find(m => m.t?.length === 4 && uidToObj(m.t[0]).id === next.tileId);
+        return (meld?.kt === 'kakan' ? 'kakan' : 'ankan') + ':' + next.tileId;
+      }
+      if (next.kind === 'discard' && next.seat === seat) return 'skip';
+      return null;
+    }
+    if (next.kind === 'win') {
+      if (next.seat === seat) return 'ron';
+      if (viewName && typeof next.label === 'string' && next.label.includes(viewName)) return 'ron';
+      return null;
+    }
+    if (next.kind === 'pon' && next.seat === seat) return 'pon';
+    if (next.kind === 'kan' && next.seat === seat && next.tileId === tileId) return 'kan';
+    if (next.kind === 'draw' || next.kind === 'draw_end' || next.kind === 'burn') return 'skip';
+    return null;
+  }
+
+  function formatCallActionLabel(action) {
+    if (action.type === 'pon') return '碰';
+    if (action.type === 'kan') return '杠';
+    if (action.type === 'ron') return '胡';
+    if (action.type === 'tsumo') return '自摸';
+    if (action.type === 'ankan') return '暗杠';
+    if (action.type === 'kakan') return '补杠';
+    return '跳过';
+  }
+
+  function callActionTileCount(action) {
+    if (action.type === 'pon') return 2;
+    if (action.type === 'kan' || action.type === 'kakan') return 3;
+    if (action.type === 'ankan') return 4;
+    if (action.type === 'ron' || action.type === 'tsumo') return 1;
+    return 0;
+  }
+
+  function renderReplayCallChips(title, items, actualKey, noteText) {
+    const bar = el.repCallWeights;
+    if (!bar || !items.length) return;
+    bar.textContent = '';
+
+    const bestProb = Math.max(...items.map(it => it.probability));
+    // 非跳过选项在前，跳过按钮放最右（符合雀魂 MAKA 视觉顺序）。
+    const ordered = items.slice().sort((a, b) => Number(a.isSkip) - Number(b.isSkip) || b.probability - a.probability);
+    for (const item of ordered) {
+      const chip = document.createElement('div');
+      const isBest = item.probability === bestProb && bestProb > 0;
+      const pctNum = Math.round(item.probability * 100);
+      chip.className = 'rep-call-chip'
+        + (item.isSkip ? ' is-skip' : '')
+        + (isBest ? ' is-best' : '')
+        + (item.shortCircuit ? ' is-fixed' : '');
+      chip.title = `${item.label} ${pctNum}%` + (actualKey && item.key === actualKey ? '（实际选择）' : '') + (noteText ? ` · ${noteText}` : '');
+      chip.setAttribute('aria-label', chip.title);
+
+      if (actualKey && item.key === actualKey) {
+        const picked = document.createElement('span');
+        picked.className = 'rep-call-picked';
+        picked.textContent = '我';
+        chip.appendChild(picked);
+      }
+
+      const inner = document.createElement('span');
+      inner.className = 'rep-call-inner';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'rep-call-lbl';
+      lbl.textContent = item.label;
+      inner.appendChild(lbl);
+
+      const pct = document.createElement('span');
+      pct.className = 'rep-call-pct';
+      pct.textContent = String(pctNum);
+      inner.appendChild(pct);
+
+      if (item.tileCount > 0 && Number.isInteger(item.tileId)) {
+        const tilesWrap = document.createElement('span');
+        tilesWrap.className = 'rep-call-tiles';
+        const src = tileSvgSrc(item.tileId);
+        for (let k = 0; k < item.tileCount; k++) {
+          const box = document.createElement('span');
+          box.className = 'rep-call-tile';
+          const img = document.createElement('img');
+          img.src = src;
+          img.alt = '';
+          box.appendChild(img);
+          tilesWrap.appendChild(box);
+        }
+        inner.appendChild(tilesWrap);
+      }
+
+      chip.appendChild(inner);
+      bar.appendChild(chip);
+    }
+
+    bar.title = noteText ? `${title} · ${noteText}` : `${title} · 金色为 AI 首选，橙色「我」为实际选择`;
+    bar.classList.remove('hidden');
+  }
+
+  function renderReplayCallWeights(state, step, turnOptions) {
+    if (!el.repCallWeights || !replayAdviceOn || !replayModel || !window.YihuangPolicy || state.phase === 'ROUND_END') return;
+
+    // 1. 自己回合内有自摸 / 暗杠 / 补杠可选时，显示对应权重与“跳过”合计权重。
+    if (Array.isArray(turnOptions) && turnOptions.length && state.currentSeat === replayViewSeat) {
+      const special = turnOptions.filter(o => o.action.type === 'tsumo' || o.action.type === 'ankan' || o.action.type === 'kakan');
+      if (special.length) {
+        const discardProb = turnOptions
+          .filter(o => o.action.type === 'discard')
+          .reduce((sum, o) => sum + o.probability, 0);
+        const hasShortCircuit = turnOptions.some(o => o.shortCircuit);
+        const items = special.map(o => ({
+          key: o.action.type === 'tsumo' ? 'tsumo' : `${o.action.type}:${o.action.tileId}`,
+          label: formatCallActionLabel(o.action),
+          probability: o.probability,
+          tileId: Number.isInteger(o.action.tileId) ? o.action.tileId : null,
+          tileCount: callActionTileCount(o.action),
+          isSkip: false,
+          shortCircuit: !!o.shortCircuit
+        }));
+        const explicitSkip = turnOptions.find(o => o.action.type === 'skip');
+        const skipProb = explicitSkip ? explicitSkip.probability : discardProb;
+        items.push({
+          key: 'skip',
+          label: '跳过',
+          probability: skipProb,
+          tileId: null,
+          tileCount: 0,
+          isSkip: true,
+          shortCircuit: hasShortCircuit
+        });
+        const actualKey = inferActualCallChoice(replayRecord, replayStepIdx, replayViewSeat, 'turn', null);
+        const note = hasShortCircuit ? 'V2 默认必和' : '';
+        renderReplayCallChips('回合选项', items, actualKey, note);
+      }
+      return;
+    }
+
+    // 2. 他人出牌 / 补杠后，检测当前视角可碰 / 直杠 / 荣和（含抢杠）并展示鸣牌 vs 跳过权重。
+    const ctx = buildReplayCallContext(replayRecord, replayStepIdx, state, replayViewSeat);
+    if (!ctx) return;
+    const opts = replayOptionsForCall(ctx.stateWithFuriten, ctx.waiter, ctx.pendingCall);
+    if (!opts.length) return;
+    const hasShortCircuit = opts.some(o => o.shortCircuit);
+    const items = opts.map(o => ({
+      key: o.action.type,
+      label: formatCallActionLabel(o.action),
+      probability: o.probability,
+      tileId: o.action.type === 'skip' ? null : ctx.tileId,
+      tileCount: callActionTileCount(o.action),
+      isSkip: o.action.type === 'skip',
+      shortCircuit: !!o.shortCircuit
+    }));
+    if (!items.some(it => it.key === 'skip')) {
+      items.push({ key: 'skip', label: '跳过', probability: 0, tileId: null, tileCount: 0, isSkip: true, shortCircuit: hasShortCircuit });
+    }
+    const actualKey = inferActualCallChoice(replayRecord, replayStepIdx, replayViewSeat, ctx.mode, ctx.tileId);
+    const note = hasShortCircuit ? 'V2 默认必和' : '';
+    renderReplayCallChips(ctx.title, items, actualKey, note);
   }
 
   function markReplayDiscards(handNodes, options, nextStep) {
@@ -7515,24 +8733,31 @@
   function renderReplayAdvice(state, step) {
     clearReplayChoices();
     if (el.replayAdvice) el.replayAdvice.classList.add('hidden');
-    if (!replayAdviceOn) return;
+    if (!replayAdviceOn || !replayModel || !window.YihuangPolicy || state.phase === 'ROUND_END') return;
     const seat = state.currentSeat;
     const rel = (seat - replayViewSeat + 4) % 4;
-    if (state.phase === 'ROUND_END' || !['draw', 'pon'].includes(step.kind) || (rel && !replayOpenHands) || !replayModel || !window.YihuangPolicy) {
+    if (['draw', 'pon'].includes(step.kind) && (!rel || replayOpenHands)) {
+      const options = optionsForStep(replayRecord, step, state);
+      const action = options[0]?.action;
+      if (action) {
+        const handNodes = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile');
+        if (rel === 0) {
+          markReplayDiscards(handNodes, options, replayRecord.steps[replayStepIdx + 1]);
+          renderReplayCallWeights(state, step, options);
+        }
+        if (action.type === 'discard' && rel !== 0) {
+          const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
+          if (handNodes[pos]) handNodes[pos].classList.add('is-ai-choice');
+        } else if (action.type === 'ankan' || action.type === 'kakan') {
+          state.players[seat].hand.forEach((t, idx) => {
+            if (t.id === action.tileId && handNodes[idx]) handNodes[idx].classList.add('is-ai-choice');
+          });
+        }
+      }
       return;
     }
-    const options = optionsForStep(replayRecord, step, state);
-    const action = options[0]?.action;
-    if (!action) return;
-    const handNodes = el.hands[rel].querySelectorAll('.hand-tile, .opp-open-tile');
-    if (rel === 0) markReplayDiscards(handNodes, options, replayRecord.steps[replayStepIdx + 1]);
-    if (action.type === 'discard' && rel !== 0) {
-      const pos = state.players[seat].hand.findIndex(t => t.uid === action.tileUid);
-      if (handNodes[pos]) handNodes[pos].classList.add('is-ai-choice');
-    } else if (action.type === 'ankan' || action.type === 'kakan') {
-      state.players[seat].hand.forEach((t, idx) => {
-        if (t.id === action.tileId && handNodes[idx]) handNodes[idx].classList.add('is-ai-choice');
-      });
+    if (step.kind === 'discard' || step.kind === 'kan') {
+      renderReplayCallWeights(state, step, null);
     }
   }
 
@@ -7546,7 +8771,7 @@
       currentSeat: step.currentSeat,
       mustDiscardAfterPon: step.kind === 'pon',
       phase: step.phase === 'ROUND_END' ? 'ROUND_END' : 'TURN',
-      lastDiscardInfo: step.lastDiscard ? { seat: step.lastDiscard.seat, tile: uidToObj(step.lastDiscard.uid) } : null,
+      lastDiscardInfo: step.lastDiscard ? { seat: step.lastDiscard.seat, tile: uidToObj(step.lastDiscard.uid), tsumogiri: !!step.lastDiscard.tsumogiri } : null,
       players: step.players.map((sp, s) => ({
         seat: s,
         name: names[s] || `玩家${s + 1}`,
@@ -7556,7 +8781,7 @@
         isHuman: false,
         hand: sp.h.map(uidToObj),
         handCount: sp.h.length,
-        discards: sp.d.map(([u, c]) => ({ tile: uidToObj(u), called: !!c })),
+        discards: sp.d.map(([u, c, tg]) => ({ tile: uidToObj(u), called: !!c, tsumogiri: !!tg })),
         melds: sp.m.map(m => ({
           kind: m.k,
           open: !!m.o,
@@ -7574,9 +8799,39 @@
   function renderReplayStep(idx) {
     if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
     const maxIdx = replayRecord.steps.length - 1;
+    const prevIdx = lastReplayRenderedStep;
     replayStepIdx = Math.max(0, Math.min(maxIdx, idx));
     const step = replayRecord.steps[replayStepIdx];
     const fakeState = buildReplayState(replayRecord, step);
+    const isSeqDiscard = replayAnim && prevIdx >= 0 && replayStepIdx === prevIdx + 1 && step.kind === 'discard' && !!fakeState.lastDiscardInfo;
+
+    // 顺序播放到出牌步时，先记录当前手牌中那张牌的精确坐标，供出牌飞行动画使用
+    pendingDiscardOrigin = null;
+    if (isSeqDiscard && el.fxLayer) {
+      const dSeat = fakeState.lastDiscardInfo.seat;
+      const dUid = fakeState.lastDiscardInfo.tile.uid;
+      const dRel = (dSeat - replayViewSeat + 4) % 4;
+      const selector = dRel === 0
+        ? `#hand0 .hand-tile[data-tile-uid="${dUid}"]`
+        : `#hand${dRel} .opp-open-tile[data-tile-uid="${dUid}"]`;
+      const srcEl = el.mahjongTable ? el.mahjongTable.querySelector(selector) : null;
+      if (srcEl) {
+        const fxRect = el.fxLayer.getBoundingClientRect();
+        const sr = rectInStage(srcEl.getBoundingClientRect(), fxRect);
+        pendingDiscardOrigin = {
+          tileUid: dUid,
+          x: sr.left + sr.width / 2,
+          y: sr.top + sr.height / 2,
+          width: sr.width,
+          height: sr.height,
+          stageW: sr.stageW,
+          stageH: sr.stageH
+        };
+      }
+    } else {
+      finishAllDiscardAnims(true);
+    }
+
     renderConsoleAndBadges(fakeState);
     // 回放中底部手牌不可点击出牌
     renderOwnHand(Object.assign({}, fakeState, { auto: true }));
@@ -7601,10 +8856,16 @@
       renderRiver(el.rivers[rel], p.discards || [], rel, latestDiscardUid);
     }
 
+    if (isSeqDiscard) {
+      startDiscardAnim(fakeState, fakeState.lastDiscardInfo);
+    }
+    lastReplayRenderedStep = replayStepIdx;
+
     const ronSet = (replayRonHint && fakeState.phase !== 'ROUND_END')
       ? computeAllTenpaiWaitIds(fakeState.players)
       : new Set();
     applyReplayRonDangerTint(ronSet);
+    syncTable3D(fakeState, { openHands: !!replayOpenHands, ronDangerIds: ronSet, isReplay: true });
 
     renderReplayTenpaiBoxes(fakeState);
     renderReplayAdvice(fakeState, step);
@@ -7622,12 +8883,14 @@
     }
     if (el.replayStepText) el.replayStepText.textContent = `${replayStepIdx}/${maxIdx}`;
     if (el.replayJunBadge) el.replayJunBadge.textContent = `${getStepJun(step)}巡`;
-    el.btnRepPrevRound.disabled = replayRoundIdx === 0;
-    el.btnRepNextRound.disabled = replayRoundIdx === replayMatch.rounds.length - 1;
-    el.btnRepPrevJun.disabled = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, -1) < 0;
-    el.btnRepNextJun.disabled = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, 1) < 0;
-    el.btnRepPrev.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, -1) < 0;
-    el.btnRepNext.disabled = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, 1) < 0;
+    const totalRounds = replayMatch.rounds.length;
+    const totalSteps = replayMatch.rounds.reduce((sum, r) => sum + ((r && Array.isArray(r.steps)) ? r.steps.length : 0), 0);
+    el.btnRepPrevRound.disabled = totalRounds <= 1;
+    el.btnRepNextRound.disabled = totalRounds <= 1;
+    el.btnRepPrevJun.disabled = totalSteps <= 1;
+    el.btnRepNextJun.disabled = totalSteps <= 1;
+    el.btnRepPrev.disabled = totalSteps <= 1;
+    el.btnRepNext.disabled = totalSteps <= 1;
     syncReplayControlsUI();
     if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
       renderWallOverlay(replayRecord, step);
@@ -7640,22 +8903,51 @@
     stopReplayPlayback();
     replayRoundIdx = clamped;
     replayRecord = replayMatch.rounds[clamped];
+    lastReplayRenderedStep = -1;
     resetTableAnimState();
     renderReplayStep(stepIdx);
   }
 
   function jumpReplayJun(delta) {
+    if (!replayMatch || !Array.isArray(replayMatch.rounds) || !replayMatch.rounds.length) return;
     if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
     stopReplayPlayback();
     const targetIdx = findAdjacentViewTurn(replayRecord.steps, replayStepIdx, replayViewSeat, delta);
-    if (targetIdx >= 0) renderReplayStep(targetIdx);
+    if (targetIdx >= 0) {
+      renderReplayStep(targetIdx);
+      return;
+    }
+    const total = replayMatch.rounds.length;
+    if (total <= 1) {
+      const fallback = delta < 0 ? findLastViewTurn(replayRecord.steps, replayViewSeat) : findFirstViewTurn(replayRecord.steps, replayViewSeat);
+      if (fallback !== replayStepIdx) renderReplayStep(fallback);
+      return;
+    }
+    const nextRoundIdx = (replayRoundIdx + (delta > 0 ? 1 : -1) + total) % total;
+    const targetSteps = (replayMatch.rounds[nextRoundIdx] && replayMatch.rounds[nextRoundIdx].steps) || [];
+    const targetStep = delta < 0 ? findLastViewTurn(targetSteps, replayViewSeat) : findFirstViewTurn(targetSteps, replayViewSeat);
+    selectReplayRound(nextRoundIdx, targetStep);
   }
 
   function stepReplayUnit(delta) {
+    if (!replayMatch || !Array.isArray(replayMatch.rounds) || !replayMatch.rounds.length) return;
     if (!replayRecord || !Array.isArray(replayRecord.steps) || !replayRecord.steps.length) return;
     stopReplayPlayback();
     const targetIdx = findAdjacentUnitStep(replayRecord.steps, replayStepIdx, delta);
-    if (targetIdx >= 0) renderReplayStep(targetIdx);
+    if (targetIdx >= 0) {
+      renderReplayStep(targetIdx);
+      return;
+    }
+    const total = replayMatch.rounds.length;
+    if (total <= 1) {
+      const fallback = delta < 0 ? Math.max(0, replayRecord.steps.length - 1) : 0;
+      if (fallback !== replayStepIdx) renderReplayStep(fallback);
+      return;
+    }
+    const nextRoundIdx = (replayRoundIdx + (delta > 0 ? 1 : -1) + total) % total;
+    const targetSteps = (replayMatch.rounds[nextRoundIdx] && replayMatch.rounds[nextRoundIdx].steps) || [];
+    const targetStep = delta < 0 ? Math.max(0, targetSteps.length - 1) : 0;
+    selectReplayRound(nextRoundIdx, targetStep);
   }
 
   function startReplayPlayback() {
@@ -7693,6 +8985,7 @@
     replayRoundIdx = Math.max(0, Math.min(match.rounds.length - 1, roundIdx || 0));
     replayRecord = match.rounds[replayRoundIdx];
     replayStepIdx = 0;
+    lastReplayRenderedStep = -1;
     replayViewSeat = 0;
     replayToolbarOn = true;
 
@@ -7874,8 +9167,16 @@
   el.repRatings.addEventListener('click', () => showToast(el.repRatings.title, 3000));
   el.btnRepPrevDiff.addEventListener('click', () => jumpReplayDifference(-1));
   el.btnRepNextDiff.addEventListener('click', () => jumpReplayDifference(1));
-  if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => selectReplayRound(replayRoundIdx - 1));
-  if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => selectReplayRound(replayRoundIdx + 1));
+  if (el.btnRepPrevRound) el.btnRepPrevRound.addEventListener('click', () => {
+    if (!replayMatch || !Array.isArray(replayMatch.rounds) || replayMatch.rounds.length <= 1) return;
+    const total = replayMatch.rounds.length;
+    selectReplayRound((replayRoundIdx - 1 + total) % total);
+  });
+  if (el.btnRepNextRound) el.btnRepNextRound.addEventListener('click', () => {
+    if (!replayMatch || !Array.isArray(replayMatch.rounds) || replayMatch.rounds.length <= 1) return;
+    const total = replayMatch.rounds.length;
+    selectReplayRound((replayRoundIdx + 1) % total);
+  });
   if (el.btnRepRoundSelect) el.btnRepRoundSelect.addEventListener('click', e => { e.stopPropagation(); toggleRepRoundMenu(); });
   if (el.btnRepJunSelect) el.btnRepJunSelect.addEventListener('click', e => { e.stopPropagation(); toggleRepJunMenu(); });
   if (el.btnRepPrevJun) el.btnRepPrevJun.addEventListener('click', () => jumpReplayJun(-1));
@@ -7929,13 +9230,953 @@
     enterLandscapeFullscreen
   };
 
+  /* ------------------------ 账号登录 / 注册与云端同步 ------------------------ */
+
+  const authEl = {
+    modal: document.getElementById('authModal'),
+    tabLogin: document.getElementById('tabAuthLogin'),
+    tabRegister: document.getElementById('tabAuthRegister'),
+    loginPane: document.getElementById('authLoginPane'),
+    registerPane: document.getElementById('authRegisterPane'),
+    username: document.getElementById('authUsernameInput'),
+    password: document.getElementById('authPasswordInput'),
+    autoLogin: document.getElementById('authAutoLogin'),
+    submit: document.getElementById('btnAuthSubmit'),
+    error: document.getElementById('authErrorMsg'),
+    regNick: document.getElementById('authRegNickInput'),
+    regPassword: document.getElementById('authRegPasswordInput'),
+    regAutoLogin: document.getElementById('authRegAutoLogin'),
+    regSubmit: document.getElementById('btnAuthRegisterSubmit'),
+    regError: document.getElementById('authRegErrorMsg'),
+    regAvatarPreviewBtn: document.getElementById('authAvatarPreviewBtn'),
+    regAvatarPreviewImg: document.getElementById('authAvatarPreviewImg'),
+    regAvatarGrid: document.getElementById('authAvatarPresetGrid'),
+    regUploadBtn: document.getElementById('btnAuthUploadAvatar'),
+    regAvatarInput: document.getElementById('authAvatarFileInput'),
+    profileStrip: document.getElementById('profileAccountStrip'),
+    profileAccName: document.getElementById('profileAccountName'),
+    profileLogout: document.getElementById('btnProfileLogout')
+  };
+
+  let authRegAvatar = './img/avatars/av1.svg';
+
+  function renderAuthPresetAvatars() {
+    if (!authEl.regAvatarGrid) return;
+    authEl.regAvatarGrid.innerHTML = '';
+    for (const {src, image, label} of PRESET_AVATARS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'auth-avatar-preset' + (authRegAvatar === src ? ' active' : '');
+      const img = document.createElement('img');
+      img.src = image;
+      img.alt = label;
+      btn.title = label;
+      btn.appendChild(img);
+      btn.addEventListener('click', () => {
+        authRegAvatar = src;
+        if (authEl.regAvatarPreviewImg) authEl.regAvatarPreviewImg.src = image;
+        authEl.regAvatarGrid.querySelectorAll('.auth-avatar-preset').forEach(n => n.classList.remove('active'));
+        btn.classList.add('active');
+      });
+      authEl.regAvatarGrid.appendChild(btn);
+    }
+  }
+
+  function handleAuthAvatarUpload(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('请选择图片文件');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - minSide) / 2, (img.height - minSide) / 2, minSide, minSide, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        authRegAvatar = dataUrl;
+        if (authEl.regAvatarPreviewImg) authEl.regAvatarPreviewImg.src = dataUrl;
+        if (authEl.regAvatarGrid) {
+          authEl.regAvatarGrid.querySelectorAll('.auth-avatar-preset').forEach(n => n.classList.remove('active'));
+        }
+      };
+      img.onerror = () => showToast('图片读取失败');
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function authHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    if (authToken) h.Authorization = `Bearer ${authToken}`;
+    return h;
+  }
+
+  function showAuthMsg(elNode, msg) {
+    if (!elNode) return;
+    if (!msg) {
+      elNode.classList.add('hidden');
+      elNode.textContent = '';
+    } else {
+      elNode.textContent = msg;
+      elNode.classList.remove('hidden');
+    }
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode === 'register' ? 'register' : 'login';
+    if (authEl.tabLogin) authEl.tabLogin.classList.toggle('active', authMode === 'login');
+    if (authEl.tabRegister) authEl.tabRegister.classList.toggle('active', authMode === 'register');
+    if (authEl.loginPane) authEl.loginPane.classList.toggle('hidden', authMode !== 'login');
+    if (authEl.registerPane) authEl.registerPane.classList.toggle('hidden', authMode !== 'register');
+    showAuthMsg(authEl.error, '');
+    showAuthMsg(authEl.regError, '');
+  }
+
+  function openAuthModal(mode = 'login') {
+    setAuthMode(mode);
+    if (authEl.modal) authEl.modal.classList.remove('hidden');
+  }
+
+  function closeAuthModal() {
+    if (authEl.modal) authEl.modal.classList.add('hidden');
+  }
+
+  function syncAccountUI() {
+    const loggedIn = !!(authToken && currentAuthUser);
+    if (authEl.profileStrip) authEl.profileStrip.classList.toggle('hidden', !loggedIn);
+    if (loggedIn && authEl.profileAccName) {
+      authEl.profileAccName.textContent = `@${currentAuthUser.username}`;
+    }
+  }
+
+  function persistAuthToken(token, autoLogin) {
+    authToken = token || '';
+    authAutoLoginPref = !!autoLogin;
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      if (authToken) {
+        if (autoLogin) localStorage.setItem(AUTH_TOKEN_KEY, authToken);
+        else sessionStorage.setItem(AUTH_TOKEN_KEY, authToken);
+      }
+    } catch (_) {}
+  }
+
+  function applyAuthUser(user, token, autoLogin = authAutoLoginPref) {
+    currentAuthUser = user || null;
+    if (token !== undefined) persistAuthToken(token, autoLogin);
+    onlineClientId = currentAuthUser && currentAuthUser.userId ? currentAuthUser.userId : guestClientId;
+    if (currentAuthUser) {
+      if (currentAuthUser.name) profile.nickname = currentAuthUser.name;
+      if (currentAuthUser.avatar) profile.avatar = currentAuthUser.avatar;
+      saveProfileToStorage();
+      applyProfileToUI();
+      if (el.profileNickInput) el.profileNickInput.value = profile.nickname;
+      if (el.profilePreviewImg) el.profilePreviewImg.src = resolveAvatarUrl(profile.avatar);
+      closeAuthModal();
+    }
+    syncAccountUI();
+  }
+
+  async function syncCloudProfile() {
+    if (!authToken || !currentAuthUser) return;
+    try {
+      const resp = await fetch(apiUrl('/api/auth/profile'), {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ name: profile.nickname, avatar: profile.avatar })
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.user) {
+        currentAuthUser = data.user;
+        if (data.user.avatar) {
+          profile.avatar = data.user.avatar;
+          saveProfileToStorage();
+          applyProfileToUI();
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function syncCloudReplayUpload(matchObj) {
+    if (!authToken || !currentAuthUser || !matchObj) return;
+    try {
+      await fetch(apiUrl('/api/user/replays'), {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ match: matchObj })
+      });
+    } catch (_) {}
+  }
+
+  async function syncCloudReplaysMerge() {
+    if (!authToken || !currentAuthUser) return;
+    try {
+      const resp = await fetch(apiUrl('/api/user/replays'), {
+        headers: authHeaders(),
+        cache: 'no-store'
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const remoteList = Array.isArray(data && data.replays) ? data.replays : [];
+      if (!remoteList.length) return;
+      await replayHydrated;
+      const localList = loadMatchesFromStorage();
+      const byId = new Map();
+      for (const m of localList) if (m && m.id) byId.set(m.id, m);
+      let added = 0;
+      for (const rm of remoteList) {
+        if (rm && rm.id && Array.isArray(rm.rounds) && rm.rounds.length) {
+          const local = byId.get(rm.id);
+          const rounds = mergeRounds(rm.rounds, local?.rounds || []);
+          if (local && rounds.length === local.rounds.length) continue;
+          byId.set(rm.id, {...rm, rounds});
+          added++;
+        }
+      }
+      if (added > 0) {
+        const merged = Array.from(byId.values()).sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+        saveMatchesToStorage(merged);
+      }
+    } catch (_) {}
+  }
+
+  async function submitLoginForm() {
+    if (!authEl.username || !authEl.password || !authEl.submit) return;
+    const username = authEl.username.value.trim();
+    const password = authEl.password.value;
+    const autoLogin = !!(authEl.autoLogin ? authEl.autoLogin.checked : true);
+    if (!username || !password) {
+      showAuthMsg(authEl.error, '请输入账号名和密码');
+      return;
+    }
+    showAuthMsg(authEl.error, '');
+    authEl.submit.disabled = true;
+    try {
+      const resp = await fetch(apiUrl('/api/auth/login'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, guestClientId })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.token || !data.user) {
+        showAuthMsg(authEl.error, data.error || '账号名或密码错误');
+        return;
+      }
+      authEl.password.value = '';
+      applyAuthUser(data.user, data.token, autoLogin);
+      showToast(`欢迎回来，${data.user.name}`);
+      syncCloudReplaysMerge();
+      for (const m of loadMatchesFromStorage().slice(0, 3)) syncCloudReplayUpload(m);
+    } catch (_) {
+      showAuthMsg(authEl.error, '网络异常，请检查服务器连接');
+    } finally {
+      authEl.submit.disabled = false;
+    }
+  }
+
+  async function submitRegisterForm() {
+    if (!authEl.regNick || !authEl.regPassword || !authEl.regSubmit) return;
+    const nick = authEl.regNick.value.trim();
+    const password = authEl.regPassword.value;
+    const autoLogin = !!(authEl.regAutoLogin ? authEl.regAutoLogin.checked : true);
+    if (!nick || nick.length < 2) {
+      showAuthMsg(authEl.regError, '昵称至少 2 位字符');
+      return;
+    }
+    if (!password || password.length < 6) {
+      showAuthMsg(authEl.regError, '密码至少 6 位字符');
+      return;
+    }
+    showAuthMsg(authEl.regError, '');
+    authEl.regSubmit.disabled = true;
+    try {
+      const resp = await fetch(apiUrl('/api/auth/register'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: nick,
+          password,
+          name: nick,
+          avatar: authRegAvatar,
+          guestClientId
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.token || !data.user) {
+        showAuthMsg(authEl.regError, data.error || '注册失败，请更换昵称重试');
+        return;
+      }
+      authEl.regPassword.value = '';
+      applyAuthUser(data.user, data.token, autoLogin);
+      showToast(`注册成功，欢迎 ${data.user.name}`);
+      for (const m of loadMatchesFromStorage().slice(0, 3)) syncCloudReplayUpload(m);
+    } catch (_) {
+      showAuthMsg(authEl.regError, '网络异常，请检查服务器连接');
+    } finally {
+      authEl.regSubmit.disabled = false;
+    }
+  }
+
+  async function restoreAuthSession() {
+    if (!authToken) {
+      syncAccountUI();
+      openAuthModal('login');
+      return;
+    }
+    try {
+      const resp = await fetch(apiUrl('/api/auth/me'), {
+        headers: authHeaders(),
+        cache: 'no-store'
+      });
+      if (!resp.ok) {
+        if (resp.status === 401) {
+          applyAuthUser(null, '', false);
+          openAuthModal('login');
+        }
+        return;
+      }
+      const data = await resp.json();
+      if (data && data.user) {
+        applyAuthUser(data.user, authToken, authAutoLoginPref);
+        syncCloudReplaysMerge();
+      } else {
+        openAuthModal('login');
+      }
+    } catch (_) {
+      syncAccountUI();
+    }
+  }
+
+  renderAuthPresetAvatars();
+  if (authEl.tabLogin) authEl.tabLogin.addEventListener('click', () => setAuthMode('login'));
+  if (authEl.tabRegister) authEl.tabRegister.addEventListener('click', () => setAuthMode('register'));
+  if (authEl.submit) authEl.submit.addEventListener('click', submitLoginForm);
+  if (authEl.regSubmit) authEl.regSubmit.addEventListener('click', submitRegisterForm);
+  if (authEl.password) authEl.password.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitLoginForm(); } });
+  if (authEl.regPassword) authEl.regPassword.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitRegisterForm(); } });
+  if (authEl.regAvatarPreviewBtn && authEl.regAvatarInput) authEl.regAvatarPreviewBtn.addEventListener('click', () => authEl.regAvatarInput.click());
+  if (authEl.regUploadBtn && authEl.regAvatarInput) authEl.regUploadBtn.addEventListener('click', () => authEl.regAvatarInput.click());
+  if (authEl.regAvatarInput) {
+    authEl.regAvatarInput.addEventListener('change', e => {
+      if (e.target.files && e.target.files[0]) handleAuthAvatarUpload(e.target.files[0]);
+      e.target.value = '';
+    });
+  }
+  if (authEl.profileLogout) {
+    authEl.profileLogout.addEventListener('click', () => {
+      if (el.profileModal) el.profileModal.classList.add('hidden');
+      applyAuthUser(null, '', false);
+      showToast('已退出登录');
+      openAuthModal('login');
+    });
+  }
+
+  /* ------------------------ 局内精简设置同步 ------------------------ */
+  const ingameSetEl = {
+    discardGroup: document.getElementById('ingameDiscardModeGroup'),
+    bgmRange: document.getElementById('ingameBgmVolRange'),
+    bgmVal: document.getElementById('ingameBgmVolVal'),
+    sfxRange: document.getElementById('ingameSfxVolRange'),
+    sfxVal: document.getElementById('ingameSfxVolVal'),
+    bgmToggle: document.getElementById('ingameBgmToggle'),
+    sfxToggle: document.getElementById('ingameSfxToggle'),
+    ttsToggle: document.getElementById('ingameTtsToggle'),
+    voiceToggle: document.getElementById('ingameVoiceToggle')
+  };
+
+  function syncInGameSettingsUI() {
+    if (ingameSetEl.discardGroup) {
+      ingameSetEl.discardGroup.querySelectorAll('.mat-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === profile.discardMode);
+      });
+    }
+    const bv = Math.min(100, Math.max(0, Math.round(Number(profile.bgmVolume ?? 70))));
+    const sv = Math.min(100, Math.max(0, Math.round(Number(profile.sfxVolume ?? 85))));
+    if (ingameSetEl.bgmRange) { ingameSetEl.bgmRange.value = String(bv); paintVolume(ingameSetEl.bgmRange); }
+    if (ingameSetEl.bgmVal) ingameSetEl.bgmVal.textContent = `${bv}%`;
+    if (ingameSetEl.sfxRange) { ingameSetEl.sfxRange.value = String(sv); paintVolume(ingameSetEl.sfxRange); }
+    if (ingameSetEl.sfxVal) ingameSetEl.sfxVal.textContent = `${sv}%`;
+    if (ingameSetEl.bgmToggle) ingameSetEl.bgmToggle.checked = !!profile.bgmEnabled;
+    if (ingameSetEl.sfxToggle) ingameSetEl.sfxToggle.checked = !!profile.sfxEnabled;
+    if (ingameSetEl.ttsToggle) ingameSetEl.ttsToggle.checked = !!profile.ttsEnabled;
+    if (ingameSetEl.voiceToggle) ingameSetEl.voiceToggle.checked = profile.voicePlaybackEnabled !== false;
+  }
+
+  if (ingameSetEl.discardGroup) {
+    ingameSetEl.discardGroup.querySelectorAll('.mat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        profile.discardMode = btn.dataset.mode === 'double' ? 'double' : 'single';
+        saveProfileToStorage();
+        syncInGameSettingsUI();
+      });
+    });
+  }
+  if (ingameSetEl.bgmRange) {
+    ingameSetEl.bgmRange.addEventListener('input', () => {
+      const v = Math.min(100, Math.max(0, Math.round(Number(ingameSetEl.bgmRange.value) || 0)));
+      profile.bgmVolume = v;
+      if (ingameSetEl.bgmVal) ingameSetEl.bgmVal.textContent = `${v}%`;
+      if (AudioAPI && typeof AudioAPI.setBgmVolume === 'function') AudioAPI.setBgmVolume(v / 100);
+      saveProfileToStorage();
+    });
+  }
+  if (ingameSetEl.sfxRange) {
+    ingameSetEl.sfxRange.addEventListener('input', () => {
+      const v = Math.min(100, Math.max(0, Math.round(Number(ingameSetEl.sfxRange.value) || 0)));
+      profile.sfxVolume = v;
+      if (ingameSetEl.sfxVal) ingameSetEl.sfxVal.textContent = `${v}%`;
+      if (AudioAPI && typeof AudioAPI.setSfxVolume === 'function') AudioAPI.setSfxVolume(v / 100);
+      playSfxPreview();
+      saveProfileToStorage();
+    });
+  }
+  if (ingameSetEl.bgmToggle) {
+    ingameSetEl.bgmToggle.addEventListener('change', () => {
+      profile.bgmEnabled = !!ingameSetEl.bgmToggle.checked;
+      saveProfileToStorage();
+      applyProfileToUI();
+    });
+  }
+  if (ingameSetEl.sfxToggle) {
+    ingameSetEl.sfxToggle.addEventListener('change', () => {
+      profile.sfxEnabled = !!ingameSetEl.sfxToggle.checked;
+      saveProfileToStorage();
+      applyProfileToUI();
+    });
+  }
+  if (ingameSetEl.ttsToggle) {
+    ingameSetEl.ttsToggle.addEventListener('change', () => {
+      profile.ttsEnabled = !!ingameSetEl.ttsToggle.checked;
+      saveProfileToStorage();
+    });
+  }
+  if (ingameSetEl.voiceToggle) {
+    ingameSetEl.voiceToggle.addEventListener('change', () => {
+      profile.voicePlaybackEnabled = !!ingameSetEl.voiceToggle.checked;
+      if (el.profileVoiceToggle) el.profileVoiceToggle.checked = profile.voicePlaybackEnabled;
+      saveProfileToStorage();
+      syncVoiceButtons();
+      if (typeof syncAllRemoteAudio === 'function') syncAllRemoteAudio('toggle');
+    });
+  }
+
+  /* ------------------------ 精简版规则 SVG 牌例 ------------------------ */
+  let rulesExamplesRendered = false;
+  function renderRulesExamples() {
+    const grid = document.getElementById('rulesHandsGrid');
+    if (!grid || rulesExamplesRendered) return;
+    rulesExamplesRendered = true;
+    const RULES_EXAMPLES = [
+      {
+        name: '平胡', pts: '2 分',
+        desc: '4 组顺子/刻子 + 1 对将',
+        hand: ['Man1','Man2','Man3','Pin4','Pin5','Pin6','Sou7','Sou8','Sou9','Ton','Ton','Ton','Nan','Nan']
+      },
+      {
+        name: '十三烂', pts: '3 分',
+        desc: '门清无碰杠，字牌不重，同花色至少隔 2 张（如 1-4-7）',
+        hand: ['Man1','Man4','Man7','Pin2','Pin5','Pin8','Sou3','Sou6','Sou9','Ton','Nan','Shaa','Pei','Chun']
+      },
+      {
+        name: '清一色（假胡）', pts: '4 分',
+        desc: '全为同一花色即可（允许碰杠，不要求顺刻成型）',
+        melds: [['Man3','Man3','Man3'],['Man7','Man7','Man7']],
+        hand: ['Man1','Man1','Man2','Man4','Man6','Man8','Man9','Man9']
+      },
+      {
+        name: '七星十三烂', pts: '5 分',
+        desc: '十三烂且凑齐全部 7 张字牌',
+        hand: ['Man1','Man4','Man7','Pin2','Pin6','Sou3','Sou9','Ton','Nan','Shaa','Pei','Haku','Hatsu','Chun']
+      },
+      {
+        name: '对对（碰碰胡）', pts: '5 分',
+        desc: '4 组刻子/杠 + 1 对将',
+        melds: [['Man1','Man1','Man1'],['Pin3','Pin3','Pin3']],
+        hand: ['Sou5','Sou5','Sou5','Hatsu','Hatsu','Hatsu','Ton','Ton']
+      },
+      {
+        name: '七对', pts: '6 分',
+        desc: '门清无碰杠，7 个对子',
+        hand: ['Man1','Man1','Man3','Man3','Pin5','Pin5','Pin8','Pin8','Sou2','Sou2','Sou6','Sou6','Chun','Chun']
+      },
+      {
+        name: '清一色真胡', pts: '7 分',
+        desc: '同一花色 + 凑成 4 组顺子/刻子 + 1 对将',
+        melds: [['Man2','Man2','Man2']],
+        hand: ['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9','Man5','Man5']
+      },
+      {
+        name: '清一色大碰碰', pts: '9 分',
+        desc: '同一花色 + 4 组刻子/杠 + 1 对将',
+        melds: [['Man1','Man1','Man1'],['Man3','Man3','Man3']],
+        hand: ['Man5','Man5','Man5','Man7','Man7','Man7','Man9','Man9']
+      },
+      {
+        name: '豪七', pts: '10 分',
+        desc: '门清七对，且含至少 1 组 4 张相同牌',
+        hand: ['Man1','Man1','Man1','Man1','Pin3','Pin3','Pin5','Pin5','Sou7','Sou7','Sou9','Sou9','Pei','Pei']
+      },
+      {
+        name: '字一色', pts: '11 分',
+        desc: '全是字牌即可（可假胡，可与对对/七对/豪七叠加）',
+        melds: [['Ton','Ton','Ton'],['Nan','Nan','Nan']],
+        hand: ['Shaa','Shaa','Shaa','Pei','Haku','Hatsu','Hatsu','Chun']
+      },
+      {
+        name: '天胡', pts: '每家 10',
+        desc: '庄家起手 14 张直接自摸（只算天胡，共 +30 分）',
+        scene: '起手即胡 · 庄家自摸'
+      },
+      {
+        name: '地和', pts: '庄10 闲5',
+        desc: '闲家胡庄家打出的第 1 张牌（只算地和，共 +20 分）',
+        scene: '首打荣和 · 仅限闲家'
+      }
+    ];
+    const mkTile = code => {
+      const s = document.createElement('span');
+      s.className = 'rule-mini-tile';
+      const img = document.createElement('img');
+      img.src = `./img/tiles/${code}.svg`;
+      img.alt = '';
+      img.loading = 'lazy';
+      s.appendChild(img);
+      return s;
+    };
+    grid.innerHTML = '';
+    for (const item of RULES_EXAMPLES) {
+      const card = document.createElement('div');
+      card.className = 'rule-hand-card';
+      const head = document.createElement('div');
+      head.className = 'rule-hand-head';
+      const nm = document.createElement('span');
+      nm.className = 'rule-hand-name';
+      nm.textContent = item.name;
+      const pts = document.createElement('span');
+      pts.className = 'rule-hand-pts';
+      pts.textContent = item.pts;
+      head.append(nm, pts);
+      const desc = document.createElement('div');
+      desc.className = 'rule-hand-desc';
+      desc.textContent = item.desc;
+      card.append(head, desc);
+
+      const row = document.createElement('div');
+      row.className = 'rule-hand-tiles';
+      if (item.scene) {
+        const badge = document.createElement('span');
+        badge.className = 'rule-scene-badge';
+        badge.textContent = item.scene;
+        row.appendChild(badge);
+      } else {
+        if (item.melds) {
+          for (const g of item.melds) {
+            const box = document.createElement('span');
+            box.className = 'rule-meld-group';
+            const tag = document.createElement('span');
+            tag.className = 'rule-meld-tag';
+            tag.textContent = '碰';
+            box.appendChild(tag);
+            for (const c of g) box.appendChild(mkTile(c));
+            row.appendChild(box);
+          }
+        }
+        for (const c of item.hand) row.appendChild(mkTile(c));
+      }
+      card.appendChild(row);
+      grid.appendChild(card);
+    }
+  }
+
+  /* ------------------------ 个人中心 Tab / 密码 / 桌布重置 / 个人战绩 ------------------------ */
+  const profileTabButtons = Array.from(document.querySelectorAll('.profile-tab[data-profile-tab]'));
+  const profileTabPanes = {
+    account: document.getElementById('profileTabAccount'),
+    mat: document.getElementById('profileTabMat'),
+    audio: document.getElementById('profileTabAudio'),
+    stats: document.getElementById('profileTabStats')
+  };
+  const editProfile = document.getElementById('profileEdit');
+  const editPassword = document.getElementById('profilePassword');
+  function updateProfileSummary() {
+    document.getElementById('profileSummaryAvatar').src = el.profilePreviewImg.src;
+    document.getElementById('profileSummaryName').textContent = el.profileNickInput.value.trim() || '雀士';
+  }
+  function toggleProfileSection(button, open) {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    button.setAttribute('aria-expanded', String(open));
+    panel.classList.toggle('hidden', !open);
+    if (button === editProfile) {
+      button.textContent = open ? '收起' : '编辑资料';
+      updateProfileSummary();
+    } else if (!open) {
+      panel.querySelectorAll('input').forEach(input => { input.value = ''; });
+      showPwdMsg('');
+    }
+  }
+  function resetProfileSections() {
+    toggleProfileSection(editProfile, false);
+    toggleProfileSection(editPassword, false);
+  }
+  for (const button of [editProfile, editPassword]) {
+    button.addEventListener('click', () => {
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      toggleProfileSection(button === editProfile ? editPassword : editProfile, false);
+      toggleProfileSection(button, open);
+      if (open) document.getElementById(button.getAttribute('aria-controls')).scrollIntoView({block:'nearest'});
+    });
+  }
+  el.profileNickInput.addEventListener('input', updateProfileSummary);
+  el.profilePreviewImg.addEventListener('load', () => {
+    document.getElementById('profileSummaryAvatar').src = el.profilePreviewImg.src;
+  });
+  function setProfileTab(tabName) {
+    const active = profileTabPanes[tabName] ? tabName : 'account';
+    for (const btn of profileTabButtons) {
+      const on = btn.dataset.profileTab === active;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    }
+    for (const [k, pane] of Object.entries(profileTabPanes)) {
+      if (pane) pane.classList.toggle('hidden', k !== active);
+    }
+    el.btnSaveProfile.textContent = active === 'account' ? '完成' : '保存设置';
+    profileTabPanes[active].parentElement.scrollTop = 0;
+    if (active === 'stats') loadProfileStats();
+  }
+  for (const btn of profileTabButtons) {
+    btn.addEventListener('click', () => setProfileTab(btn.dataset.profileTab));
+  }
+
+  const btnResetMatDefault = document.getElementById('btnResetMatDefault');
+  if (btnResetMatDefault) {
+    btnResetMatDefault.addEventListener('click', () => {
+      draftProfile.matStyle = 'indigo';
+      draftProfile.matFit = 'cover';
+      draftProfile.matPos = 'center';
+      draftProfile.matDim = 18;
+      draftProfile.matBlur = 0;
+      draftCustomMat = null;
+      syncMatSwatches();
+      showToast('已恢复默认桌布，点击保存设置生效');
+    });
+  }
+
+  const pwdEl = {
+    oldInput: document.getElementById('oldPasswordInput'),
+    newInput: document.getElementById('newPasswordInput'),
+    confirmInput: document.getElementById('confirmPasswordInput'),
+    err: document.getElementById('pwdErrorMsg'),
+    btn: document.getElementById('btnChangePassword')
+  };
+  function showPwdMsg(text) {
+    if (!pwdEl.err) return;
+    pwdEl.err.textContent = text || '';
+    pwdEl.err.classList.toggle('hidden', !text);
+  }
+  if (pwdEl.btn) {
+    pwdEl.btn.addEventListener('click', async () => {
+      if (!authToken) {
+        showPwdMsg('请先登录账号');
+        return;
+      }
+      const oldPassword = pwdEl.oldInput ? pwdEl.oldInput.value : '';
+      const newPassword = pwdEl.newInput ? pwdEl.newInput.value : '';
+      const confirmPassword = pwdEl.confirmInput ? pwdEl.confirmInput.value : '';
+      if (!oldPassword || !newPassword) {
+        showPwdMsg('请输入原密码和新密码');
+        return;
+      }
+      if (newPassword.length < 6) {
+        showPwdMsg('新密码至少 6 位字符');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showPwdMsg('两次输入的新密码不一致');
+        return;
+      }
+      showPwdMsg('');
+      pwdEl.btn.disabled = true;
+      try {
+        const resp = await fetch(apiUrl('/api/auth/password'), {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ oldPassword, newPassword })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+          showPwdMsg(data.error || '修改密码失败');
+          return;
+        }
+        if (data.token) persistAuthToken(data.token, authAutoLoginPref);
+        if (pwdEl.oldInput) pwdEl.oldInput.value = '';
+        if (pwdEl.newInput) pwdEl.newInput.value = '';
+        if (pwdEl.confirmInput) pwdEl.confirmInput.value = '';
+        showToast('密码已修改');
+      } catch (_) {
+        showPwdMsg('网络异常，请稍后重试');
+      } finally {
+        pwdEl.btn.disabled = false;
+      }
+    });
+  }
+
+  async function loadProfileStats() {
+    const grid = document.getElementById('profileStatsGrid');
+    if (!grid) return;
+    if (!authToken) {
+      grid.innerHTML = '<div class="lb-empty">登录后可查看个人战绩统计。</div>';
+      return;
+    }
+    grid.innerHTML = '<div class="lb-empty">正在加载战绩…</div>';
+    try {
+      const resp = await fetch(apiUrl('/api/user/stats'), { headers: authHeaders(), cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const s = (data && data.stats) || {};
+      const fmtPct = v => `${(Number(v || 0) * 100).toFixed(1)}%`;
+      const scoreClass = s.totalScore > 0 ? 'is-pos' : (s.totalScore < 0 ? 'is-neg' : '');
+      const bestClass = s.bestRoundDelta > 0 ? 'is-pos' : (s.bestRoundDelta < 0 ? 'is-neg' : '');
+      const tiles = [
+        { label: '联机场次', val: `${s.totalMatches || 0} 场`, cls: '' },
+        { label: '场次胜率', val: fmtPct(s.winRate), cls: '' },
+        { label: '累计积分', val: `${s.totalScore > 0 ? '+' : ''}${s.totalScore || 0}`, cls: scoreClass },
+        { label: '统计小局', val: `${s.totalRounds || 0} 局`, cls: '' },
+        { label: '胡牌率', val: fmtPct(s.winRoundRate), cls: '' },
+        { label: '自摸率', val: fmtPct(s.tsumoRate), cls: '' },
+        { label: '单局最高', val: `${s.bestRoundDelta > 0 ? '+' : ''}${s.bestRoundDelta || 0}`, cls: bestClass },
+        { label: '胜场 / 总场', val: `${s.winMatches || 0}/${s.totalMatches || 0}`, cls: '' },
+        { label: '点炮小局', val: `${s.dealInRounds || 0} 局`, cls: '' }
+      ];
+      grid.innerHTML = '';
+      for (const t of tiles) {
+        const box = document.createElement('div');
+        box.className = 'stat-tile';
+        const valEl = document.createElement('div');
+        valEl.className = 'stat-tile-val' + (t.cls ? ' ' + t.cls : '');
+        valEl.textContent = t.val;
+        const lblEl = document.createElement('div');
+        lblEl.className = 'stat-tile-label';
+        lblEl.textContent = t.label;
+        box.append(valEl, lblEl);
+        grid.appendChild(box);
+      }
+      const yakuBox = document.createElement('div');
+      yakuBox.className = 'stat-yaku-card';
+      const yTitle = document.createElement('strong');
+      yTitle.textContent = '常胡牌型：';
+      yakuBox.appendChild(yTitle);
+      if (Array.isArray(s.topYakus) && s.topYakus.length) {
+        for (const y of s.topYakus) {
+          const pill = document.createElement('span');
+          pill.className = 'stat-yaku-pill';
+          pill.textContent = `${y.name} ×${y.count}`;
+          yakuBox.appendChild(pill);
+        }
+      } else {
+        const none = document.createElement('span');
+        none.textContent = '暂无胡牌记录';
+        yakuBox.appendChild(none);
+      }
+      grid.appendChild(yakuBox);
+      const note = document.createElement('div');
+      note.className = 'stat-note';
+      note.textContent = '仅统计四名真人联机对局，不含电脑补位。';
+      grid.appendChild(note);
+    } catch (_) {
+      grid.innerHTML = '<div class="lb-empty">暂无法获取战绩，请稍后重试。</div>';
+    }
+  }
+
+  /* ------------------------ 局内左上角退出按钮（人机二次确认）& 全员同意返回房间投票 ------------------------ */
+  const tableExitBtn = document.getElementById('btnTableExit');
+  const exitConfirmEl = {
+    modal: document.getElementById('exitConfirmModal'),
+    cancel: document.getElementById('btnCancelExitConfirm'),
+    confirm: document.getElementById('btnConfirmExitLocal')
+  };
+  function performLocalExit() {
+    clearTimeout(localAiTimer);
+    clearTimeout(roundModalDelayTimer);
+    clearTimeout(splashTimer);
+    stopTurnClock();
+    closeChatPanel();
+    closePropMenu();
+    el.roundModal.classList.add('hidden');
+    el.callSplash.classList.add('hidden');
+    el.matchSummaryModal.classList.add('hidden');
+    if (exitConfirmEl.modal) exitConfirmEl.modal.classList.add('hidden');
+    resetTableAnimState();
+    resetAssistState();
+    localGame = null;
+    latestTableState = null;
+    latestRawState = null;
+    setActiveView('hall');
+    showToast('已退出人机对局');
+  }
+  if (exitConfirmEl.cancel) exitConfirmEl.cancel.addEventListener('click', () => exitConfirmEl.modal.classList.add('hidden'));
+  if (exitConfirmEl.confirm) exitConfirmEl.confirm.addEventListener('click', performLocalExit);
+  if (exitConfirmEl.modal) {
+    exitConfirmEl.modal.addEventListener('click', e => {
+      if (e.target === exitConfirmEl.modal) exitConfirmEl.modal.classList.add('hidden');
+    });
+  }
+
+  const btnResumeControl = document.getElementById('btnResumeControl');
+  if (btnResumeControl) {
+    btnResumeControl.addEventListener('click', () => {
+      if (appMode === 'online' && onlineRoomId) {
+        sendAction({ type: 'auto', enabled: false });
+      }
+    });
+  }
+
+  /* ------------------------ 桌面端键盘快捷键 ------------------------ */
+  document.addEventListener('keydown', e => {
+    const tag = e.target && e.target.tagName;
+    const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (e.key === 'Escape') {
+      if (exitConfirmEl.modal && !exitConfirmEl.modal.classList.contains('hidden')) {
+        exitConfirmEl.modal.classList.add('hidden');
+        return;
+      }
+      if (el.rulesModal && !el.rulesModal.classList.contains('hidden')) {
+        el.rulesModal.classList.add('hidden');
+        return;
+      }
+      if (el.profileModal && !el.profileModal.classList.contains('hidden')) {
+        closeProfileModalCancel();
+        return;
+      }
+      if (el.joinModal && !el.joinModal.classList.contains('hidden')) {
+        el.joinModal.classList.add('hidden');
+        return;
+      }
+      if (el.wallOverlay && !el.wallOverlay.classList.contains('hidden')) {
+        el.wallOverlay.classList.add('hidden');
+        return;
+      }
+      if (typeof isChatPanelOpen === 'function' && isChatPanelOpen()) {
+        closeChatPanel();
+        return;
+      }
+      return;
+    }
+    if (inInput) return;
+    if (inReplayMode && el.wallOverlay && el.wallOverlay.classList.contains('hidden')) {
+      const anyModalOpen = [el.rulesModal, el.profileModal, el.joinModal, el.roundModal, el.matchSummaryModal]
+        .some(m => m && !m.classList.contains('hidden'));
+      if (anyModalOpen) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) jumpReplayJun(-1);
+        else stepReplayUnit(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) jumpReplayJun(1);
+        else stepReplayUnit(1);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        if (replayPlaying) stopReplayPlayback();
+        else startReplayPlayback();
+      }
+    }
+  });
+
+  const returnVoteEl = {
+    modal: document.getElementById('returnVoteModal'),
+    desc: document.getElementById('returnVoteDesc'),
+    list: document.getElementById('returnVoteList'),
+    agree: document.getElementById('btnReturnVoteAgree'),
+    reject: document.getElementById('btnReturnVoteReject')
+  };
+
+  function syncReturnVoteUI(meta) {
+    const rv = meta && meta.returnVote ? meta.returnVote : null;
+    if (!returnVoteEl.modal) return;
+    if (!rv || !meta || meta.status !== 'PLAYING') {
+      returnVoteEl.modal.classList.add('hidden');
+      return;
+    }
+    returnVoteEl.modal.classList.remove('hidden');
+    if (returnVoteEl.desc) {
+      returnVoteEl.desc.textContent = `${rv.initiatorName || '有玩家'} 请求结束本场并回到房间，需所有在线真人同意`;
+    }
+    if (returnVoteEl.list) {
+      returnVoteEl.list.innerHTML = '';
+      for (const s of (rv.requiredSeats || [])) {
+        const seatMeta = meta.seats && meta.seats[s];
+        const row = document.createElement('div');
+        row.className = 'return-vote-row';
+        const nm = document.createElement('span');
+        nm.textContent = (seatMeta && seatMeta.name) || `玩家${s + 1}`;
+        const st = document.createElement('span');
+        const agreed = rv.votes && rv.votes[s] === 'agree';
+        st.className = 'return-vote-status ' + (agreed ? 'is-agree' : 'is-wait');
+        st.textContent = agreed ? '已同意' : '等待中';
+        row.append(nm, st);
+        returnVoteEl.list.appendChild(row);
+      }
+    }
+    const myAgreed = !!(rv.votes && rv.votes[onlineSeat] === 'agree');
+    if (returnVoteEl.agree) returnVoteEl.agree.disabled = myAgreed || watching;
+    if (returnVoteEl.reject) returnVoteEl.reject.disabled = watching;
+  }
+
+  async function sendReturnVote(vote) {
+    if (appMode !== 'online' || !onlineRoomId || !streamReady) return;
+    try {
+      const resp = await apiPost('/api/room/return-vote', { vote });
+      if (resp && resp.returned) {
+        if (returnVoteEl.modal) returnVoteEl.modal.classList.add('hidden');
+      }
+    } catch (err) {
+      showToast((err && err.message) || '操作失败');
+    }
+  }
+
+  if (tableExitBtn) {
+    tableExitBtn.addEventListener('click', () => {
+      if (inReplayMode) {
+        exitReplayMode();
+        return;
+      }
+      if (appMode === 'local') {
+        if (exitConfirmEl.modal) exitConfirmEl.modal.classList.remove('hidden');
+        else performLocalExit();
+        return;
+      }
+      if (appMode === 'online') {
+        if (watching) {
+          resetRoom();
+          return;
+        }
+        sendReturnVote('agree');
+      }
+    });
+  }
+  if (returnVoteEl.agree) returnVoteEl.agree.addEventListener('click', () => sendReturnVote('agree'));
+  if (returnVoteEl.reject) returnVoteEl.reject.addEventListener('click', () => sendReturnVote('reject'));
+
+  syncAccountUI();
+  syncInGameSettingsUI();
+  restoreAuthSession();
+
   setActiveView('hall');
 
   if (!hasRoomParam) {
     try {
       const savedCode = (sessionStorage.getItem(ACTIVE_ROOM_KEY) || '').replace(/\D/g, '').slice(0, 6);
       if (savedCode.length === 6) {
-        joinOnlineRoom(savedCode, true);
+        joinOnlineRoom(savedCode, true, sessionStorage.getItem(ACTIVE_ROOM_KEY)?.startsWith('watch:'));
       }
     } catch (_) {}
   }

@@ -14,13 +14,16 @@
 - call_prompt.mp3（或 prompt.mp3）：出现碰 / 杠 / 胡按钮提醒
 - round_start.mp3（或 deal.mp3）：新局开局发牌
 
-三、副露与胡牌配音
+当前基础牌声使用 tiles/foley-v1.wav（20 段，切片位置见 js/sound.js 的 tileCues）。
+发牌按四张、四张、四张、补一张逐批触发，牌组落稳后再开始下一批。插牌的滑动与落位分开。
+自定义 tile_insert 会接管滑动和落位两段。未提供自定义 round_start 时，动画开局只播放分批牌声。
+
+三、副露与胡牌配音（内置四句普通话女声，WAV 格式）
 - call_pon.mp3（或 pon.mp3）：碰
 - call_kan.mp3（或 kan.mp3 / gang.mp3）：杠（直杠 / 暗杠 / 补杠）
 - call_ron.mp3（或 ron.mp3 / hu.mp3）：胡
 - call_tsumo.mp3（或 tsumo.mp3 / zimo.mp3）：自摸
-- call_chankan.mp3（或 chankan.mp3）：抢杠
-- call_burn.mp3（或 burn.mp3）：烧庄
+- 抢杠共用“胡啦”，烧庄不单独喊牌。
 
 四、快捷语音原音
 - cappuccino.mp3（或 lbw.mp3 / quick_5.mp3）：「给阿姨倒一杯卡布奇诺」（卢本伟原音）

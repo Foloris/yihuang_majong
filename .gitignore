@@ -6,3 +6,8 @@ firebase-debug.log*
 *.log
 .DS_Store
 Thumbs.db
+training/.runs/
+__pycache__/
+data/
+docs/screenshots/
+docs/v11/

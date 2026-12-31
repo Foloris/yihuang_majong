@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>宜黄麻将 · 雀魂比例三维牌桌原型</title>
+  <link rel="icon" type="image/png" href="./img/logo.png">
+  <style>
+    :root {
+      --bg: #091118;
+      --panel: rgba(14, 24, 42, 0.88);
+      --border: rgba(235, 198, 126, 0.48);
+      --gold: #ffcf72;
+      --text: #f3f6fa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+      user-select: none;
+    }
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      container-type: size;
+      overflow: hidden;
+    }
+    #tableCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* 顶部原型控制条（极紧凑，贴左上角） */
+    .proto-bar {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+    }
+    .proto-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e8eef5;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .proto-btn.is-active {
+      background: linear-gradient(180deg, #ffeb99, #f5b324);
+      border-color: #fff2b2;
+      color: #422500;
+    }
+    .stats-pill {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 9px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: #cbe7ff;
+    }
+    .stats-pill button {
+      border: 1px solid rgba(255, 215, 140, 0.4);
+      background: rgba(255, 207, 114, 0.14);
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .tune-panel {
+      position: absolute;
+      top: 42px;
+      right: 10px;
+      z-index: 45;
+      width: 244px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(12, 22, 38, 0.94);
+      border: 1px solid var(--border);
+      display: grid;
+      gap: 7px;
+      font-size: 12px;
+    }
+    .tune-panel.hidden { display: none; }
+    .tune-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 38px;
+      align-items: center;
+      gap: 6px;
+    }
+    .tune-row input[type="range"] { width: 100%; accent-color: #ffbe32; }
+    .tune-val { text-align: right; color: var(--gold); font-variant-numeric: tabular-nums; }
+
+    /* 四方位雀魂风格头像占位（严格核验与手牌、木框、回放条的空间关系） */
+    .hud-layer.hidden { display: none; }
+    .mock-avatar {
+      position: absolute;
+      z-index: 18;
+      width: clamp(42px, 5.2cqw, 64px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+    }
+    .mock-avatar-box {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      background: #f2f4f6;
+      border: 2px solid #f0d79a;
+      overflow: hidden;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+    }
+    .mock-avatar-box img { width: 100%; height: 100%; object-fit: cover; }
+    .mock-avatar-name {
+      margin-top: 2px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(10, 18, 30, 0.82);
+      color: #eef3fa;
+      font-size: clamp(9px, 1cqw, 12px);
+      white-space: nowrap;
+    }
+    .av-top { top: 8.5cqh; left: calc(50% + 17.5cqw); }
+    .av-left { top: 28cqh; left: 2.2cqw; }
+    .av-right { top: 28cqh; right: 2.2cqw; }
+    .av-bottom { bottom: 18.8cqh; left: 21cqw; }
+
+    /* 雀魂位置预留的回放工具栏（位于底家 3 排牌河下方、自己手牌上方，完全零遮挡） */
+    .mock-replay-bar {
+      position: absolute;
+      left: 53%;
+      bottom: 18.8cqh;
+      transform: translateX(-50%);
+      z-index: 22;
+      display: inline-flex;
+      align-items: center;
+      gap: clamp(6px, .9cqw, 12px);
+      height: clamp(32px, 8.2cqh, 52px);
+      padding: 0 clamp(10px, 1.4cqw, 18px);
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(32, 52, 86, 0.92), rgba(18, 31, 56, 0.94));
+      border: 1px solid rgba(235, 198, 126, 0.65);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.44);
+      color: #ffcf72;
+      font-size: clamp(11px, 1.3cqw, 15px);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .mock-replay-bar.hidden { display: none; }
+    .mrb-pill {
+      padding: 4px 10px;
+      border-radius: 5px;
+      background: linear-gradient(180deg, #ffdf80, #eca028);
+      color: #462700;
+      font-weight: 800;
+    }
+    .mrb-sep { width: 1px; height: 55%; background: rgba(235, 198, 126, 0.35); }
+    .mrb-maka {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 6px);
+      display: inline-flex;
+      gap: 7px;
+    }
+    .mrb-chip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      transform: skewX(-12deg);
+      font-size: clamp(11px, 1.25cqw, 15px);
+      font-weight: 900;
+      border: 1.5px solid #fff3b0;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+    }
+    .mrb-chip > span { transform: skewX(12deg); display: inline-flex; align-items: center; gap: 4px; }
+    .mrb-chip.is-gold { background: linear-gradient(180deg, #fff19c, #ffbe2e); color: #462700; }
+    .mrb-chip.is-blue { background: linear-gradient(180deg, #4b9ae0, #1d5d9e); color: #fff; border-color: #a8dcff; }
+    .mrb-me {
+      position: absolute;
+      top: -6px;
+      left: -6px;
+      transform: skewX(12deg);
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #ff8f3f, #d94a12);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 900;
+    }
+
+    /* 预览沿用实战手牌的暖白瓷面与蓝釉顶沿。 */
+    .hand-preview-wrap {
+      position: absolute;
+      left: 50%;
+      bottom: clamp(5px, 1.4cqh, 12px);
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: flex-end;
+      gap: 0;
+      pointer-events: none;
+    }
+    .hand-preview-wrap.is-melds { left: 32%; }
+    .hand-preview-wrap.hidden { display: none; }
+    .p-tile {
+      --tw: min(3.97cqw, 8.86cqh);
+      width: var(--tw);
+      height: calc(1.5 * var(--tw));
+      border-radius: calc(.107 * var(--tw));
+      border: 1px solid #57616a;
+      background: linear-gradient(160deg, #f8f7f1 0%, #eeede7 56%, #e4e4de 100%);
+      box-shadow:
+        inset 0 .035em .09em #fffe,
+        inset 0 -.05em .11em #59606448,
+        0 calc(-.087 * var(--tw)) 0 #c0c3be,
+        0 calc(-.15 * var(--tw)) 0 #3181ac,
+        0 calc(-.172 * var(--tw)) 0 #174865,
+        0 .38cqh .64cqh #01101db3;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .p-tile img { width: 93%; height: 94%; object-fit: contain; }
+    .p-tile.is-drawn { margin-left: clamp(8px, 1.1cqw, 16px); }
+
+    @media (max-height: 520px) {
+      .proto-bar { top: 4px; left: 6px; padding: 3px 5px; }
+      .proto-btn { font-size: 10px; padding: 2.5px 6px; }
+      .stats-pill { top: 4px; right: 6px; padding: 3px 6px; font-size: 10px; }
+      .av-top { top: 10cqh; left: calc(50% + 16.5cqw); }
+      .p-tile { --tw: min(4.5cqw, 9.63cqh); }
+      .av-bottom { bottom: 18.2cqh; left: 19cqw; }
+      .mock-replay-bar { bottom: 18.2cqh; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="tableCanvas"></canvas>
+
+    <div class="proto-bar" role="toolbar" aria-label="三维牌桌原型场景">
+      <button class="proto-btn is-active" data-scene="hidden" type="button">1. 实战暗手</button>
+      <button class="proto-btn" data-scene="open" type="button">2. 回放摊牌</button>
+      <button class="proto-btn" data-scene="fullriver" type="button">3. 满牌河</button>
+      <button class="proto-btn" data-scene="melds" type="button">4. 多副露</button>
+      <button class="proto-btn" data-scene="riverzoom" type="button">5. 牌河特写</button>
+      <button class="proto-btn" data-scene="closeup" type="button">6. 单牌特写</button>
+    </div>
+
+    <div class="stats-pill">
+      <span id="statsText">加载中…</span>
+      <button id="btnToggleHud" type="button">回放栏:开</button>
+      <button id="btnToggleTune" type="button">调参</button>
+    </div>
+
+    <div id="tunePanel" class="tune-panel hidden">
+      <div class="tune-row">
+        <label for="rElev">俯角</label>
+        <input id="rElev" type="range" min="36" max="58" step="1" value="47">
+        <span id="vElev" class="tune-val">47°</span>
+      </div>
+      <div class="tune-row">
+        <label for="rDist">视距</label>
+        <input id="rDist" type="range" min="26" max="40" step="0.5" value="33.0">
+        <span id="vDist" class="tune-val">33.0</span>
+      </div>
+      <div class="tune-row">
+        <label for="rZ">中盘偏上</label>
+        <input id="rZ" type="range" min="0" max="5" step="0.1" value="2.55">
+        <span id="vZ" class="tune-val">2.55</span>
+      </div>
+      <div class="tune-row">
+        <label for="rThick">牌厚 D</label>
+        <input id="rThick" type="range" min="0.30" max="0.65" step="0.02" value="0.56">
+        <span id="vThick" class="tune-val">0.56</span>
+      </div>
+      <div class="tune-row">
+        <label for="rH">牌高比</label>
+        <input id="rH" type="range" min="1.06" max="1.32" step="0.02" value="1.26">
+        <span id="vH" class="tune-val">1.26</span>
+      </div>
+    </div>
+
+    <!-- 雀魂位置预留 HUD：四方位头像 + 回放工具栏 + MAKA 斜切鸣牌按钮 -->
+    <div id="hudLayer" class="hud-layer">
+      <div class="mock-avatar av-top">
+        <div class="mock-avatar-box"><img src="./img/avatars/openmoji-1F436.svg" alt=""></div>
+        <span class="mock-avatar-name">雀士·西</span>
+      </div>
+      <div class="mock-avatar av-left">
+        <div class="mock-avatar-box"><img src="./img/avatars/openmoji-1F430.svg" alt=""></div>
+        <span class="mock-avatar-name">雀士·北</span>
+      </div>
+      <div class="mock-avatar av-right">
+        <div class="mock-avatar-box"><img src="./img/avatars/openmoji-1F431.svg" alt=""></div>
+        <span class="mock-avatar-name">雀士·南</span>
+      </div>
+      <div class="mock-avatar av-bottom">
+        <div class="mock-avatar-box"><img src="./img/avatars/openmoji-1F43C.svg" alt=""></div>
+        <span class="mock-avatar-name">你</span>
+      </div>
+
+      <div id="mockReplayBar" class="mock-replay-bar">
+        <div class="mrb-maka">
+          <div class="mrb-chip is-gold"><span>碰 82</span></div>
+          <div class="mrb-chip is-blue"><span class="mrb-me">我</span><span>跳过 18</span></div>
+        </div>
+        <span class="mrb-pill">牌山</span>
+        <span class="mrb-sep"></span>
+        <span>⏮</span>
+        <span class="mrb-pill">第 2 局</span>
+        <span>⏭</span>
+        <span class="mrb-sep"></span>
+        <span>⏪</span>
+        <span class="mrb-pill">14巡</span>
+        <span>⏩</span>
+        <span class="mrb-sep"></span>
+        <span>◀ ▶ ▶</span>
+      </div>
+    </div>
+
+    <div id="handPreview" class="hand-preview-wrap" aria-label="主视角手牌预览"></div>
+  </div>
+
+  <script type="module">
+    import { MahjongTable3D, tileSvgPath } from './js/table3d.js?v=20261231m';
+
+    const canvas = document.getElementById('tableCanvas');
+    const statsText = document.getElementById('statsText');
+    const handWrap = document.getElementById('handPreview');
+    const hudLayer = document.getElementById('hudLayer');
+    const mockReplayBar = document.getElementById('mockReplayBar');
+    const tunePanel = document.getElementById('tunePanel');
+
+    const fullHand = [0, 1, 2, 4, 4, 11, 12, 13, 19, 20, 21, 31, 31, 33];
+    const meldsHand = [0, 1, 2, 4, 4, 11, 12, 13];
+    function renderHandPreview(isMelds) {
+      handWrap.textContent = '';
+      handWrap.classList.toggle('is-melds', isMelds);
+      const list = isMelds ? meldsHand : fullHand;
+      list.forEach((id, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-tile' + (idx === list.length - 1 ? ' is-drawn' : '');
+        const img = document.createElement('img');
+        img.src = tileSvgPath(id);
+        img.alt = '';
+        div.appendChild(img);
+        handWrap.appendChild(div);
+      });
+    }
+
+    const params = new URLSearchParams(location.search);
+    const initialScene = params.get('scene') || 'hidden';
+
+    const table = new MahjongTable3D(canvas, { sceneName: initialScene });
+    await table.init();
+
+    function refreshStats() {
+      const s = table.getStats();
+      statsText.textContent = `牌数 ${s.tiles} · DrawCall ${s.calls} · 三角面 ${(s.triangles / 1000).toFixed(1)}k`;
+    }
+
+    let showReplayBar = true;
+    function syncSceneUI(sc) {
+      document.querySelectorAll('.proto-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.scene === sc);
+      });
+      renderHandPreview(sc === 'melds');
+      const isClose = sc === 'closeup' || sc === 'riverzoom';
+      handWrap.classList.toggle('hidden', isClose);
+      hudLayer.classList.toggle('hidden', isClose);
+      mockReplayBar.classList.toggle('hidden', isClose || !showReplayBar || sc === 'hidden');
+      refreshStats();
+    }
+
+    syncSceneUI(initialScene);
+
+    document.querySelectorAll('.proto-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        table.setScene(btn.dataset.scene);
+        syncSceneUI(btn.dataset.scene);
+      });
+    });
+
+    document.getElementById('btnToggleHud').addEventListener('click', (e) => {
+      showReplayBar = !showReplayBar;
+      e.target.textContent = showReplayBar ? '回放栏:开' : '回放栏:关';
+      syncSceneUI(table.sceneMode);
+    });
+
+    document.getElementById('btnToggleTune').addEventListener('click', () => {
+      tunePanel.classList.toggle('hidden');
+    });
+
+    const bindRange = (id, valId, fmt, key) => {
+      const el = document.getElementById(id);
+      const out = document.getElementById(valId);
+      el.addEventListener('input', () => {
+        const v = Number(el.value);
+        out.textContent = fmt(v);
+        table.updateConfig({ [key]: v });
+        refreshStats();
+      });
+    };
+    bindRange('rElev', 'vElev', (v) => `${v}°`, 'camElevDeg');
+    bindRange('rDist', 'vDist', (v) => v.toFixed(1), 'camDist');
+    bindRange('rZ', 'vZ', (v) => v.toFixed(2), 'camTargetZ');
+    bindRange('rThick', 'vThick', (v) => v.toFixed(2), 'tileD');
+    bindRange('rH', 'vH', (v) => v.toFixed(2), 'tileH');
+
+    window.addEventListener('resize', () => {
+      table.resize();
+      refreshStats();
+    });
+
+    window.__table3d = table;
+    window.__setScene = (sc) => { table.setScene(sc); syncSceneUI(sc); };
+  </script>
+</body>
+</html>

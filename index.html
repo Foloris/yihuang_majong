@@ -9,7 +9,9 @@
   <link rel="icon" type="image/png" href="./img/logo.png">
   <link rel="manifest" href="./manifest.json">
   <title>宜黄麻将</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261229i">
+  <link rel="preload" href="./fonts/YihuangUI-Regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="./fonts/YihuangUI-Medium.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="./css/style.css?v=20261231o">
 </head>
 <body>
   <div id="appShell">
@@ -31,15 +33,39 @@
           <strong>设置</strong>
           <span id="modeBadge" class="mode-badge hidden"></span>
         </div>
-        <button id="btnProfile" class="top-profile-btn" type="button" title="个人中心">
-          <img id="topAvatar" class="top-avatar" src="./img/avatars/av1.svg" alt="头像">
-          <span id="topNickname" class="top-nickname">雀士</span>
-        </button>
-        <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关大厅音乐" aria-pressed="true">♪ 音乐</button>
+        <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关背景音乐" aria-pressed="true">♪ 音乐</button>
         <button id="btnRules" class="top-btn" type="button">规则</button>
         <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
-        <button id="btnVoiceDebug" class="top-btn" type="button">语音诊断</button>
         <button id="btnBackHall" class="top-btn top-btn-warn hidden" type="button">返回大厅</button>
+        <div id="inGameSettingsPane" class="ingame-settings-pane" aria-label="对局设置">
+          <button id="btnInGameRules" class="top-btn ingame-rules-btn" type="button">规则速查</button>
+          <div class="ingame-set-section">
+            <span class="ingame-set-title">操作设置</span>
+            <div id="ingameDiscardModeGroup" class="mat-pill-group">
+              <button type="button" class="mat-pill active" data-mode="single">单击出牌</button>
+              <button type="button" class="mat-pill" data-mode="double">双击出牌</button>
+            </div>
+          </div>
+          <div class="ingame-set-section">
+            <span class="ingame-set-title">音量设置</span>
+            <label class="ingame-slider-row" for="ingameBgmVolRange">
+              <span>音乐</span>
+              <input id="ingameBgmVolRange" class="mat-range" type="range" min="0" max="100" value="70">
+              <span id="ingameBgmVolVal" class="mat-slider-val">70%</span>
+            </label>
+            <label class="ingame-slider-row" for="ingameSfxVolRange">
+              <span>音效</span>
+              <input id="ingameSfxVolRange" class="mat-range" type="range" min="0" max="100" value="85">
+              <span id="ingameSfxVolVal" class="mat-slider-val">85%</span>
+            </label>
+            <div class="ingame-check-grid">
+              <label class="profile-check-row"><input id="ingameBgmToggle" type="checkbox" checked><span>背景音乐</span></label>
+              <label class="profile-check-row"><input id="ingameSfxToggle" type="checkbox" checked><span>打牌音效</span></label>
+              <label class="profile-check-row"><input id="ingameTtsToggle" type="checkbox" checked><span>快捷语音</span></label>
+              <label class="profile-check-row ingame-voice-check"><input id="ingameVoiceToggle" type="checkbox" checked><span>玩家语音</span></label>
+            </div>
+          </div>
+        </div>
         <div id="rotateHint" class="rotate-hint">
           <span>建议横屏游玩，体验更佳</span>
           <div class="rotate-hint-actions">
@@ -59,7 +85,7 @@
         </div>
 
         <button id="hallProfileBar" class="hall-profile-bar" type="button">
-          <img id="hallAvatar" class="hall-avatar" src="./img/avatars/av1.svg" alt="头像">
+          <img id="hallAvatar" class="hall-avatar" src="./img/avatars/openmoji-1F43C.svg" alt="头像">
           <span id="hallNickname" class="hall-profile-name">雀士</span>
           <span class="hall-profile-enter">个人中心 ›</span>
         </button>
@@ -83,7 +109,7 @@
 
         <div id="serverWakeBanner" class="server-wake-banner hidden" role="status" aria-live="polite">
           <span class="wake-dot" aria-hidden="true"></span>
-          <span id="serverWakeText">正在唤醒服务器，首次打开可能需要 30~60 秒，请稍候…</span>
+          <span id="serverWakeText">正在连接服务器，请稍候…</span>
         </div>
 
         <div class="hall-sub-links">
@@ -97,7 +123,7 @@
     <main id="waitingView" class="view-panel hidden">
       <div class="waiting-card">
         <div class="waiting-head">
-          <div class="waiting-code-wrap">
+          <div class="waiting-code-wrap"><strong class="friend-title">好友房</strong>
             <span class="waiting-code-label">房间号</span>
             <span id="waitRoomCode" class="waiting-code">------</span>
           </div>
@@ -107,6 +133,7 @@
           </div>
         </div>
 
+        <div class="watch-row"><strong>观战席</strong><div id="watchSlots"></div></div>
         <div class="wait-seats">
           <div id="waitSeat0" class="wait-seat"></div>
           <div id="waitSeat1" class="wait-seat"></div>
@@ -119,7 +146,7 @@
         <div class="waiting-foot">
           <button id="btnReadyRoom" class="hall-btn hall-btn-jade wait-start-btn hidden" type="button">准备</button>
           <button id="btnStartRoom" class="hall-btn hall-btn-primary wait-start-btn" type="button">开始对局</button>
-          <button id="btnLeaveRoom" class="hall-btn hall-btn-slate wait-leave-btn" type="button">离开房间</button>
+          <button id="btnLeaveRoom" class="hall-btn hall-btn-slate wait-leave-btn" type="button">退出房间</button>
         </div>
       </div>
     </main>
@@ -129,17 +156,8 @@
       <div class="replay-page-shell">
         <header class="replay-page-head">
           <button id="btnReplayBackHall" class="replay-back-btn" type="button">‹ 返回大厅</button>
-          <h1 class="replay-page-title">牌谱回放</h1>
-          <div class="replay-page-actions">
-            <button id="btnImportReplayFile" class="wait-btn wait-btn-accent" type="button">导入 JSON</button>
-            <button id="btnTogglePasteImport" class="wait-btn" type="button">粘贴导入</button>
-            <input id="replayFileInput" type="file" accept=".json,application/json" class="hidden">
-          </div>
+          <h1 class="replay-page-title">牌谱回放</h1><span id="recordCount"></span>
         </header>
-        <div id="pasteImportBox" class="hub-paste-box hidden">
-          <textarea id="pasteImportInput" class="fair-textarea" rows="3" placeholder="粘贴导出的牌谱 JSON 内容..."></textarea>
-          <button id="btnConfirmPasteImport" class="wait-btn wait-btn-accent" type="button">解析并导入</button>
-        </div>
         <div id="replayListContainer" class="replay-page-list"></div>
       </div>
     </main>
@@ -162,11 +180,13 @@
           <span class="lb-col-matches">胜/场次</span>
         </div>
         <div id="leaderboardList" class="replay-page-list lb-list"></div>
+        <footer id="lbPersonal" aria-label="我的排名" class="hidden"></footer>
       </div>
     </main>
 
     <!-- 牌桌视图 -->
     <main id="tableView" class="view-panel hidden">
+      <button id="watchExit" class="wait-btn hidden" type="button">退出观战 · 延迟5分钟</button>
       <div id="mahjongTable" class="mahjong-table" data-mat="indigo" data-mat-fit="cover">
         <!-- 牌桌桌布背景层（支持多款预设图案与自定义图片独立模糊/压暗/适配） -->
         <div id="tableMatBg" class="table-mat-bg" aria-hidden="true">
@@ -174,6 +194,7 @@
           <div id="tableMatLayer" class="table-mat-layer"></div>
           <div id="tableMatVeil" class="table-mat-veil"></div>
         </div>
+        <canvas id="table3dCanvas" class="table3d-canvas" aria-hidden="true"></canvas>
 
         <!-- 对家（relSeat = 2） -->
         <section id="seat2" class="seat-area seat-top">
@@ -265,6 +286,10 @@
         <section id="seat0" class="seat-area seat-bottom">
           <div id="waitBar" class="wait-bar hidden" aria-label="听牌提示"></div>
           <div id="actionBar" class="action-bar hidden" aria-label="操作栏"></div>
+          <div id="autoTakeoverBar" class="auto-takeover-bar hidden" role="status">
+            <span>已进入自动摸切托管</span>
+            <button id="btnResumeControl" class="auto-takeover-btn" type="button">恢复接管</button>
+          </div>
           <div class="seat-bottom-row">
             <div id="hand0" class="hand-bottom" aria-label="你的手牌"></div>
             <div id="melds0" class="meld-strip melds-bottom" aria-label="你的副露"></div>
@@ -280,7 +305,7 @@
           <div class="badge-avatar-col">
             <div class="badge-avatar-wrap">
               <span class="mic-ring" aria-hidden="true"></span>
-              <img id="seatAvatar0" class="badge-avatar" src="./img/avatars/av1.svg" alt="">
+              <img id="seatAvatar0" class="badge-avatar" src="./img/avatars/openmoji-1F43C.svg" alt="">
               <img id="seatEmote0" class="badge-emote hidden" alt="">
             </div>
             <div class="badge-score-wrap">
@@ -297,7 +322,7 @@
           <div class="badge-avatar-col">
             <div class="badge-avatar-wrap">
               <span class="mic-ring" aria-hidden="true"></span>
-              <img id="seatAvatar1" class="badge-avatar" src="./img/avatars/av2.svg" alt="">
+              <img id="seatAvatar1" class="badge-avatar" src="./img/avatars/openmoji-1F431.svg" alt="">
               <img id="seatEmote1" class="badge-emote hidden" alt="">
             </div>
             <div class="badge-score-wrap">
@@ -314,7 +339,7 @@
           <div class="badge-avatar-col">
             <div class="badge-avatar-wrap">
               <span class="mic-ring" aria-hidden="true"></span>
-              <img id="seatAvatar2" class="badge-avatar" src="./img/avatars/av3.svg" alt="">
+              <img id="seatAvatar2" class="badge-avatar" src="./img/avatars/openmoji-1F436.svg" alt="">
               <img id="seatEmote2" class="badge-emote hidden" alt="">
             </div>
             <div class="badge-score-wrap">
@@ -331,7 +356,7 @@
           <div class="badge-avatar-col">
             <div class="badge-avatar-wrap">
               <span class="mic-ring" aria-hidden="true"></span>
-              <img id="seatAvatar3" class="badge-avatar" src="./img/avatars/av4.svg" alt="">
+              <img id="seatAvatar3" class="badge-avatar" src="./img/avatars/openmoji-1F430.svg" alt="">
               <img id="seatEmote3" class="badge-emote hidden" alt="">
             </div>
             <div class="badge-score-wrap">
@@ -346,15 +371,15 @@
 
         <!-- 左侧可右拉对局快捷操作栏 -->
         <aside id="assistDrawer" class="assist-drawer" aria-label="对局快捷操作">
-          <div class="assist-panel">
-            <label class="assist-item"><input id="chkAutoWin" type="checkbox"><span>自动胡牌</span></label>
+          <div id="assistPanel" class="assist-panel">
+            <label class="assist-item"><input id="chkAutoSort" type="checkbox" checked><span>自动理牌</span></label>
+            <label class="assist-item"><input id="chkAutoWin" type="checkbox"><span>自动和牌</span></label>
             <label class="assist-item"><input id="chkNoCall" type="checkbox"><span>不碰杠</span></label>
             <label class="assist-item"><input id="chkAutoTsumogiri" type="checkbox"><span>自动摸切</span></label>
           </div>
-          <button id="btnAssistHandle" class="assist-handle" type="button" aria-expanded="false" title="展开/收起快捷操作">
-            <span class="assist-handle-arrow" aria-hidden="true">›</span>
-            <span class="assist-handle-text">辅助</span>
-            <span id="assistActiveDot" class="assist-active-dot hidden" aria-hidden="true"></span>
+          <button id="btnAssistHandle" class="assist-handle" type="button" aria-controls="assistPanel" aria-expanded="false" aria-label="对局辅助">
+            <span class="assist-flags" aria-hidden="true"><span>理</span><span>和</span><span>鸣</span><span>切</span></span>
+            <span class="assist-handle-arrow" aria-hidden="true"></span>
           </button>
         </aside>
 
@@ -414,7 +439,6 @@
           <div class="chat-panel-head">
             <span class="chat-panel-title">对话大厅</span>
             <div class="chat-head-actions">
-              <button id="btnVoiceAudioToggle" class="chat-icon-btn" type="button" title="开关接收玩家语音" aria-label="开关接收玩家语音" aria-pressed="true">🔊</button>
               <button id="btnCloseChat" class="chat-icon-btn" type="button" title="收起">×</button>
             </div>
           </div>
@@ -439,33 +463,8 @@
           </form>
         </aside>
 
-        <!-- 出牌倒计时黄色小闹钟（20 秒，最后 3 秒响铃动画，归零无动作） -->
-        <div id="turnClock" class="turn-clock clock-rel-0 hidden" aria-live="off" aria-label="出牌倒计时">
-          <div class="clock-body">
-            <svg class="clock-svg" viewBox="0 0 64 64" aria-hidden="true">
-              <!-- 左右声波（最后 3 秒响铃时闪烁显示） -->
-              <g class="clock-waves" fill="none" stroke="#fef08a" stroke-width="2.6" stroke-linecap="round">
-                <path class="wave-l1" d="M7 12 A14 14 0 0 0 5 26"/>
-                <path class="wave-l2" d="M2 8 A20 20 0 0 0 1 28"/>
-                <path class="wave-r1" d="M57 12 A14 14 0 0 1 59 26"/>
-                <path class="wave-r2" d="M62 8 A20 20 0 0 1 63 28"/>
-              </g>
-              <!-- 顶槌 -->
-              <line x1="32" y1="6" x2="32" y2="15" stroke="#92400e" stroke-width="3.2" stroke-linecap="round"/>
-              <circle cx="32" cy="6" r="3.4" fill="#d97706" stroke="#78350f" stroke-width="1.4"/>
-              <!-- 双铃铛 -->
-              <circle cx="15.5" cy="14.5" r="8" fill="#facc15" stroke="#92400e" stroke-width="2.4"/>
-              <circle cx="48.5" cy="14.5" r="8" fill="#facc15" stroke="#92400e" stroke-width="2.4"/>
-              <!-- 表脚 -->
-              <line x1="20" y1="53" x2="14" y2="60" stroke="#92400e" stroke-width="3.6" stroke-linecap="round"/>
-              <line x1="44" y1="53" x2="50" y2="60" stroke="#92400e" stroke-width="3.6" stroke-linecap="round"/>
-              <!-- 黄色外壳 + 奶白表盘 -->
-              <circle cx="32" cy="36" r="21" fill="#facc15" stroke="#92400e" stroke-width="2.8"/>
-              <circle cx="32" cy="36" r="16.5" fill="#fffdf4" stroke="#d97706" stroke-width="1.4"/>
-              <path d="M19 25 A16 16 0 0 1 35 20" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
-            </svg>
-            <span id="turnClockNum" class="turn-clock-num">20</span>
-          </div>
+        <div id="turnClock" class="turn-clock clock-rel-0 hidden" aria-label="剩余思考时间和本巡免费秒数">
+          <span id="turnClockNum">5</span><span id="turnClockBank">+120</span>
         </div>
 
         <!-- 鸣牌 / 胡牌大字特效提示 -->
@@ -474,6 +473,14 @@
         </div>
 
         <!-- 回放模式专属：右上角退出按钮 -->
+        <button id="btnTableExit" class="rep-exit-fab table-exit-fab hidden" type="button" title="退出对局" aria-label="退出对局">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"/>
+            <line x1="9" y1="12" x2="21" y2="12"/>
+            <path d="M4 5v14"/>
+          </svg>
+        </button>
+
         <button id="btnRepExit" class="rep-exit-fab hidden" type="button" title="退出回放" aria-label="退出回放">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
@@ -538,7 +545,7 @@
             </span>
             <span class="rep-diamond-label">听牌提示</span>
           </button>
-          <button id="btnRepMaka" class="rep-maka-btn" type="button" aria-label="宜黄 AI 试用" aria-pressed="false" title="查看当前视角的出牌选择概率（≥5%），金色为首选，橙色为实际出牌">
+          <button id="btnRepMaka" class="rep-maka-btn" type="button" aria-label="宜黄 AI 试用" aria-pressed="false" title="查看当前视角的出牌及碰/杠/胡/自摸与跳过权重（≥5%），金色为首选，橙色为实际选择">
             <span class="rep-maka-circle" aria-hidden="true">AI</span>
             <span class="rep-maka-sub">试用</span>
           </button>
@@ -546,6 +553,7 @@
 
         <!-- 雀魂风格回放控制条（仅回放模式显示） -->
         <div id="replayBar" class="replay-bar hidden" aria-label="牌局回放控制">
+          <div id="repCallWeights" class="rep-call-weights hidden" role="group" aria-label="鸣牌与胡牌 AI 权重"></div>
           <div class="replay-main-strip">
             <button id="btnRepWall" class="rep-wall-btn" type="button" title="查看牌山">牌山</button>
 
@@ -556,7 +564,6 @@
               <div id="repRoundPicker" class="rep-round-picker">
                 <button id="btnRepRoundSelect" class="rep-round-select rep-round-trigger" type="button" aria-label="选择小局" aria-haspopup="listbox" aria-expanded="false">
                   <span id="repRoundLabel">第 1 局</span>
-                  <svg class="rep-round-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
                 </button>
                 <div id="repRoundMenu" class="rep-round-menu hidden" role="listbox" aria-label="小局结算列表"></div>
               </div>
@@ -612,161 +619,202 @@
       </div>
     </main>
 
-    <!-- 个人中心弹窗 -->
+    <!-- 个人中心弹窗（分 Tab + 固定底部操作栏） -->
     <div id="profileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
-      <div class="modal-card modal-md">
+      <div class="modal-card modal-md profile-modal-card">
         <div class="modal-head">
           <h2 id="profileModalTitle" class="modal-title">个人中心</h2>
           <button id="btnCloseProfile" class="btn-close-x" type="button" aria-label="关闭">×</button>
         </div>
 
-        <div class="profile-top-row">
-          <div class="profile-preview-wrap">
-            <button id="profilePreviewTrigger" class="profile-preview-btn" type="button" title="点击上传自定义头像">
-              <img id="profilePreviewImg" class="profile-preview-img" src="./img/avatars/av1.svg" alt="当前头像">
-              <span class="profile-preview-mask">更换头像</span>
-            </button>
-            <button id="btnUploadAvatar" class="btn-upload-avatar" type="button">上传自定义头像</button>
-            <input id="avatarFileInput" type="file" accept="image/*" class="hidden">
-          </div>
-          <div class="profile-field-col">
-            <label for="profileNickInput" class="profile-label">昵称</label>
-            <input id="profileNickInput" class="profile-nick-input" type="text" maxlength="12" placeholder="输入昵称">
-
-            <label class="profile-check-row">
-              <input id="profileTtsToggle" type="checkbox" checked>
-              <span>播报快捷语音</span>
-            </label>
-
-            <label class="profile-check-row">
-              <input id="profileBgmToggle" type="checkbox" checked>
-              <span>大厅背景音乐</span>
-            </label>
-
-            <label class="profile-check-row">
-              <input id="profileVoiceToggle" type="checkbox" checked>
-              <span>接收玩家语音</span>
-            </label>
-
-            <label class="profile-check-row">
-              <input id="profileSfxToggle" type="checkbox" checked>
-              <span>打牌与副露音效</span>
-            </label>
-          </div>
+        <div class="profile-tabs" role="tablist" aria-label="个人中心分区">
+          <button type="button" class="profile-tab active" data-profile-tab="account" role="tab" aria-selected="true">个人资料</button>
+          <button type="button" class="profile-tab" data-profile-tab="mat" role="tab" aria-selected="false">桌布</button>
+          <button type="button" class="profile-tab" data-profile-tab="audio" role="tab" aria-selected="false">声音与操作</button>
+          <button type="button" class="profile-tab" data-profile-tab="stats" role="tab" aria-selected="false">战绩</button>
         </div>
 
-        <div class="profile-section profile-audio-box">
-          <span class="profile-label">音量与出牌方式</span>
-          <label class="mat-slider-row" for="profileBgmVolRange">
-            <span class="mat-ctrl-label">音乐音量</span>
-            <input id="profileBgmVolRange" class="mat-range" type="range" min="0" max="100" value="70">
-            <span id="profileBgmVolVal" class="mat-slider-val">70%</span>
-          </label>
-          <label class="mat-slider-row" for="profileSfxVolRange">
-            <span class="mat-ctrl-label">音效配音</span>
-            <input id="profileSfxVolRange" class="mat-range" type="range" min="0" max="100" value="85">
-            <span id="profileSfxVolVal" class="mat-slider-val">85%</span>
-          </label>
-          <div class="mat-ctrl-row">
-            <span class="mat-ctrl-label">出牌方式</span>
-            <div id="discardModeGroup" class="mat-pill-group">
-              <button type="button" class="mat-pill active" data-mode="single">单击出牌</button>
-              <button type="button" class="mat-pill" data-mode="double">两次点击出牌</button>
+        <div class="profile-tab-body">
+          <!-- Tab 1: 资料与账号 -->
+          <div id="profileTabAccount" class="profile-tab-pane">
+            <div class="profile-overview">
+              <img id="profileSummaryAvatar" alt="">
+              <div class="profile-identity">
+                <strong id="profileSummaryName"></strong>
+                <div id="profileAccountStrip" class="hidden">账号　<span id="profileAccountName"></span></div>
+              </div>
+              <button type="button" id="profileEdit" aria-controls="profileEditor" aria-expanded="false">编辑资料</button>
             </div>
-          </div>
-        </div>
-
-        <div class="profile-section">
-          <span class="profile-label">Q 版预设头像</span>
-          <div id="avatarPresetGrid" class="avatar-preset-grid"></div>
-        </div>
-
-        <div class="profile-section">
-          <span class="profile-label">牌桌样式</span>
-          <div id="matStyleGrid" class="mat-style-grid">
-            <button type="button" class="mat-swatch active" data-mat="indigo">
-              <span class="swatch-preview swatch-indigo"></span>
-              <span>青鸾绘卷</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="jade">
-              <span class="swatch-preview swatch-jade"></span>
-              <span>翠玉祥云</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="crimson">
-              <span class="swatch-preview swatch-crimson"></span>
-              <span>绯樱夜宴</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="bamboo">
-              <span class="swatch-preview swatch-bamboo"></span>
-              <span>墨竹清风</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="gilded">
-              <span class="swatch-preview swatch-gilded"></span>
-              <span>玄金龙纹</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="seigaiha">
-              <span class="swatch-preview swatch-seigaiha"></span>
-              <span>沧海波涛</span>
-            </button>
-            <button type="button" class="mat-swatch" data-mat="custom">
-              <span id="swatchCustomPreview" class="swatch-preview swatch-custom">＋</span>
-              <span>自定义图</span>
-            </button>
-          </div>
-
-          <div id="customMatControls" class="custom-mat-box hidden">
-            <div id="matPreviewBox" class="mat-preview-box" role="button" tabindex="0" title="点击或拖拽上传自定义桌布图片">
-              <div id="matPreviewAmbient" class="mat-preview-ambient"></div>
-              <div id="matPreviewImg" class="mat-preview-img"></div>
-              <div id="matPreviewVeil" class="mat-preview-veil"></div>
-              <div id="matPreviewEmpty" class="mat-preview-empty">点击或拖拽上传图片（支持 JPG / PNG / WebP）</div>
-              <div class="mat-preview-sample-tiles" aria-hidden="true">
-                <img src="./img/tiles/Man1.svg" alt="">
-                <img src="./img/tiles/Chun.svg" alt="">
+            <div class="profile-top-row hidden" id="profileEditor">
+              <div class="profile-preview-wrap">
+                <button id="profilePreviewTrigger" class="profile-preview-btn" type="button" title="点击上传自定义头像">
+                  <img id="profilePreviewImg" class="profile-preview-img" src="./img/avatars/openmoji-1F43C.svg" alt="当前头像">
+                  <span class="profile-preview-mask">更换头像</span>
+                </button>
+                <button id="btnUploadAvatar" class="btn-upload-avatar" type="button">上传头像</button>
+                <input id="avatarFileInput" type="file" accept="image/*" class="hidden">
+              </div>
+              <div class="profile-field-col">
+                <label for="profileNickInput" class="profile-label">昵称</label>
+                <input id="profileNickInput" class="profile-nick-input" type="text" maxlength="12" placeholder="输入昵称">
+                <span class="profile-section-sub">预设头像</span>
+                <div id="avatarPresetGrid" class="avatar-preset-grid"></div>
               </div>
             </div>
 
-            <div class="mat-upload-actions">
-              <button id="btnUploadMat" class="btn-upload-avatar" type="button">上传桌布图片</button>
-              <button id="btnClearCustomMat" class="btn-clear-mat hidden" type="button">清除</button>
-              <input id="matFileInput" type="file" accept="image/*" class="hidden">
+            <button type="button" id="profilePassword" aria-controls="profilePasswordForm" aria-expanded="false">修改密码</button>
+            <div id="profilePasswordForm" class="profile-section profile-pwd-box hidden">
+              <div class="profile-pwd-grid">
+                <input id="oldPasswordInput" class="auth-input" type="password" maxlength="64" placeholder="原密码" autocomplete="current-password">
+                <input id="newPasswordInput" class="auth-input" type="password" maxlength="64" placeholder="新密码（至少 6 位）" autocomplete="new-password">
+                <input id="confirmPasswordInput" class="auth-input" type="password" maxlength="64" placeholder="确认新密码" autocomplete="new-password">
+                <button id="btnChangePassword" class="btn-pwd-submit" type="button">更新密码</button>
+              </div>
+              <div id="pwdErrorMsg" class="account-error hidden"></div>
+            </div>
+          </div>
+
+          <!-- Tab 2: 桌布样式 -->
+          <div id="profileTabMat" class="profile-tab-pane hidden">
+            <div class="profile-section-head">
+              <span class="profile-label">牌桌样式</span>
+              <button id="btnResetMatDefault" class="btn-clear-mat" type="button">恢复默认</button>
+            </div>
+            <div id="matStyleGrid" class="mat-style-grid">
+              <button type="button" class="mat-swatch active" data-mat="indigo">
+                <span class="swatch-preview swatch-indigo"></span>
+                <span>青鸾绘卷</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="jade">
+                <span class="swatch-preview swatch-jade"></span>
+                <span>翠玉祥云</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="crimson">
+                <span class="swatch-preview swatch-crimson"></span>
+                <span>绯樱夜宴</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="bamboo">
+                <span class="swatch-preview swatch-bamboo"></span>
+                <span>墨竹清风</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="gilded">
+                <span class="swatch-preview swatch-gilded"></span>
+                <span>玄金龙纹</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="seigaiha">
+                <span class="swatch-preview swatch-seigaiha"></span>
+                <span>沧海波涛</span>
+              </button>
+              <button type="button" class="mat-swatch" data-mat="custom">
+                <span id="swatchCustomPreview" class="swatch-preview swatch-custom">＋</span>
+                <span>自定义图</span>
+              </button>
             </div>
 
-            <div class="mat-ctrl-row">
-              <span class="mat-ctrl-label">适配模式</span>
-              <div id="matFitGroup" class="mat-pill-group">
-                <button type="button" class="mat-pill active" data-fit="cover">铺满</button>
-                <button type="button" class="mat-pill" data-fit="contain">完整</button>
-                <button type="button" class="mat-pill" data-fit="tile">平铺</button>
+            <div id="customMatControls" class="custom-mat-box hidden">
+              <div id="matPreviewBox" class="mat-preview-box" role="button" tabindex="0" title="点击或拖拽上传自定义桌布图片">
+                <div id="matPreviewAmbient" class="mat-preview-ambient"></div>
+                <div id="matPreviewImg" class="mat-preview-img"></div>
+                <div id="matPreviewVeil" class="mat-preview-veil"></div>
+                <div id="matPreviewEmpty" class="mat-preview-empty">点击或拖拽上传图片（支持 JPG / PNG / WebP）</div>
+                <div class="mat-preview-sample-tiles" aria-hidden="true">
+                  <img src="./img/tiles/Man1.svg" alt="">
+                  <img src="./img/tiles/Chun.svg" alt="">
+                </div>
+              </div>
+
+              <div class="mat-upload-actions">
+                <button id="btnUploadMat" class="btn-upload-avatar" type="button">上传桌布图片</button>
+                <button id="btnClearCustomMat" class="btn-clear-mat hidden" type="button">清除</button>
+                <input id="matFileInput" type="file" accept="image/*" class="hidden">
+              </div>
+
+              <div class="mat-ctrl-row">
+                <span class="mat-ctrl-label">适配模式</span>
+                <div id="matFitGroup" class="mat-pill-group">
+                  <button type="button" class="mat-pill active" data-fit="cover">铺满</button>
+                  <button type="button" class="mat-pill" data-fit="contain">完整</button>
+                  <button type="button" class="mat-pill" data-fit="tile">平铺</button>
+                </div>
+              </div>
+
+              <div class="mat-ctrl-row">
+                <span class="mat-ctrl-label">对齐位置</span>
+                <div id="matPosGroup" class="mat-pill-group">
+                  <button type="button" class="mat-pill active" data-pos="center">居中</button>
+                  <button type="button" class="mat-pill" data-pos="top">靠上</button>
+                  <button type="button" class="mat-pill" data-pos="bottom">靠下</button>
+                </div>
+              </div>
+
+              <label class="mat-slider-row" for="matDimRange">
+                <span class="mat-ctrl-label">护眼压暗</span>
+                <input id="matDimRange" class="mat-range" type="range" min="0" max="75" value="18">
+                <span id="matDimVal" class="mat-slider-val">18%</span>
+              </label>
+
+              <label class="mat-slider-row" for="matBlurRange">
+                <span class="mat-ctrl-label">背景柔化</span>
+                <input id="matBlurRange" class="mat-range" type="range" min="0" max="8" step="0.5" value="0">
+                <span id="matBlurVal" class="mat-slider-val">0px</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Tab 3: 声音与操作 -->
+          <div id="profileTabAudio" class="profile-tab-pane hidden">
+            <div class="profile-audio-box">
+              <span class="profile-label">音量与出牌方式</span>
+              <label class="mat-slider-row" for="profileBgmVolRange">
+                <span class="mat-ctrl-label">背景音乐</span>
+                <input id="profileBgmVolRange" class="mat-range" type="range" min="0" max="100" value="70">
+                <span id="profileBgmVolVal" class="mat-slider-val">70%</span>
+              </label>
+              <label class="mat-slider-row" for="profileSfxVolRange">
+                <span class="mat-ctrl-label">音效配音</span>
+                <input id="profileSfxVolRange" class="mat-range" type="range" min="0" max="100" value="85">
+                <span id="profileSfxVolVal" class="mat-slider-val">85%</span>
+              </label>
+              <div class="mat-ctrl-row">
+                <span class="mat-ctrl-label">出牌方式</span>
+                <div id="discardModeGroup" class="mat-pill-group">
+                  <button type="button" class="mat-pill active" data-mode="single">单击出牌</button>
+                  <button type="button" class="mat-pill" data-mode="double">双击出牌</button>
+                </div>
+              </div>
+              <div class="profile-checks-grid">
+                <label class="profile-check-row">
+                  <input id="profileBgmToggle" type="checkbox" checked>
+                  <span>背景音乐</span>
+                </label>
+                <label class="profile-check-row">
+                  <input id="profileSfxToggle" type="checkbox" checked>
+                  <span>打牌与副露音效</span>
+                </label>
+                <label class="profile-check-row">
+                  <input id="profileTtsToggle" type="checkbox" checked>
+                  <span>播报快捷语音</span>
+                </label>
+                <label class="profile-check-row">
+                  <input id="profileVoiceToggle" type="checkbox" checked>
+                  <span>接收玩家语音</span>
+                </label>
               </div>
             </div>
+          </div>
 
-            <div class="mat-ctrl-row">
-              <span class="mat-ctrl-label">对齐位置</span>
-              <div id="matPosGroup" class="mat-pill-group">
-                <button type="button" class="mat-pill active" data-pos="center">居中</button>
-                <button type="button" class="mat-pill" data-pos="top">靠上</button>
-                <button type="button" class="mat-pill" data-pos="bottom">靠下</button>
-              </div>
+          <!-- Tab 4: 个人战绩 -->
+          <div id="profileTabStats" class="profile-tab-pane hidden">
+            <div id="profileStatsGrid" class="profile-stats-grid">
+              <div class="lb-empty">点击切换以加载个人战绩…</div>
             </div>
-
-            <label class="mat-slider-row" for="matDimRange">
-              <span class="mat-ctrl-label">护眼压暗</span>
-              <input id="matDimRange" class="mat-range" type="range" min="0" max="75" value="18">
-              <span id="matDimVal" class="mat-slider-val">18%</span>
-            </label>
-
-            <label class="mat-slider-row" for="matBlurRange">
-              <span class="mat-ctrl-label">背景柔化</span>
-              <input id="matBlurRange" class="mat-range" type="range" min="0" max="8" step="0.5" value="0">
-              <span id="matBlurVal" class="mat-slider-val">0px</span>
-            </label>
           </div>
         </div>
 
-        <div class="modal-actions">
+        <div class="modal-actions profile-sticky-actions">
+          <button id="btnProfileLogout" class="account-logout-btn" type="button">退出登录</button>
           <button id="btnCancelProfile" class="btn-modal-secondary" type="button">取消</button>
-          <button id="btnSaveProfile" class="btn-modal-primary" type="button">保存设置</button>
+          <button id="btnSaveProfile" class="btn-modal-primary" type="button">完成</button>
         </div>
       </div>
     </div>
@@ -780,6 +828,7 @@
         <p id="joinError" class="modal-error hidden"></p>
         <div class="modal-actions">
           <button id="btnCancelJoin" class="btn-modal-secondary" type="button">取消</button>
+          <button id="btnWatchRoom" class="btn-modal-secondary" type="button">观战</button>
           <button id="btnConfirmJoin" class="btn-modal-primary" type="button">加入房间</button>
         </div>
       </div>
@@ -792,13 +841,10 @@
           <h2 id="roundModalTitle" class="modal-title">本局结算</h2>
           <span id="roundModalSub" class="modal-pill"></span>
         </div>
-        <div id="roundVoice" class="round-voice hidden">
-          <button id="roundMic" type="button">开启麦克风</button>
-          <button id="roundMute" type="button">静音</button>
-        </div>
         <div id="roundModalBody" class="round-modal-body"></div>
         <div class="modal-actions">
           <button id="btnModalHall" class="btn-modal-secondary" type="button">结束对局</button>
+          <button id="btnReturnRoom" class="btn-modal-secondary hidden" type="button" title="结束整场，所有玩家返回原房间">返回房间</button>
           <button id="btnNextRound" class="btn-modal-primary" type="button">下一局</button>
         </div>
       </div>
@@ -819,56 +865,30 @@
       </div>
     </div>
 
-    <!-- 规则弹窗 -->
+    <!-- 规则弹窗（精简版 + SVG 真牌示例） -->
     <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
-      <div class="modal-card modal-lg">
+      <div class="modal-card modal-lg rules-modal-card">
         <div class="modal-head">
           <h2 id="rulesModalTitle" class="modal-title">宜黄麻将规则速查</h2>
           <button id="btnCloseRules" class="btn-close-x" type="button" aria-label="关闭">×</button>
         </div>
         <div class="rules-body">
-          <div class="rules-section">
-            <h3>基本规则</h3>
-            <ul>
-              <li>136 张牌（万、筒、条 + 东南西北白发中），无花牌、无百搭、无赤宝牌。</li>
-              <li>起始 0 分（严格零和），无立直、无吃牌，字牌不能成顺；可碰、暗杠、直杠、补杠。</li>
-              <li><strong>同巡振听</strong>：放弃荣和后暂时不能再荣和，自己摸牌或成功碰牌立即解除。碰后必须先出牌，不能立即杠或自摸。</li>
-              <li><strong>前烧（烧庄）</strong>：庄家首打后，其余三家连续打出同种牌（无人碰杠），庄家给每家 1 分（庄 -3，其余各 +1）。无后烧。</li>
-              <li><strong>轮庄与多响</strong>：允许多响；胡牌者下局坐庄（多响取放铳者逆时针第一位胡牌者）；流局无后烧，庄家下家轮庄。</li>
-            </ul>
+          <div class="rules-quick-facts">
+            <div class="rules-fact"><strong>基本</strong><span>136 张（万筒条 + 东南西北白发中），可碰可杠，不能吃，起始 0 分。</span></div>
+            <div class="rules-fact"><strong>计分</strong><span>点炮放铳者付 <b>X</b>，自摸其余三家各付 <b>X</b>；允许一炮多响。</span></div>
+            <div class="rules-fact"><strong>振听</strong><span>放弃荣和后本巡不能再胡别人，自己摸牌或碰牌后解除；碰后须先出牌。</span></div>
+            <div class="rules-fact"><strong>前烧</strong><span>庄家首打后三家连续跟打同张（无人碰杠），庄家付每家 1 分（庄 -3）。</span></div>
+            <div class="rules-fact rules-fact-wide"><strong>即时杠分（流局不退）</strong><span>暗杠每家付 <b>2</b>（+6） ｜ 直杠放杠者付 <b>2</b>（+2） ｜ 补杠每家付 <b>1</b>（+3，被抢杠不计）</span></div>
           </div>
+
           <div class="rules-section">
-            <h3>即时杠分（流局不退）</h3>
-            <table class="rules-table">
-              <thead><tr><th>杠型</th><th>结算方式</th></tr></thead>
-              <tbody>
-                <tr><td>暗杠</td><td>其余三家每人付 2 分（杠者 +6）</td></tr>
-                <tr><td>直杠（明杠）</td><td>放杠者一人付 2 分（杠者 +2）</td></tr>
-                <tr><td>补杠（加杠）</td><td>其余三家每人付 1 分（杠者 +3；若被抢杠则不计）</td></tr>
-              </tbody>
-            </table>
+            <h3>牌型分值与真牌示例（从低到高）</h3>
+            <div id="rulesHandsGrid" class="rules-hands-grid"></div>
           </div>
-          <div class="rules-section">
-            <h3>牌型分值（点炮放铳者付 X，自摸三家各付 X）</h3>
-            <table class="rules-table">
-              <thead><tr><th>牌型</th><th>分值</th><th>说明</th></tr></thead>
-              <tbody>
-                <tr><td>平胡</td><td>2</td><td>一般形（4 面子 + 1 雀头）</td></tr>
-                <tr><td>十三烂</td><td>3</td><td>无副露，字牌不重复，同花色间距 ≥ 2（序号差 ≥ 3）</td></tr>
-                <tr><td>清一色（假胡）</td><td>4</td><td>全部同一花色即可（允许碰/杠，不要求标准胡形）</td></tr>
-                <tr><td>七星十三烂</td><td>5</td><td>十三烂且含全部 7 张字牌</td></tr>
-                <tr><td>对对（碰碰胡）</td><td>5</td><td>全刻子/杠 + 1 对将</td></tr>
-                <tr><td>七对</td><td>6</td><td>无副露，7 个对子</td></tr>
-                <tr><td>清一色真胡</td><td>7</td><td>同一花色且满足标准胡形</td></tr>
-                <tr><td>清一色大碰碰</td><td>9</td><td>同一花色 + 全刻子/杠 + 1 对将</td></tr>
-                <tr><td>豪七</td><td>10</td><td>七对中含至少 1 组 4 张同牌</td></tr>
-                <tr><td>天胡</td><td>每家 10</td><td>庄家起手自摸，只算天胡，共得 30 分。</td></tr>
-                <tr><td>地和</td><td>庄 10，闲 5</td><td>只限闲家胡庄家首张弃牌。庄家付 10，另两家各付 5。多响逐家结算。</td></tr>
-                <tr><td>字一色</td><td>11</td><td>纯字牌即可（允许假胡）</td></tr>
-                <tr><td>复合牌型</td><td>叠加</td><td>清一色·七对 10 / 清一色·豪七 14 / 字一色·对对 16 / 字一色·七对 17 / 字一色·豪七 21</td></tr>
-                <tr><td>杠上开花 / 抢杠</td><td>×2-1</td><td>无杠上炮；抢杠由被抢杠者一人按原点数 ×2-1 支付（如平胡 3、十三烂 5）</td></tr>
-              </tbody>
-            </table>
+
+          <div class="rules-extra-note">
+            <span><strong>复合叠加：</strong>清一色·七对 <b>10</b> ｜ 清一色·豪七 <b>14</b> ｜ 字一色·对对 <b>16</b> ｜ 字一色·七对 <b>17</b> ｜ 字一色·豪七 <b>21</b></span>
+            <span><strong>倍算：</strong>杠上开花 / 抢杠胡 = 原分值 <b>×2 − 1</b>（例：平胡 3、十三烂 5、七对 11）；无杠上炮。</span>
           </div>
         </div>
       </div>
@@ -889,17 +909,81 @@
     <!-- 语音自动播放恢复按钮（浏览器阻止自动播放时显示） -->
     <button id="btnVoiceResume" class="voice-resume-btn hidden" type="button">点击恢复语音</button>
 
-    <!-- 语音诊断弹窗 -->
-    <div id="voiceDebugModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="voiceDebugTitle">
-      <div class="modal-card modal-md">
-        <div class="modal-head">
-          <h2 id="voiceDebugTitle" class="modal-title">语音诊断</h2>
-          <button id="btnCloseVoiceDebug" class="btn-close-x" type="button" aria-label="关闭">×</button>
+    <!-- 独立启动登录 / 注册弹窗 -->
+    <div id="authModal" class="modal-backdrop auth-modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="modal-card auth-card">
+        <div class="auth-head">
+          <img class="auth-logo" src="./img/logo.png" alt="宜黄麻将">
+          <h2 id="authModalTitle" class="modal-title">宜黄麻将</h2>
         </div>
-        <pre id="voiceDebugBody" class="voice-debug-body">正在采集...</pre>
+        <div class="auth-tabs">
+          <button id="tabAuthLogin" class="account-tab active" type="button">登录</button>
+          <button id="tabAuthRegister" class="account-tab" type="button">注册</button>
+        </div>
+
+        <div id="authLoginPane" class="auth-pane">
+          <label class="profile-label" for="authUsernameInput">昵称 / 账号名</label>
+          <input id="authUsernameInput" class="auth-input" type="text" maxlength="20" placeholder="请输入昵称或账号名" autocomplete="username">
+          <label class="profile-label" for="authPasswordInput">密码</label>
+          <input id="authPasswordInput" class="auth-input" type="password" maxlength="64" placeholder="请输入密码" autocomplete="current-password">
+          <div id="authErrorMsg" class="account-error hidden"></div>
+          <div class="auth-footer">
+            <label class="auth-auto-check">
+              <input id="authAutoLogin" type="checkbox" checked>
+              <span>下次自动登录</span>
+            </label>
+            <button id="btnAuthSubmit" class="btn-modal-primary" type="button">登录</button>
+          </div>
+        </div>
+
+        <div id="authRegisterPane" class="auth-pane hidden">
+          <div class="auth-reg-avatar-row">
+            <button id="authAvatarPreviewBtn" class="auth-avatar-btn" type="button" title="点击上传自定义头像">
+              <img id="authAvatarPreviewImg" src="./img/avatars/openmoji-1F43C.svg" alt="头像预览">
+            </button>
+            <div class="auth-avatar-side">
+              <div id="authAvatarPresetGrid" class="auth-avatar-presets"></div>
+              <button id="btnAuthUploadAvatar" class="btn-upload-avatar" type="button">上传自定义头像</button>
+              <input id="authAvatarFileInput" type="file" accept="image/*" class="hidden">
+            </div>
+          </div>
+          <label class="profile-label" for="authRegNickInput">昵称</label>
+          <input id="authRegNickInput" class="auth-input" type="text" maxlength="12" placeholder="2~12 位中文、字母或数字" autocomplete="username">
+          <label class="profile-label" for="authRegPasswordInput">密码</label>
+          <input id="authRegPasswordInput" class="auth-input" type="password" maxlength="64" placeholder="至少 6 位密码" autocomplete="new-password">
+          <div id="authRegErrorMsg" class="account-error hidden"></div>
+          <div class="auth-footer">
+            <label class="auth-auto-check">
+              <input id="authRegAutoLogin" type="checkbox" checked>
+              <span>下次自动登录</span>
+            </label>
+            <button id="btnAuthRegisterSubmit" class="btn-modal-primary" type="button">注册并进入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 人机局退出二次确认弹窗 -->
+    <div id="exitConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exitConfirmTitle">
+      <div class="modal-card modal-sm">
+        <h2 id="exitConfirmTitle" class="modal-title">退出对局</h2>
+        <p class="modal-subtitle">当前人机对局尚未结束，确定返回大厅？</p>
         <div class="modal-actions">
-          <button id="btnCopyVoiceDebug" type="button" class="btn-modal-secondary">复制诊断信息</button>
-          <button id="btnRefreshVoiceDebug" type="button" class="btn-modal-primary">刷新</button>
+          <button id="btnCancelExitConfirm" class="btn-modal-secondary" type="button">继续打牌</button>
+          <button id="btnConfirmExitLocal" class="btn-modal-primary" type="button">退出</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 联机返回房间投票弹窗 -->
+    <div id="returnVoteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="returnVoteTitle">
+      <div class="modal-card modal-sm">
+        <h2 id="returnVoteTitle" class="modal-title">请求回到房间</h2>
+        <p id="returnVoteDesc" class="modal-subtitle">需所有在线真人玩家同意后返回房间</p>
+        <div id="returnVoteList" class="return-vote-list"></div>
+        <div class="modal-actions">
+          <button id="btnReturnVoteReject" class="btn-modal-secondary" type="button">拒绝</button>
+          <button id="btnReturnVoteAgree" class="btn-modal-primary" type="button">同意</button>
         </div>
       </div>
     </div>
@@ -911,11 +995,17 @@
   <!-- 隐藏的远端语音播放容器 -->
   <div id="remoteAudioContainer" class="hidden" aria-hidden="true"></div>
 
-  <script src="./config.js?v=20261228n"></script>
+  <script src="./config.js?v=20261229a"></script>
   <script src="./js/fair.js?v=20261228n"></script>
-  <script src="./js/yihuang.js?v=20261228n"></script>
-  <script src="./js/sound.js?v=20261228n"></script>
-  <script src="./training/policy.js?v=20261228n"></script>
-  <script src="./js/ui.js?v=20261229g"></script>
+  <script src="./js/yihuang.js?v=20261229a"></script>
+  <script src="./js/sound.js?v=20261230x"></script>
+  <script src="./training/policy.js?v=20261230y"></script>
+  <script src="./training/rl/actor_browser.js?v=20261230y"></script>
+  <script type="module">
+    import { MahjongTable3D } from './js/table3d.js?v=20261231m';
+    window.MahjongTable3D = MahjongTable3D;
+    window.dispatchEvent(new CustomEvent('yihuang:table3d-ready'));
+  </script>
+  <script src="./js/ui.js?v=20261231n"></script>
 </body>
 </html>

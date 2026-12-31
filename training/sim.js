@@ -4,13 +4,18 @@ const {Game}=require('../js/yihuang');
 const fair=require('../js/fair');
 const {candidates,features,choose}=require('./policy');
 
-function simulate(seed, model, modelSeat, observe) {
+function simulate(seed, model, modelSeat, observe, control, check) {
   const g=new Game({humanSeat:-1});
+  if (control) {
+    // 批量训练不留整局回放，状态转移和结算仍走游戏引擎。
+    g.pushReplayStep = g.finalizeRoundReplay = () => {};
+  }
   g.nextDealerSeat=0;
   g.startRound(fair.createRoundWall(seed, 'offline-'+seed));
   let decisions=0;
   function decision(seat, waiter) {
     if (++decisions>500) throw Error('stalled '+seed);
+    if (control) return control(g,seat,waiter);
     if (seat===modelSeat) return choose(model,g,seat,waiter);
     const a=waiter ? g.decideCallAction(seat,waiter) : g.decideTurnAction(seat);
     if (observe) {
@@ -35,6 +40,7 @@ function simulate(seed, model, modelSeat, observe) {
     }
   }
   const r=g.lastRoundResult;
+  if (check) check(g);
   if (r.deltas.reduce((a,b)=>a+b,0)!==0) throw Error('nonzero sum');
   return r;
 }
