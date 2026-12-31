@@ -347,6 +347,7 @@ function checkVoiceSignalRate(room, clientId, now) {
 function serializeRoomMeta(room) {
   return {
     roomId: room.roomId,
+    ruleVariant: Yihuang.normalizeRuleVariant(room.ruleVariant),
     status: room.status,
     canStart: canStart(room),
     spectators: Array.from(room.spectators?.values() || [], w => ({ name: w.name, avatar: w.avatar })),
@@ -396,7 +397,7 @@ function serializeGameForSeat(room, viewerSeat) {
         kind: m.kind,
         open: m.open,
         kanType: m.kanType,
-        tiles: m.open ? m.tiles : (idx === viewerSeat || revealAll ? m.tiles : m.tiles.map(() => ({ uid: -1, id: -1 }))),
+        tiles: m.tiles,
         calledTile: m.calledTile,
         fromSeat: m.fromSeat
       })),
@@ -424,6 +425,7 @@ function serializeGameForSeat(room, viewerSeat) {
   return {
     spectator: viewerSeat < 0,
     viewerSeat: Math.max(0, viewerSeat),
+    ruleVariant: Yihuang.normalizeRuleVariant(g.ruleVariant || room.ruleVariant),
     decisionId: room.decisionId,
     turnBankMs: viewerSeat >= 0 ? room.banks?.[viewerSeat] : undefined,
     remainingMs: room.deadline == null ? null : Math.max(0, room.deadline - Date.now()),
@@ -848,7 +850,14 @@ const server = http.createServer(async (req, res) => {
       if (requested && requested !== room.game.lastRoundReplay.id) {
         return sendJson(res, 409, { error: '本局已切换' });
       }
-      const rawBuf = Buffer.from(JSON.stringify(room.game.lastRoundReplay), 'utf8');
+      const replayPayload = Object.assign({}, room.game.lastRoundReplay, {
+        avatars: [0, 1, 2, 3].map(i => {
+          const sm = room.seats[i];
+          return sm ? (sm.avatar || './img/avatars/av1.svg') : DEFAULT_AI_AVATARS[i % DEFAULT_AI_AVATARS.length];
+        }),
+        clientIds: [0, 1, 2, 3].map(i => room.seats[i]?.clientId || null)
+      });
+      const rawBuf = Buffer.from(JSON.stringify(replayPayload), 'utf8');
       const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       const outBuf = acceptGzip ? zlib.gzipSync(rawBuf) : rawBuf;
       const headers = Object.assign({
@@ -889,8 +898,9 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ...serializeRoomMeta(existing), seat: index, sessionId: existing.seats[index].sessionId });
       }
       const roomId = generateRoomId();
+      const ruleVariant = Yihuang.normalizeRuleVariant(body.ruleVariant);
       const room = {
-        roomId, createId: body.createId, status: 'WAITING', hostClientId: clientId,
+        roomId, createId: body.createId, ruleVariant, status: 'WAITING', hostClientId: clientId,
         seats: [null, null, null, null], returnSeats: new Map(), spectators: new Map(),
         game: null, clients: new Map(), chatHistory: [], nextRoundReady: new Set(),
         eventSeq: 0, lastSplashEvent: null, lastBannerEvent: null
@@ -1020,7 +1030,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/room/interact') {
-        const ALLOWED_PROPS = ['egg', 'flower', 'bomb', 'cheers'];
+        const ALLOWED_PROPS = ['egg', 'flower', 'bomb', 'cheers', 'tea', 'slipper', 'tomato', 'hammer', 'ice'];
         const propId = String(body.propId || '').trim();
         const targetSeat = Number(body.targetSeat);
         if (!ALLOWED_PROPS.includes(propId) || !Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat > 3 || targetSeat === seatIdx) {
@@ -1216,6 +1226,7 @@ const server = http.createServer(async (req, res) => {
         room.game = new Yihuang.Game({
           humanSeats,
           names,
+          ruleVariant: room.ruleVariant || 'yihuang',
           aiPolicy: SERVER_AI_POLICY,
           onEvent: ev => {
             if (ev.type === 'call') {

@@ -105,17 +105,26 @@
   ];
 
   const PROP_SVGS = {
-    egg: `<svg viewBox="0 0 48 48"><ellipse cx="24" cy="26" rx="14" ry="18" fill="#fff3d1" stroke="#b45309" stroke-width="2.5"/><ellipse cx="19" cy="18" rx="4" ry="7" fill="#fff" opacity="0.7" transform="rotate(-14 19 18)"/></svg>`,
-    flower: `<svg viewBox="0 0 48 48"><path d="M24 27 L24 44" stroke="#16a34a" stroke-width="4" stroke-linecap="round"/><path d="M24 36 Q15 32 13 27 Q19 29 24 33 Z" fill="#22c55e"/><path d="M24 34 Q33 30 35 25 Q29 27 24 31 Z" fill="#16a34a"/><circle cx="24" cy="14" r="7" fill="#f43f5e"/><circle cx="15" cy="20" r="6.5" fill="#fb7185"/><circle cx="33" cy="20" r="6.5" fill="#fb7185"/><circle cx="18" cy="27" r="6" fill="#e11d48"/><circle cx="30" cy="27" r="6" fill="#e11d48"/><circle cx="24" cy="20" r="5.5" fill="#fde047"/></svg>`,
-    bomb: `<svg viewBox="0 0 48 48"><path d="M29 14 Q34 8 40 10" fill="none" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M40 5 L42 9 L46 10 L42 12 L40 16 L38 12 L34 10 L38 9 Z" fill="#fde047"/><circle cx="22" cy="28" r="15" fill="#1e293b" stroke="#0f172a" stroke-width="2.5"/><rect x="19" y="10" width="9" height="6" rx="2" fill="#475569" transform="rotate(24 23 13)"/><ellipse cx="16" cy="22" rx="4.5" ry="3" fill="#94a3b8" opacity="0.6" transform="rotate(-32 16 22)"/></svg>`,
-    cheers: `<svg viewBox="0 0 48 48"><rect x="10" y="17" width="24" height="22" rx="5" fill="#fef3c7" stroke="#92400e" stroke-width="2.5"/><path d="M34 21 Q42 21 42 28 Q42 35 34 35" fill="none" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><rect x="13" y="21" width="18" height="15" rx="3" fill="#10b981" opacity="0.8"/><path d="M18 12 Q16 8 19 5 M25 12 Q23 8 26 5" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round"/></svg>`
+    egg: `<svg viewBox="0 0 48 48" fill="none"><defs><radialGradient id="pg-egg-b" cx="38%" cy="32%" r="65%"><stop offset="0%" stop-color="#fffef9"/><stop offset="55%" stop-color="#f7e3b5"/><stop offset="100%" stop-color="#d49d54"/></radialGradient><radialGradient id="pg-egg-s" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs><ellipse cx="24" cy="43" rx="11" ry="2.6" fill="#000" opacity="0.16"/><path d="M24 6C15.5 6 10 17.5 10 28C10 36.8 15.8 42.5 24 42.5C32.2 42.5 38 36.8 38 28C38 17.5 32.5 6 24 6Z" fill="url(#pg-egg-b)" stroke="#a86d28" stroke-width="1.4"/><ellipse cx="18.5" cy="18.5" rx="4.2" ry="7.2" fill="url(#pg-egg-s)" transform="rotate(-18 18.5 18.5)"/><path d="M16 34.5C18.5 38.2 23 39.8 28.5 38.8" stroke="#fff7e6" stroke-width="1.4" stroke-linecap="round" opacity="0.45"/></svg>`,
+    flower: `<svg viewBox="0 0 48 48" fill="none"><defs><radialGradient id="pg-rose-o" cx="42%" cy="35%" r="65%"><stop offset="0%" stop-color="#ff6b8b"/><stop offset="55%" stop-color="#e11d48"/><stop offset="100%" stop-color="#881337"/></radialGradient><radialGradient id="pg-rose-i" cx="45%" cy="35%" r="60%"><stop offset="0%" stop-color="#fda4af"/><stop offset="50%" stop-color="#f43f5e"/><stop offset="100%" stop-color="#be123c"/></radialGradient><linearGradient id="pg-rose-stem" x1="24" y1="24" x2="24" y2="45" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22c55e"/><stop offset="100%" stop-color="#15803d"/></linearGradient></defs><path d="M24 25C24 31 23.2 38 22 44" stroke="url(#pg-rose-stem)" stroke-width="3.2" stroke-linecap="round"/><path d="M23.5 35C16.5 34.5 12 31.5 11.5 27.5C16.5 27.2 21 29.8 23.5 33.2Z" fill="#16a34a"/><path d="M23.5 32.5C29.5 31.5 35 28.8 36.5 24.8C31.5 24.8 26.8 27.2 23.8 30.8Z" fill="#22c55e"/><circle cx="17.5" cy="18.5" r="7.2" fill="url(#pg-rose-o)"/><circle cx="30.5" cy="18.5" r="7.2" fill="url(#pg-rose-o)"/><circle cx="24" cy="13.5" r="7.8" fill="url(#pg-rose-o)"/><circle cx="20.2" cy="22.5" r="6.8" fill="url(#pg-rose-o)"/><circle cx="27.8" cy="22.5" r="6.8" fill="url(#pg-rose-o)"/><circle cx="24" cy="17.8" r="6.4" fill="url(#pg-rose-i)"/><path d="M20.2 16.8C20.8 14 25 13 27.2 15.2C29 17 28 20.5 25 21C22.2 21.4 20.8 19.2 22 17.5C23 16.1 25.2 16.4 25.4 17.9" stroke="#ffe4e6" stroke-width="1.5" stroke-linecap="round" opacity="0.88"/><path d="M19 25.5L24 27.5L29 25.5L24 23.5Z" fill="#15803d"/></svg>`,
+    bomb: `<svg viewBox="0 0 48 48" fill="none"><defs><radialGradient id="pg-bomb-b" cx="35%" cy="30%" r="68%"><stop offset="0%" stop-color="#64748b"/><stop offset="35%" stop-color="#273244"/><stop offset="78%" stop-color="#0f172a"/><stop offset="100%" stop-color="#020617"/></radialGradient><linearGradient id="pg-bomb-cap" x1="18" y1="9" x2="29" y2="16" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#334155"/></linearGradient><radialGradient id="pg-bomb-sp" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#fde047"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient></defs><ellipse cx="21" cy="43.5" rx="12" ry="2.4" fill="#000" opacity="0.18"/><path d="M27.5 13.5C30 9.2 34.5 7.5 39 9.5" stroke="#b45309" stroke-width="3" stroke-linecap="round"/><path d="M27.5 13.5C30 9.2 34.5 7.5 39 9.5" stroke="#fde68a" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round"/><circle cx="39.5" cy="9.5" r="7" fill="url(#pg-bomb-sp)"/><path d="M39.5 3.5L41.2 7.8L45.5 9.5L41.2 11.2L39.5 15.5L37.8 11.2L33.5 9.5L37.8 7.8Z" fill="#fef08a"/><rect x="19" y="10.2" width="9.2" height="5.8" rx="2" fill="url(#pg-bomb-cap)" stroke="#1e293b" stroke-width="1.2" transform="rotate(24 23.6 13.1)"/><circle cx="21.5" cy="28.5" r="14.2" fill="url(#pg-bomb-b)" stroke="#020617" stroke-width="1.4"/><ellipse cx="15.8" cy="22.4" rx="4.4" ry="2.7" fill="#cbd5e1" opacity="0.58" transform="rotate(-34 15.8 22.4)"/><circle cx="13.8" cy="26.2" r="1.4" fill="#e2e8f0" opacity="0.5"/></svg>`,
+    tea: `<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="pg-tea-cup" x1="10" y1="18" x2="36" y2="39" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#d5efe4"/><stop offset="48%" stop-color="#9ad0be"/><stop offset="100%" stop-color="#5d9c89"/></linearGradient><radialGradient id="pg-tea-liq" cx="45%" cy="40%" r="55%"><stop offset="0%" stop-color="#d9f99d"/><stop offset="60%" stop-color="#84cc16"/><stop offset="100%" stop-color="#4d7c0f"/></radialGradient><linearGradient id="pg-tea-saucer" x1="8" y1="38" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#bce3d5"/><stop offset="100%" stop-color="#5c9584"/></linearGradient></defs><ellipse cx="24" cy="40.5" rx="16" ry="3.8" fill="url(#pg-tea-saucer)" stroke="#3d6e60" stroke-width="1.1"/><path d="M11 20.5C11 33.5 16 39 24 39C32 39 37 33.5 37 20.5Z" fill="url(#pg-tea-cup)" stroke="#3d6e60" stroke-width="1.4"/><ellipse cx="24" cy="20.5" rx="13" ry="4.4" fill="#e6f7f0" stroke="#4f8574" stroke-width="1.2"/><ellipse cx="24" cy="20.8" rx="10.4" ry="3" fill="url(#pg-tea-liq)"/><path d="M15.2 26C16.2 31.8 19.2 35.5 23 36.2" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.52"/><path d="M18.5 14.5C17 11.8 19.5 9.8 18.2 7" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.88"/><path d="M25.5 13.5C24 10.5 26.8 8.2 25.5 5.2" stroke="#e2f7ef" stroke-width="2" stroke-linecap="round" opacity="0.82"/><path d="M31.5 15C30.4 12.6 32.4 11 31.2 8.6" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.72"/></svg>`,
+    slipper: `<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="pg-slip-sole" x1="12" y1="7" x2="36" y2="42" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#38bdf8"/><stop offset="55%" stop-color="#0284c7"/><stop offset="100%" stop-color="#0369a1"/></linearGradient><linearGradient id="pg-slip-strap" x1="12" y1="16" x2="36" y2="26" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fb923c"/><stop offset="100%" stop-color="#ea580c"/></linearGradient></defs><g transform="rotate(-18 24 24)"><path d="M24 5.5C30.5 5.5 34.5 11.5 34 21C33.6 28.5 32.2 34.5 31.2 38C30.2 41.5 27.5 43.2 23.8 43.2C20.2 43.2 17.5 41.5 16.5 37.8C15.5 34.2 14.2 28.5 14 21C13.8 11.5 17.5 5.5 24 5.5Z" fill="#075985" transform="translate(1.5, 2)"/><path d="M24 5.5C30.5 5.5 34.5 11.5 34 21C33.6 28.5 32.2 34.5 31.2 38C30.2 41.5 27.5 43.2 23.8 43.2C20.2 43.2 17.5 41.5 16.5 37.8C15.5 34.2 14.2 28.5 14 21C13.8 11.5 17.5 5.5 24 5.5Z" fill="url(#pg-slip-sole)" stroke="#0c4a6e" stroke-width="1.3"/><path d="M18 11.5H30M17.5 33.5H30.5M18.8 37.5H29.2" stroke="#bae6fd" stroke-width="1.2" stroke-linecap="round" opacity="0.45"/><path d="M13.6 18.5C17.5 15.2 30.5 15.2 34.4 18.5L33.6 26.2C29.5 23.4 18.5 23.4 14.4 26.2Z" fill="url(#pg-slip-strap)" stroke="#9a3412" stroke-width="1.2"/><path d="M16.5 19.2C20.5 17.4 27.5 17.4 31.5 19.2" stroke="#fed7aa" stroke-width="1.5" stroke-linecap="round" opacity="0.72"/></g></svg>`,
+    tomato: `<svg viewBox="0 0 48 48" fill="none"><defs><radialGradient id="pg-tom-b" cx="36%" cy="32%" r="66%"><stop offset="0%" stop-color="#ff7a7a"/><stop offset="42%" stop-color="#ef4444"/><stop offset="85%" stop-color="#b91c1c"/><stop offset="100%" stop-color="#7f1d1d"/></radialGradient></defs><ellipse cx="24" cy="42.5" rx="13" ry="2.5" fill="#000" opacity="0.16"/><path d="M24 14.5C14.5 14.5 8 20.5 8.5 29.2C9 37.2 15.6 42 24 42C32.4 42 39 37.2 39.5 29.2C40 20.5 33.5 14.5 24 14.5Z" fill="url(#pg-tom-b)" stroke="#991b1b" stroke-width="1.3"/><ellipse cx="17.2" cy="22.8" rx="4.6" ry="3" fill="#fecaca" opacity="0.65" transform="rotate(-28 17.2 22.8)"/><circle cx="14.5" cy="26.8" r="1.4" fill="#fee2e2" opacity="0.6"/><path d="M24 14.5L23.2 8.2C24.2 7.6 25.4 7.8 25.8 8.6L25 14.5Z" fill="#15803d"/><path d="M24 14.8C20.5 11.8 16.5 12.2 14.5 14.5C17.8 15.2 20.5 16.2 23 17.4C20.2 18.2 18.2 19.6 17.5 21.4C20.4 20.2 22.8 18.8 24 17.8C25.2 18.8 27.6 20.2 30.5 21.4C29.8 19.6 27.8 18.2 25 17.4C27.5 16.2 30.2 15.2 33.5 14.5C31.5 12.2 27.5 11.8 24 14.8Z" fill="#22c55e" stroke="#166534" stroke-width="1" stroke-linejoin="round"/></svg>`,
+    hammer: `<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="pg-ham-h" x1="12" y1="8" x2="34" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#b45309"/><stop offset="100%" stop-color="#78350f"/></linearGradient><linearGradient id="pg-ham-s" x1="20" y1="22" x2="40" y2="42" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#fde68a"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs><g transform="rotate(-12 24 24)"><rect x="23" y="21" width="6.2" height="22" rx="3" fill="url(#pg-ham-s)" stroke="#92400e" stroke-width="1.3" transform="rotate(-32 26 32)"/><rect x="10" y="9.5" width="23" height="13.5" rx="3.2" fill="url(#pg-ham-h)" stroke="#78350f" stroke-width="1.4" transform="rotate(-32 21.5 16.2)"/><ellipse cx="13.2" cy="21" rx="3" ry="6.2" fill="#fcd34d" stroke="#78350f" stroke-width="1.2" transform="rotate(-32 13.2 21)"/><path d="M16 14L27.5 7.2" stroke="#fef3c7" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/></g></svg>`,
+    ice: `<svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="pg-ice-top" x1="10" y1="8" x2="38" y2="20" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#f0f9ff"/><stop offset="100%" stop-color="#bae6fd"/></linearGradient><linearGradient id="pg-ice-l" x1="9" y1="17" x2="24" y2="41" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#7dd3fc"/><stop offset="100%" stop-color="#0284c7"/></linearGradient><linearGradient id="pg-ice-r" x1="24" y1="17" x2="40" y2="41" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0369a1"/></linearGradient></defs><polygon points="24,7 39,15 24,23 9,15" fill="url(#pg-ice-top)" stroke="#0ea5e9" stroke-width="1.3" stroke-linejoin="round"/><polygon points="9,15 24,23 24,41 9,33" fill="url(#pg-ice-l)" stroke="#0284c7" stroke-width="1.3" stroke-linejoin="round"/><polygon points="39,15 24,23 24,41 39,33" fill="url(#pg-ice-r)" stroke="#0369a1" stroke-width="1.3" stroke-linejoin="round"/><path d="M14 14.5L23.5 10.2M13 21.5L19.5 25M28.5 25.5L35 21.8" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" opacity="0.82"/><path d="M35 8.5L36 10.5L38 11.5L36 12.5L35 14.5L34 12.5L32 11.5L34 10.5Z" fill="#ffffff"/></svg>`
   };
+  PROP_SVGS.cheers = PROP_SVGS.tea;
 
   const PROPS = [
-    { id: 'egg',    label: '扔鸡蛋' },
-    { id: 'flower', label: '赠鲜花' },
-    { id: 'bomb',   label: '丢炸弹' },
-    { id: 'cheers', label: '敬好茶' }
+    { id: 'egg',     label: '扔鸡蛋' },
+    { id: 'flower',  label: '赠鲜花' },
+    { id: 'bomb',    label: '丢炸弹' },
+    { id: 'tea',     label: '敬好茶' },
+    { id: 'slipper', label: '拍拖鞋' },
+    { id: 'tomato',  label: '砸番茄' },
+    { id: 'hammer',  label: '敲木锤' },
+    { id: 'ice',     label: '冻冰块' }
   ];
 
   const ORIENT = {
@@ -199,6 +208,7 @@
     btnHallReplays: document.getElementById('btnHallReplays'),
 
     waitRoomCode: document.getElementById('waitRoomCode'),
+    waitRuleBadge: document.getElementById('waitRuleBadge'),
     btnCopyCode: document.getElementById('btnCopyCode'),
     btnCopyLink: document.getElementById('btnCopyLink'),
     waitingStatus: document.getElementById('waitingStatus'),
@@ -404,6 +414,9 @@
   let lastTable3dPayload = null;
   let table3dResizeObs = null;
   let table3dMatCfg = { style: 'indigo', customUrl: '' };
+  let consoleDiffActive = false;
+  let consoleDiffTimer = null;
+  let lastConsoleActiveSeat = 0;
 
   // 投影使用牌桌的局部坐标。竖屏浏览器旋转 90° 后仍按同一套尺寸排布。
   let tableOverlayFrame = 0;
@@ -419,7 +432,7 @@
       const hand = el.hands[0];
       // 摸牌空位也计入宽度，避免摸切时缩放整排。DOM 副露只保留给动画定位。
       const melds = tiles.filter(tile => tile.ownMeld);
-      // 从原始锚点测量，重复刷新或切换回放视角时不累加位移。
+      // 锁定左端锚点绝不随副露位移；仅在副露极多（如多杠）空间不足时按比例收窄牌宽防止重叠。
       hand.style.removeProperty('translate');
       if (melds.length && hand.children.length) {
         const span = Math.min(...melds.map(tile => tile.left)) - rect(hand).left;
@@ -427,8 +440,6 @@
         const slots = Math.max(hand.children.length, 14 - table3d.liveState.seats[0].melds.length * 3);
         const handWidth = slots * .9 + .32;
         hand.style.setProperty('--meld-limit', Math.max(1, room) / handWidth + 'px');
-        // 仅利用多余的空白，摸牌后与副露留约一张牌宽，最多右移桌宽的 11%。
-        hand.style.translate = `clamp(0px, ${span}px - ${handWidth + .9} * var(--hand-w), 11cqw) 0`;
       } else {
         hand.style.removeProperty('--meld-limit');
       }
@@ -439,7 +450,7 @@
       const far = table3d.projectWorldToScreenNorm(0, .12, -3);
       const near = table3d.projectWorldToScreenNorm(3, 0, 3);
       const blocked = [...tiles, {left:(1-near.u)*w, top:far.v*h, right:near.u*w, bottom:near.v*h}];
-      const controls = '#hand0, #replayBar, #btnRepWrenchTab, #btnAssistHandle, #btnRepToolbarToggle, #repRightStack, #repRatings, #btnTableExit, #btnRepExit, #btnSettings, #turnClock, #btnTenpaiInfo, #commDock, .action-bar';
+      const controls = '#hand0, #replayBar, #repWrenchDrawer:not(.is-open) #btnRepWrenchTab, #assistDrawer:not(.is-open) #btnAssistHandle, #btnRepToolbarToggle, #repRightStack, #repRatings, #btnTableExit, #btnRepExit, #btnSettings, #turnClock, #btnTenpaiInfo, #commDock, .action-bar';
       for (const node of document.querySelectorAll(controls)) {
         const r = rect(node);
         if (r.width && r.height) blocked.push(r);
@@ -544,15 +555,24 @@
     const latestDiscardUid = state.lastDiscardInfo && state.lastDiscardInfo.tile ? state.lastDiscardInfo.tile.uid : null;
     const ronDangerIds = opts.ronDangerIds || null;
     const openHands = !!opts.openHands;
+    const isReplay = !!opts.isReplay;
+    const activeAbs = (state.phase === 'DISCARD_SETTLING' && state.lastDiscardInfo)
+      ? state.lastDiscardInfo.seat
+      : state.currentSeat;
+    if (Number.isInteger(activeAbs) && activeAbs >= 0) {
+      lastConsoleActiveSeat = (activeAbs - viewerSeat + 4) % 4;
+    }
     const consoleInfo = {
       roundLabel: state.roundLabel || '第 1 局',
       wallRemain: state.wallRemain ?? 0,
-      activeSeat: state.phase === 'TURN' ? ((state.currentSeat - viewerSeat + 4) % 4) : -1,
+      activeSeat: lastConsoleActiveSeat,
       dealerRelSeat: (state.dealerSeat - viewerSeat + 4) % 4,
       scores: [0, 1, 2, 3].map(r => {
         const sc = Number(state.players[(viewerSeat + r) % 4]?.score) || 0;
         return sc > 0 ? `+${sc}` : String(sc);
       }),
+      rawScores: [0, 1, 2, 3].map(r => Number(state.players[(viewerSeat + r) % 4]?.score) || 0),
+      diffMode: consoleDiffActive,
       winds: [0, 1, 2, 3].map(r => {
         const abs = (viewerSeat + r) % 4;
         return WINDS[(abs - state.dealerSeat + 4) % 4];
@@ -567,7 +587,8 @@
         .map(d => ({
           uid: d.tile.uid,
           id: d.tile.id,
-          tsumogiri: !!d.tsumogiri,
+          tsumogiri: isReplay && !!d.tsumogiri,
+          dimTsumogiri: isReplay && !!d.tsumogiri,
           ronDanger: !!(ronDangerIds && ronDangerIds.has(d.tile.id)),
           latest: latestDiscardUid !== null && d.tile.uid === latestDiscardUid
         }));
@@ -580,13 +601,14 @@
         const fromRel = (m.fromSeat !== null && m.fromSeat !== undefined)
           ? (m.fromSeat - abs + 4) % 4
           : 3;
-        return { kind, id: tiles[0] ? tiles[0].id : 0, fromRel };
+        const meldTileId = tiles[0] ? tiles[0].id : 0;
+        return { kind, id: meldTileId, fromRel };
       });
       const isRevealed = rel !== 0 && openHands && Array.isArray(p.hand);
       const handIds = isRevealed ? p.hand.map(t => t.id) : [];
       const handUids = isRevealed ? p.hand.map(t => t.uid) : [];
       const handCount = Array.isArray(p.hand) ? p.hand.length : (p.handCount || 0);
-      const drawGap = handCount % 3 === 2 && !(state.mustDiscardAfterPon && abs === state.currentSeat);
+      const drawGap = handCount % 3 === 2;
       return { discards, melds, open: isRevealed, hand: handIds, handUids, handCount, drawGap };
     });
     return { consoleInfo, seats };
@@ -594,6 +616,30 @@
 
   function isTable3DActive() {
     return !!(table3d && el.mahjongTable && el.mahjongTable.classList.contains('is-3d-mode'));
+  }
+
+  function refreshConsoleScoreDiff() {
+    if (!lastTable3dPayload || !lastTable3dPayload.consoleInfo) return;
+    lastTable3dPayload.consoleInfo.diffMode = consoleDiffActive;
+    if (table3d && isTable3DActive()) {
+      table3d.setConsoleInfo(lastTable3dPayload.consoleInfo);
+      table3d.renderOnce();
+    }
+  }
+
+  function triggerConsoleScoreDiff() {
+    if (!isTable3DActive() || !lastTable3dPayload || !lastTable3dPayload.consoleInfo) return;
+    consoleDiffActive = true;
+    if (consoleDiffTimer) {
+      clearTimeout(consoleDiffTimer);
+      consoleDiffTimer = null;
+    }
+    refreshConsoleScoreDiff();
+    consoleDiffTimer = setTimeout(() => {
+      consoleDiffTimer = null;
+      consoleDiffActive = false;
+      refreshConsoleScoreDiff();
+    }, 2000);
   }
 
   function syncTable3D(state, opts = {}) {
@@ -1828,123 +1874,477 @@
     }
   }
 
-  function playPropSfx(propId) {
+  function normalizePropId(propId) {
+    return propId === 'cheers' ? 'tea' : (PROP_SVGS[propId] ? propId : 'flower');
+  }
+
+  function playPropSfx(propId, phase = 'impact') {
     if (!profile.sfxEnabled) return;
+    const pid = normalizePropId(propId);
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
+      const vol = Math.max(0.05, Math.min(1, Number(profile.sfxVolume ?? 0.85)));
 
-      if (propId === 'bomb') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(160, now);
-        osc.frequency.exponentialRampToValueAtTime(34, now + 0.32);
-        gain.gain.setValueAtTime(0.18, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-        osc.start(now); osc.stop(now + 0.36);
-      } else if (propId === 'egg') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
-        gain.gain.setValueAtTime(0.14, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-        osc.start(now); osc.stop(now + 0.18);
-      } else {
+      const makeNoise = (durSec) => {
+        const len = Math.max(1, Math.floor(ctx.sampleRate * durSec));
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        return src;
+      };
+
+      if (pid === 'bomb' && phase === 'fuse') {
+        const n = makeNoise(0.35);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(3400, now);
+        bp.Q.value = 1.6;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.045 * vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        n.connect(bp); bp.connect(g); g.connect(ctx.destination);
+        n.start(now); n.stop(now + 0.35);
+      } else if (pid === 'bomb') {
+        // 深沉爆炸低频 + 冲击噪声
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(propId === 'flower' ? 660 : 520, now);
-        osc.frequency.exponentialRampToValueAtTime(propId === 'flower' ? 990 : 780, now + 0.22);
-        gain.gain.setValueAtTime(0.09, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-        osc.start(now); osc.stop(now + 0.28);
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.42);
+        og.gain.setValueAtTime(0.28 * vol, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(og); og.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.46);
+
+        const n = makeNoise(0.42);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1400, now);
+        lp.frequency.exponentialRampToValueAtTime(180, now + 0.4);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.22 * vol, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        n.connect(lp); lp.connect(ng); ng.connect(ctx.destination);
+        n.start(now); n.stop(now + 0.43);
+      } else if (pid === 'egg' || pid === 'tomato') {
+        // 脆裂 + 汁液拍溅
+        const n = makeNoise(0.18);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(pid === 'egg' ? 1900 : 1200, now);
+        bp.Q.value = 0.9;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.18 * vol, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+        n.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+        n.start(now); n.stop(now + 0.18);
+
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(pid === 'egg' ? 360 : 250, now);
+        osc.frequency.exponentialRampToValueAtTime(95, now + 0.15);
+        og.gain.setValueAtTime(0.14 * vol, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(og); og.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.17);
+      } else if (pid === 'flower') {
+        // 柔和竖琴滑音
+        [587.3, 739.9, 880, 1174.6].forEach((freq, idx) => {
+          const t0 = now + idx * 0.055;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0);
+          g.gain.setValueAtTime(0.075 * vol, t0);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t0); osc.stop(t0 + 0.34);
+        });
+      } else if (pid === 'tea') {
+        // 清脆青瓷碰杯声
+        [2480, 3720].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.01);
+          g.gain.setValueAtTime((idx === 0 ? 0.11 : 0.06) * vol, now + idx * 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(now + idx * 0.01); osc.stop(now + 0.4);
+        });
+      } else if (pid === 'slipper') {
+        // 清脆拍打声
+        const n = makeNoise(0.12);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(950, now);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.28 * vol, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        n.connect(hp); hp.connect(ng); ng.connect(ctx.destination);
+        n.start(now); n.stop(now + 0.12);
+
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.exponentialRampToValueAtTime(70, now + 0.09);
+        og.gain.setValueAtTime(0.18 * vol, now);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        osc.connect(og); og.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.11);
+      } else if (pid === 'hammer') {
+        // 卡通木锤“咚”声
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(145, now + 0.12);
+        g.gain.setValueAtTime(0.2 * vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.15);
+      } else if (pid === 'ice' && phase === 'shatter') {
+        // 冰层碎裂脆响
+        const n = makeNoise(0.24);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2600, now);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.18 * vol, now);
+        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        n.connect(hp); hp.connect(ng); ng.connect(ctx.destination);
+        n.start(now); n.stop(now + 0.24);
+        [2950, 4120, 5200].forEach((freq, idx) => {
+          const t0 = now + idx * 0.025;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          g.gain.setValueAtTime(0.06 * vol, t0);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t0); osc.stop(t0 + 0.16);
+        });
+      } else if (pid === 'ice') {
+        // 结冰寒气晶莹声
+        [1568, 2093, 2637].forEach((freq, idx) => {
+          const t0 = now + idx * 0.04;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0);
+          g.gain.setValueAtTime(0.065 * vol, t0);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t0); osc.stop(t0 + 0.26);
+        });
       }
-      setTimeout(() => ctx.close().catch(() => {}), 500);
+      setTimeout(() => ctx.close().catch(() => {}), 700);
     } catch (_) {}
   }
 
-  function spawnImpactFx(x, y, propId, targetBadge) {
+  function triggerBadgeClass(badge, cls, durationMs, timerKey) {
+    if (!badge) return;
+    if (badge[timerKey]) clearTimeout(badge[timerKey]);
+    badge.classList.remove(cls);
+    void badge.offsetWidth;
+    badge.classList.add(cls);
+    badge[timerKey] = setTimeout(() => {
+      badge.classList.remove(cls);
+      badge[timerKey] = null;
+    }, durationMs);
+  }
+
+  function spawnImpactFx(x, y, propId, targetBadge, avSize = 72) {
+    const pid = normalizePropId(propId);
+    const s = avSize / 64;
     const impact = document.createElement('div');
     impact.className = 'fx-impact';
     impact.style.left = `${x}px`;
     impact.style.top = `${y}px`;
+    impact.style.setProperty('--fx-av', `${avSize}px`);
     el.fxLayer.appendChild(impact);
 
-    playPropSfx(propId);
+    if (pid === 'bomb') {
+      // 550~620ms 亮光命中 → 620~850ms 橙黄火焰爆开 → 850~1400ms 灰黑烟雾膨胀消散 → 1400~2200ms 头像熏黑恢复
+      playPropSfx('bomb', 'impact');
+      triggerBadgeClass(targetBadge, 'hit-shake', 680, '_fxShakeTimer');
+      triggerBadgeClass(targetBadge, 'hit-scorch', 1650, '_fxScorchTimer');
 
-    if (targetBadge) {
-      const cls = (propId === 'egg' || propId === 'bomb') ? 'hit-shake' : 'hit-glow';
-      targetBadge.classList.remove('hit-shake', 'hit-glow');
-      void targetBadge.offsetWidth;
-      targetBadge.classList.add(cls);
-      setTimeout(() => targetBadge.classList.remove(cls), 950);
+      const flash = document.createElement('div');
+      flash.className = 'fx-bomb-flash';
+      impact.appendChild(flash);
+
+      const shock = document.createElement('div');
+      shock.className = 'fx-blast-ring';
+      impact.appendChild(shock);
+
+      const flame = document.createElement('div');
+      flame.className = 'fx-bomb-flame';
+      flame.innerHTML = `<svg viewBox="0 0 100 100"><defs><radialGradient id="fx-bf-g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff"/><stop offset="28%" stop-color="#fef08a"/><stop offset="65%" stop-color="#fb923c"/><stop offset="100%" stop-color="#dc2626" stop-opacity="0.88"/></radialGradient></defs><polygon points="50,4 60,28 84,18 70,42 96,54 68,61 78,86 52,70 36,94 34,66 8,70 26,46 6,28 34,32" fill="url(#fx-bf-g)"/><polygon points="50,20 56,36 72,30 62,45 78,54 59,58 64,74 50,62 39,76 40,58 23,59 35,46 24,33 41,36" fill="#fef9c3"/></svg>`;
+      impact.appendChild(flame);
+
+      // 火焰火星
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.25;
+        const dist = (42 + Math.random() * 38) * s;
+        const sp = document.createElement('div');
+        sp.className = 'fx-bomb-spark-fly';
+        sp.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+        sp.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist)}px`);
+        sp.style.setProperty('--delay', `${40 + Math.round(Math.random() * 60)}ms`);
+        impact.appendChild(sp);
+      }
+
+      // 灰黑色膨胀烟雾（850~1400ms 主导）
+      for (let i = 0; i < 9; i++) {
+        const ang = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.3;
+        const dist = (28 + Math.random() * 36) * s;
+        const sm = document.createElement('div');
+        sm.className = 'fx-bomb-smoke';
+        sm.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+        sm.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 18 * s)}px`);
+        sm.style.setProperty('--sz', `${Math.round((30 + Math.random() * 20) * s)}px`);
+        sm.style.setProperty('--delay', `${160 + Math.round(Math.random() * 110)}ms`);
+        impact.appendChild(sm);
+      }
+
+      setTimeout(() => impact.remove(), 1850);
+      return;
     }
 
-    if (propId === 'egg') {
+    if (pid === 'egg') {
+      // 蛋壳碎裂重力落下 + 半透明蛋黄蛋白覆盖并缓慢滑落（约 2 秒）
+      playPropSfx('egg');
+      triggerBadgeClass(targetBadge, 'hit-shake', 520, '_fxShakeTimer');
+
       const splat = document.createElement('div');
       splat.className = 'fx-egg-splat';
-      splat.innerHTML = `<svg viewBox="0 0 80 80"><path d="M40 12 C52 10 64 20 62 32 C72 38 70 54 58 56 C54 68 42 74 36 62 C22 66 12 52 18 40 C10 28 22 14 34 18 Z" fill="#fffdf7" stroke="#d6d3d1" stroke-width="1.5"/><circle cx="40" cy="40" r="15" fill="#fbbf24" stroke="#d97706" stroke-width="2"/><ellipse cx="35" cy="34" rx="5" ry="3.5" fill="#fef08a" opacity="0.85"/></svg>`;
+      splat.innerHTML = `<svg viewBox="0 0 92 104"><path d="M46 12 C60 10 73 20 71 34 C81 40 78 57 65 60 C63 72 60 86 56 86 C52 86 53 71 49 66 C45 74 42 94 37 94 C32 94 34 73 31 65 C19 67 11 53 17 41 C10 29 22 14 36 17 Z" fill="#fffdf5" fill-opacity="0.78" stroke="#e7e0d0" stroke-width="1.4"/><circle cx="46" cy="40" r="15" fill="#fbbf24" fill-opacity="0.88" stroke="#d97706" stroke-width="1.6"/><ellipse cx="41" cy="34" rx="5.2" ry="3.2" fill="#fef9c3" opacity="0.9"/><path d="M46 54 C48 64 49 74 46 78 C43 74 44 64 46 54 Z" fill="#f59e0b" fill-opacity="0.82"/></svg>`;
       impact.appendChild(splat);
-    } else if (propId === 'bomb') {
-      const ring = document.createElement('div');
-      ring.className = 'fx-blast-ring';
-      const flash = document.createElement('div');
-      flash.className = 'fx-blast-flash';
-      flash.innerHTML = `<svg viewBox="0 0 80 80"><polygon points="40,4 49,26 73,20 57,38 76,56 51,54 44,76 34,55 10,64 24,42 6,24 30,28" fill="#fb923c" stroke="#ef4444" stroke-width="3"/><polygon points="40,18 46,32 61,28 51,40 62,52 46,49 41,63 34,50 19,55 28,42 18,30 33,33" fill="#fef08a"/></svg>`;
-      impact.appendChild(ring);
-      impact.appendChild(flash);
-      for (let i = 0; i < 8; i++) {
-        const ang = (Math.PI * 2 * i) / 8;
-        const dist = 36 + Math.random() * 24;
-        const p = document.createElement('div');
-        p.className = 'fx-particle';
-        p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
-        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 14)}px`);
-        p.style.setProperty('--rot', `${Math.round(Math.random() * 220)}deg`);
-        p.style.setProperty('--dur', '0.85s');
-        p.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="${i % 2 === 0 ? '#64748b' : '#475569'}" opacity="0.82"/></svg>`;
-        impact.appendChild(p);
+
+      // 重力下落的碎蛋壳
+      for (let i = 0; i < 7; i++) {
+        const vx = ((i - 3) * 15 + (Math.random() - 0.5) * 10) * s;
+        const peakY = -(24 + Math.random() * 22) * s;
+        const endY = (60 + Math.random() * 34) * s;
+        const sh = document.createElement('div');
+        sh.className = 'fx-gravity-shard';
+        sh.style.setProperty('--vx', `${Math.round(vx)}px`);
+        sh.style.setProperty('--py', `${Math.round(peakY)}px`);
+        sh.style.setProperty('--ey', `${Math.round(endY)}px`);
+        sh.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 420)}deg`);
+        sh.style.setProperty('--dur', `${780 + Math.round(Math.random() * 260)}ms`);
+        sh.innerHTML = `<svg viewBox="0 0 20 20"><polygon points="3,14 9,3 17,9 13,17 6,16" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/></svg>`;
+        impact.appendChild(sh);
       }
-    } else if (propId === 'flower') {
-      for (let i = 0; i < 10; i++) {
-        const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.2;
-        const dist = 34 + Math.random() * 32;
+
+      setTimeout(() => impact.remove(), 2200);
+      return;
+    }
+
+    if (pid === 'flower') {
+      // 玫瑰绽放 + 花瓣四周散开 + 少量自然飘落 + 头像粉金色柔光
+      playPropSfx('flower');
+      triggerBadgeClass(targetBadge, 'hit-rose-glow', 1600, '_fxGlowTimer');
+
+      const bloom = document.createElement('div');
+      bloom.className = 'fx-rose-bloom';
+      bloom.innerHTML = PROP_SVGS.flower;
+      impact.appendChild(bloom);
+
+      // 四周散开的花瓣
+      for (let i = 0; i < 9; i++) {
+        const ang = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.25;
+        const dist = (42 + Math.random() * 30) * s;
         const p = document.createElement('div');
         p.className = 'fx-particle';
         p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
-        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 10)}px`);
-        p.style.setProperty('--rot', `${Math.round(Math.random() * 300)}deg`);
+        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 8 * s)}px`);
+        p.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 320)}deg`);
         p.style.setProperty('--dur', '1.15s');
-        p.innerHTML = i % 3 === 0
-          ? `<svg viewBox="0 0 24 24"><path d="M12 20 C12 20 4 14.5 4 9 C4 6.2 6.2 4 8.8 4 C10.4 4 11.5 4.8 12 6 C12.5 4.8 13.6 4 15.2 4 C17.8 4 20 6.2 20 9 C20 14.5 12 20 12 20 Z" fill="#fb7185"/></svg>`
-          : `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="7" ry="4.5" fill="${i % 2 === 0 ? '#f43f5e' : '#fda4af'}"/></svg>`;
+        p.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 4 C17 5 20 10 17 16 C14 20 9 19 6 15 C4 11 7 5 12 4 Z" fill="${i % 2 === 0 ? '#f43f5e' : '#fda4af'}"/></svg>`;
         impact.appendChild(p);
       }
-    } else {
-      const ring = document.createElement('div');
-      ring.className = 'fx-blast-ring';
-      ring.style.borderColor = '#fde047';
-      ring.style.boxShadow = '0 0 20px #f59e0b';
-      impact.appendChild(ring);
+
+      // 少量自然飘落的花瓣
       for (let i = 0; i < 6; i++) {
-        const ang = (Math.PI * 2 * i) / 6;
-        const p = document.createElement('div');
-        p.className = 'fx-particle';
-        p.style.setProperty('--dx', `${Math.round(Math.cos(ang) * 40)}px`);
-        p.style.setProperty('--dy', `${Math.round(Math.sin(ang) * 40 - 18)}px`);
-        p.style.setProperty('--dur', '0.95s');
-        p.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 2 L14.5 9 L22 12 L14.5 15 L12 22 L9.5 15 L2 12 L9.5 9 Z" fill="#fde047"/></svg>`;
-        impact.appendChild(p);
+        const drift = document.createElement('div');
+        drift.className = 'fx-petal-drift';
+        drift.style.setProperty('--sx', `${Math.round((Math.random() - 0.5) * 48 * s)}px`);
+        drift.style.setProperty('--sway', `${Math.round((i % 2 === 0 ? 1 : -1) * (16 + Math.random() * 14) * s)}px`);
+        drift.style.setProperty('--delay', `${160 + i * 110}ms`);
+        drift.innerHTML = `<svg viewBox="0 0 22 22"><path d="M11 3 C16 5 18 11 14 17 C10 19 6 16 5 11 C4 7 7 3 11 3 Z" fill="${i % 2 === 0 ? '#fb7185' : '#fecdd3'}"/></svg>`;
+        impact.appendChild(drift);
       }
+
+      setTimeout(() => impact.remove(), 2250);
+      return;
+    }
+
+    if (pid === 'tea') {
+      // 青瓷茶杯轻倾敬茶 → 回正 → 两缕白色水汽 + 瓷器碰杯声 + 书法「请喝茶」
+      playPropSfx('tea');
+      triggerBadgeClass(targetBadge, 'hit-tea-glow', 1500, '_fxGlowTimer');
+
+      const cup = document.createElement('div');
+      cup.className = 'fx-tea-offer';
+      cup.innerHTML = PROP_SVGS.tea;
+      impact.appendChild(cup);
+
+      for (let i = 0; i < 2; i++) {
+        const st = document.createElement('div');
+        st.className = 'fx-tea-steam';
+        st.style.setProperty('--sx', `${Math.round((i === 0 ? -10 : 9) * s)}px`);
+        st.style.setProperty('--delay', `${360 + i * 180}ms`);
+        st.innerHTML = `<svg viewBox="0 0 24 44"><path d="M12 40 C6 32 18 24 11 16 C6 10 14 5 12 2" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/></svg>`;
+        impact.appendChild(st);
+      }
+
+      const cal = document.createElement('div');
+      cal.className = y < avSize * 1.15 ? 'fx-tea-calligraphy is-below' : 'fx-tea-calligraphy';
+      cal.textContent = '请喝茶';
+      impact.appendChild(cal);
+
+      setTimeout(() => impact.remove(), 2100);
+      return;
+    }
+
+    if (pid === 'slipper') {
+      // 拍在头像上 → 震动挤压 + 留下鞋印渐隐
+      playPropSfx('slipper');
+      triggerBadgeClass(targetBadge, 'hit-slap', 540, '_fxShakeTimer');
+
+      const burst = document.createElement('div');
+      burst.className = 'fx-slap-burst';
+      burst.innerHTML = `<svg viewBox="0 0 90 90"><g stroke="#fde047" stroke-width="3.2" stroke-linecap="round"><line x1="45" y1="6" x2="45" y2="18"/><line x1="74" y1="16" x2="66" y2="25"/><line x1="84" y1="45" x2="72" y2="45"/><line x1="74" y1="74" x2="65" y2="65"/><line x1="16" y1="74" x2="25" y2="65"/><line x1="6" y1="45" x2="18" y2="45"/><line x1="16" y1="16" x2="25" y2="25"/></g></svg>`;
+      impact.appendChild(burst);
+
+      const print = document.createElement('div');
+      print.className = 'fx-shoeprint';
+      print.innerHTML = `<svg viewBox="0 0 64 84"><g transform="rotate(-16 32 42)" fill="#1e293b" fill-opacity="0.72"><path d="M32 6 C44 6 51 15 49 30 C48 40 45 48 43 56 C41 64 38 76 31 76 C24 76 21 65 20 56 C18 47 16 39 15 29 C14 15 20 6 32 6 Z"/><g stroke="#f8fafc" stroke-width="2" stroke-linecap="round" opacity="0.55"><line x1="21" y1="18" x2="43" y2="18"/><line x1="19" y1="26" x2="45" y2="26"/><line x1="20" y1="34" x2="44" y2="34"/><line x1="22" y1="42" x2="42" y2="42"/><line x1="24" y1="54" x2="40" y2="54"/><line x1="25" y1="62" x2="39" y2="62"/></g></g></svg>`;
+      impact.appendChild(print);
+
+      setTimeout(() => impact.remove(), 1950);
+      return;
+    }
+
+    if (pid === 'tomato') {
+      // 西红柿汁液飞溅 + 番茄籽重力掉落 + 红色果浆滑落
+      playPropSfx('tomato');
+      triggerBadgeClass(targetBadge, 'hit-shake', 520, '_fxShakeTimer');
+
+      const splat = document.createElement('div');
+      splat.className = 'fx-tomato-splat';
+      splat.innerHTML = `<svg viewBox="0 0 92 104"><path d="M46 14 C58 10 72 19 72 34 C82 40 80 56 67 60 C65 73 61 88 57 88 C53 88 54 71 50 66 C45 75 43 96 38 96 C33 96 35 73 31 65 C18 67 10 53 16 40 C9 28 21 13 35 17 Z" fill="#dc2626" fill-opacity="0.78" stroke="#991b1b" stroke-width="1.3"/><ellipse cx="36" cy="36" rx="2.6" ry="4" fill="#fef08a" transform="rotate(-24 36 36)"/><ellipse cx="55" cy="42" rx="2.4" ry="3.8" fill="#fef08a" transform="rotate(20 55 42)"/><ellipse cx="44" cy="54" rx="2.2" ry="3.5" fill="#fef08a" transform="rotate(-10 44 54)"/><ellipse cx="50" cy="28" rx="4.5" ry="2.4" fill="#fca5a5" opacity="0.55"/></svg>`;
+      impact.appendChild(splat);
+
+      for (let i = 0; i < 8; i++) {
+        const vx = ((i - 3.5) * 15 + (Math.random() - 0.5) * 10) * s;
+        const peakY = -(22 + Math.random() * 24) * s;
+        const endY = (56 + Math.random() * 34) * s;
+        const drop = document.createElement('div');
+        drop.className = 'fx-gravity-shard';
+        drop.style.setProperty('--vx', `${Math.round(vx)}px`);
+        drop.style.setProperty('--py', `${Math.round(peakY)}px`);
+        drop.style.setProperty('--ey', `${Math.round(endY)}px`);
+        drop.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 240)}deg`);
+        drop.style.setProperty('--dur', `${700 + Math.round(Math.random() * 250)}ms`);
+        drop.innerHTML = i % 3 === 0
+          ? `<svg viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="3" ry="5" fill="#fef08a"/></svg>`
+          : `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="#ef4444" opacity="0.88"/></svg>`;
+        impact.appendChild(drop);
+      }
+
+      setTimeout(() => impact.remove(), 2200);
+      return;
+    }
+
+    if (pid === 'ice') {
+      // 头像逐渐结冰（约 1 秒）→ 随后冰层碎裂
+      playPropSfx('ice', 'freeze');
+      triggerBadgeClass(targetBadge, 'hit-freeze', 1120, '_fxFreezeTimer');
+
+      const frost = document.createElement('div');
+      frost.className = 'fx-ice-freeze';
+      frost.innerHTML = `<svg viewBox="0 0 92 92"><defs><linearGradient id="fx-ic-g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.72"/><stop offset="50%" stop-color="#7dd3fc" stop-opacity="0.54"/><stop offset="100%" stop-color="#0284c7" stop-opacity="0.68"/></linearGradient></defs><polygon points="16,12 48,6 78,16 84,50 74,80 42,86 14,76 8,44" fill="url(#fx-ic-g)" stroke="#e0f2fe" stroke-width="2"/><path d="M22 24L44 42L68 26M44 42L38 72M44 42L66 64" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.85"/></svg>`;
+      impact.appendChild(frost);
+
+      setTimeout(() => {
+        playPropSfx('ice', 'shatter');
+        triggerBadgeClass(targetBadge, 'hit-shake', 420, '_fxShakeTimer');
+        frost.remove();
+        for (let i = 0; i < 11; i++) {
+          const vx = ((i - 5) * 13 + (Math.random() - 0.5) * 12) * s;
+          const peakY = -(26 + Math.random() * 28) * s;
+          const endY = (66 + Math.random() * 34) * s;
+          const sh = document.createElement('div');
+          sh.className = 'fx-gravity-shard';
+          sh.style.setProperty('--vx', `${Math.round(vx)}px`);
+          sh.style.setProperty('--py', `${Math.round(peakY)}px`);
+          sh.style.setProperty('--ey', `${Math.round(endY)}px`);
+          sh.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 480)}deg`);
+          sh.style.setProperty('--dur', `${760 + Math.round(Math.random() * 260)}ms`);
+          sh.innerHTML = `<svg viewBox="0 0 20 20"><polygon points="10,2 18,9 12,18 3,12" fill="${i % 2 === 0 ? '#bae6fd' : '#7dd3fc'}" fill-opacity="0.9" stroke="#ffffff" stroke-width="1.2"/></svg>`;
+          impact.appendChild(sh);
+        }
+      }, 1020);
+
+      setTimeout(() => impact.remove(), 2200);
+      return;
     }
 
     setTimeout(() => impact.remove(), 1700);
   }
 
+  function playHammerFx(x, y, targetBadge, avSize = 72) {
+    // 头像上方出现木锤，连续敲击三次
+    const s = avSize / 64;
+    const impact = document.createElement('div');
+    impact.className = 'fx-impact';
+    impact.style.left = `${x}px`;
+    impact.style.top = `${y}px`;
+    impact.style.setProperty('--fx-av', `${avSize}px`);
+    el.fxLayer.appendChild(impact);
+
+    const mallet = document.createElement('div');
+    mallet.className = y < avSize * 1.15 ? 'fx-hammer-mallet is-low' : 'fx-hammer-mallet';
+    mallet.innerHTML = PROP_SVGS.hammer;
+    impact.appendChild(mallet);
+
+    const hitTimes = [180, 500, 820];
+    hitTimes.forEach((ms) => {
+      setTimeout(() => {
+        playPropSfx('hammer');
+        triggerBadgeClass(targetBadge, 'hit-bonk', 280, '_fxShakeTimer');
+        for (let i = 0; i < 5; i++) {
+          const ang = -Math.PI * (0.15 + 0.7 * (i / 4)) + (Math.random() - 0.5) * 0.2;
+          const dist = (34 + Math.random() * 24) * s;
+          const st = document.createElement('div');
+          st.className = 'fx-particle';
+          st.style.setProperty('--dx', `${Math.round(Math.cos(ang) * dist)}px`);
+          st.style.setProperty('--dy', `${Math.round(Math.sin(ang) * dist - 10 * s)}px`);
+          st.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 200)}deg`);
+          st.style.setProperty('--dur', '0.45s');
+          st.innerHTML = `<svg viewBox="0 0 20 20"><path d="M10 1L12.5 7L19 8L14 12.5L15.5 19L10 15.5L4.5 19L6 12.5L1 8L7.5 7Z" fill="#fde047" stroke="#f59e0b" stroke-width="1"/></svg>`;
+          impact.appendChild(st);
+          setTimeout(() => st.remove(), 500);
+        }
+      }, ms);
+    });
+
+    setTimeout(() => impact.remove(), 1450);
+  }
+
   function playInteractionFx(fromAbsSeat, targetAbsSeat, propId) {
+    const pid = normalizePropId(propId);
     const viewerSeat = appMode === 'online' ? onlineSeat : 0;
     const fromRel = (fromAbsSeat - viewerSeat + 4) % 4;
     const targetRel = (targetAbsSeat - viewerSeat + 4) % 4;
@@ -1959,28 +2359,81 @@
     const y1 = fr.top + fr.height / 2;
     const x2 = tr.left + tr.width / 2;
     const y2 = tr.top + tr.height / 2;
+    const avSize = Math.max(46, Math.min(120, Math.round(Math.max(tr.width, tr.height))));
+    const targetBadge = el.seatBadges[targetRel];
+
+    // 锤子：直接在目标头像上方弹出并连续敲击三次
+    if (pid === 'hammer') {
+      playHammerFx(x2, y2, targetBadge, avSize);
+      return;
+    }
 
     const proj = document.createElement('div');
-    proj.className = 'fx-projectile';
-    proj.innerHTML = PROP_SVGS[propId] || PROP_SVGS.flower;
+    proj.className = `fx-projectile fx-proj-${pid}`;
+    proj.style.setProperty('--fx-av', `${avSize}px`);
+    proj.innerHTML = PROP_SVGS[pid] || PROP_SVGS.flower;
+    if (pid === 'bomb') {
+      const sp = document.createElement('span');
+      sp.className = 'fx-fuse-spark';
+      proj.appendChild(sp);
+      playPropSfx('bomb', 'fuse');
+    }
     el.fxLayer.appendChild(proj);
 
     const startTs = performance.now();
-    const dur = 480;
-    const arcHeight = Math.min(110, Math.max(50, Math.hypot(x2 - x1, y2 - y1) * 0.22));
+    const popMs = pid === 'bomb' ? 120 : 0;
+    const flyMs = pid === 'bomb' ? 430 : (pid === 'slipper' ? 340 : (pid === 'flower' || pid === 'tea' ? 500 : 430));
+    const totalMs = popMs + flyMs;
+    const arcHeight = pid === 'tea'
+      ? Math.min(64, Math.max(28, Math.hypot(x2 - x1, y2 - y1) * 0.12))
+      : Math.min(115, Math.max(48, Math.hypot(x2 - x1, y2 - y1) * 0.22));
+    let lastTrailTs = 0;
+
+    function spawnTrailDot(tx, ty) {
+      const dot = document.createElement('div');
+      dot.className = pid === 'bomb' ? 'fx-trail-smoke' : 'fx-trail-frost';
+      dot.style.left = `${tx}px`;
+      dot.style.top = `${ty}px`;
+      dot.style.setProperty('--fx-av', `${avSize}px`);
+      el.fxLayer.appendChild(dot);
+      setTimeout(() => dot.remove(), 460);
+    }
 
     function step(now) {
-      const t = Math.min(1, (now - startTs) / dur);
-      const ease = 1 - Math.pow(1 - t, 1.35);
+      const elapsed = now - startTs;
+      if (pid === 'bomb' && elapsed < popMs) {
+        // 0~120ms：炸弹从自己头像弹出，引线冒火星
+        const p = elapsed / popMs;
+        const sc = 0.32 + Math.sin(p * Math.PI * 0.65) * 0.85;
+        proj.style.transform = `translate3d(${x1}px, ${y1 - p * 12}px, 0) translate(-50%, -50%) scale(${sc.toFixed(3)}) rotate(${(-14 * (1 - p)).toFixed(1)}deg)`;
+        requestAnimationFrame(step);
+        return;
+      }
+
+      const t = Math.min(1, (elapsed - popMs) / flyMs);
+      const ease = pid === 'slipper' ? (1 - Math.pow(1 - t, 1.15)) : (1 - Math.pow(1 - t, 1.32));
       const x = x1 + (x2 - x1) * ease;
-      const y = y1 + (y2 - y1) * ease - Math.sin(Math.PI * t) * arcHeight;
-      const rot = (propId === 'flower' || propId === 'cheers') ? t * 360 : t * 720;
-      proj.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) rotate(${rot}deg)`;
-      if (t < 1) {
+      const y = (y1 - (pid === 'bomb' ? 12 * (1 - t) : 0)) + (y2 - y1) * ease - Math.sin(Math.PI * t) * arcHeight;
+      const scale = 1 + Math.sin(Math.PI * t) * (pid === 'bomb' ? 0.24 : 0.16);
+      let rot = 0;
+      if (pid === 'tea') rot = Math.sin(t * Math.PI) * -8;
+      else if (pid === 'flower') rot = t * 240;
+      else if (pid === 'slipper') rot = t * 1080;
+      else if (pid === 'bomb') rot = t * 580;
+      else rot = t * 620;
+
+      proj.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`;
+
+      if ((pid === 'bomb' || pid === 'ice') && now - lastTrailTs >= 52 && t > 0.06 && t < 0.94) {
+        lastTrailTs = now;
+        spawnTrailDot(x, y);
+      }
+
+      if (elapsed < totalMs) {
         requestAnimationFrame(step);
       } else {
         proj.remove();
-        spawnImpactFx(x2, y2, propId, el.seatBadges[targetRel]);
+        spawnImpactFx(x2, y2, pid, targetBadge, avSize);
       }
     }
     requestAnimationFrame(step);
@@ -1997,12 +2450,9 @@
     const badge = el.seatBadges[relSeat];
     if (!badge) return;
 
-    const state = appMode === 'online' ? onlineLastState : buildLocalState();
-    const targetPlayer = state && state.players ? state.players[targetAbsSeat] : null;
-
     el.propMenu.innerHTML = '';
     const grid = document.createElement('div');
-    grid.className = 'prop-grid';
+    grid.className = PROPS.length > 4 ? 'prop-grid prop-grid-2row' : 'prop-grid';
     for (const pr of PROPS) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -2019,24 +2469,67 @@
     el.propMenu.appendChild(grid);
     el.propMenu.classList.remove('hidden');
 
-    // 智能定位到头像旁且不超出牌桌边界
+    // 智能定位到头像旁，自动避让设置按钮、退出按钮、鸣牌按钮与通讯坞
     const tableRect = el.mahjongTable.getBoundingClientRect();
     const bRect = rectInStage(badge.getBoundingClientRect(), tableRect);
-    const mw = el.propMenu.offsetWidth || 200;
-    const mh = el.propMenu.offsetHeight || 56;
-    let left = bRect.left;
-    let top = (relSeat === 2 || relSeat === 3)
-      ? (bRect.bottom + 8)
-      : (bRect.top - mh - 8);
-    if (left + mw > bRect.stageW - 10) left = bRect.stageW - mw - 10;
-    if (left < 10) left = 10;
-    if (top < 10) top = bRect.bottom + 8;
-    if (top + mh > bRect.stageH - 10) top = bRect.stageH - mh - 10;
-    el.propMenu.style.left = `${Math.round(left)}px`;
-    el.propMenu.style.top = `${Math.round(top)}px`;
+    const mw = el.propMenu.offsetWidth || 208;
+    const mh = el.propMenu.offsetHeight || (PROPS.length > 4 ? 104 : 56);
+    const pad = 10;
+
+    const obstacleEls = [
+      document.getElementById('btnSettings'),
+      document.getElementById('btnQuickFullscreen'),
+      el.btnTableExit,
+      el.actionBar,
+      document.getElementById('commDock')
+    ].filter(node => node && !node.classList.contains('hidden') && node.offsetWidth > 0 && node.offsetHeight > 0);
+    const obstacles = obstacleEls.map(node => rectInStage(node.getBoundingClientRect(), tableRect));
+
+    const overlaps = (l, t) => {
+      for (const ob of obstacles) {
+        if (l < ob.right + 6 && l + mw > ob.left - 6 && t < ob.bottom + 6 && t + mh > ob.top - 6) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const badgeCx = bRect.left + bRect.width / 2;
+    const clampX = (x) => Math.max(pad, Math.min(bRect.stageW - mw - pad, x));
+    const clampY = (y) => Math.max(pad, Math.min(bRect.stageH - mh - pad, y));
+
+    const candidates = relSeat === 2
+      ? [
+          { left: clampX(badgeCx - mw / 2), top: bRect.bottom + 10, arrow: 'top' },
+          { left: clampX(bRect.left - mw - 10), top: clampY(bRect.top), arrow: 'none' },
+          { left: clampX(bRect.right + 10), top: clampY(bRect.top), arrow: 'none' }
+        ]
+      : [
+          { left: clampX(badgeCx - mw / 2), top: bRect.top - mh - 10, arrow: 'bottom' },
+          { left: clampX(badgeCx - mw / 2), top: bRect.bottom + 10, arrow: 'top' },
+          { left: clampX(relSeat === 3 ? bRect.right + 10 : bRect.left - mw - 10), top: clampY(bRect.top + bRect.height / 2 - mh / 2), arrow: 'none' }
+        ];
+
+    let chosen = candidates[0];
+    for (const c of candidates) {
+      const fits = c.top >= pad && c.top + mh <= bRect.stageH - pad;
+      if (fits && !overlaps(c.left, c.top)) {
+        chosen = c;
+        break;
+      }
+    }
+    chosen.left = clampX(chosen.left);
+    chosen.top = clampY(chosen.top);
+
+    el.propMenu.style.left = `${Math.round(chosen.left)}px`;
+    el.propMenu.style.top = `${Math.round(chosen.top)}px`;
+    el.propMenu.dataset.arrow = chosen.arrow;
+    const arrowX = Math.max(18, Math.min(mw - 18, badgeCx - chosen.left));
+    el.propMenu.style.setProperty('--arrow-x', `${Math.round(arrowX)}px`);
   }
 
   async function sendInteraction(targetAbsSeat, propId) {
+    const pid = normalizePropId(propId);
     const now = Date.now();
     if (now - lastInteractLocalTs < 150) return;
     lastInteractLocalTs = now;
@@ -2047,7 +2540,7 @@
           roomId: onlineRoomId,
           clientId: onlineClientId,
           targetSeat: targetAbsSeat,
-          propId
+          propId: pid
         });
       } catch (err) {
         showToast(err.message || '互动失败');
@@ -2055,13 +2548,15 @@
       return;
     }
 
-    playInteractionFx(0, targetAbsSeat, propId);
+    playInteractionFx(0, targetAbsSeat, pid);
 
     // 本地人机趣味回礼 / 回敬
     if (appMode === 'local' && localGame && Math.random() < 0.42) {
       setTimeout(() => {
         if (appMode !== 'local' || !localGame) return;
-        const replyEm = (propId === 'flower' || propId === 'cheers') ? 'clap' : (propId === 'bomb' ? 'angry' : 'cry');
+        const replyEm = (pid === 'flower' || pid === 'tea')
+          ? 'clap'
+          : (pid === 'bomb' || pid === 'hammer' || pid === 'slipper' ? 'angry' : (pid === 'ice' ? 'sweat' : 'cry'));
         receiveEmoteMessage({
           seat: targetAbsSeat,
           name: localGame.players[targetAbsSeat].name,
@@ -2304,6 +2799,7 @@
     el.paneEmote.classList.toggle('hidden', tab !== 'emote');
     el.paneQuick.classList.toggle('hidden', tab !== 'quick');
     el.paneChat.classList.toggle('hidden', tab !== 'chat');
+    if (el.chatForm) el.chatForm.classList.toggle('hidden', tab !== 'chat');
     if (tab === 'chat') {
       el.paneChat.scrollTop = el.paneChat.scrollHeight;
     }
@@ -3658,7 +4154,10 @@
     el.mahjongTable.querySelectorAll('.same-highlight').forEach(node => node.classList.remove('same-highlight'));
     if (table3d) table3d.setHighlightTileId(tileId);
     if (tileId === null || tileId === undefined) return;
-    el.mahjongTable.querySelectorAll(`[data-tile-id="${tileId}"]`).forEach(node => node.classList.add('same-highlight'));
+    el.mahjongTable.querySelectorAll(`[data-tile-id="${tileId}"]`).forEach(node => {
+      if (node.classList.contains('hand-tile')) return;
+      node.classList.add('same-highlight');
+    });
   }
 
   function renderWaitBarContent(state, waits) {
@@ -3747,7 +4246,8 @@
       remIds.push(t.id);
     }
     if (!skipped) { el.waitBar.classList.add('hidden'); return; }
-    const waits = YH.getWaitingTiles(remIds, me.melds || []);
+    const ruleVariant = state.ruleVariant || (appMode === 'online' ? (onlineLastMeta?.ruleVariant || 'yihuang') : 'yihuang');
+    const waits = YH.getWaitingTiles(remIds, me.melds || [], { ruleVariant });
     if (!waits.length) { el.waitBar.classList.add('hidden'); return; }
 
     renderWaitBarContent(state, waits);
@@ -3756,8 +4256,9 @@
   function syncTenpaiIndicator(state) {
     latestTableState = state;
     const me = state && state.players ? state.players[state.viewerSeat] : null;
+    const ruleVariant = state?.ruleVariant || (appMode === 'online' ? (onlineLastMeta?.ruleVariant || 'yihuang') : 'yihuang');
     if (state && state.phase !== 'ROUND_END' && me && Array.isArray(me.hand) && me.hand.length % 3 === 1) {
-      currentTenpaiWaits = YH.getWaitingTiles(me.hand.map(t => t.id), me.melds || []);
+      currentTenpaiWaits = YH.getWaitingTiles(me.hand.map(t => t.id), me.melds || [], { ruleVariant });
     } else {
       currentTenpaiWaits = [];
     }
@@ -4418,14 +4919,19 @@
     }
 
     const myTurnCanDiscard = !state.auto && state.phase === 'TURN' && state.currentSeat === viewerSeat && me.hand.length % 3 === 2;
-    const hasDraw = !state.mustDiscardAfterPon && me.hand.length % 3 === 2;
+    const hasDraw = me.hand.length % 3 === 2;
     // Preserve the visual order by tile UID only. Never change game or replay data.
     let hand = me.hand;
     if (!el.chkAutoSort.checked && !watching && !inReplayMode && prevOwnHandSnapshot?.roundLabel === state.roundLabel) {
       const order = new Map(prevOwnHandSnapshot.uids.map((uid, i) => [uid, i]));
-      const rest = hasDraw ? hand.slice(0, -1) : hand.slice();
-      rest.sort((a, b) => (order.get(a.uid) ?? 99) - (order.get(b.uid) ?? 99));
-      hand = hasDraw ? [...rest, me.hand.at(-1)] : rest;
+      const lastUid = me.hand.at(-1)?.uid;
+      const lastIsNewDraw = hasDraw && lastUid !== undefined && !order.has(lastUid);
+      if (lastIsNewDraw) {
+        const rest = hand.slice(0, -1).sort((a, b) => (order.get(a.uid) ?? 999) - (order.get(b.uid) ?? 999));
+        hand = [...rest, me.hand.at(-1)];
+      } else {
+        hand = hand.slice().sort((a, b) => (order.get(a.uid) ?? 999) - (order.get(b.uid) ?? 999));
+      }
     }
     const newUids = hand.map(t => t.uid);
     const handSig = `${state.roundLabel || ''}|${myTurnCanDiscard ? 1 : 0}|${hasDraw}|${newUids.join(',')}`;
@@ -4503,18 +5009,34 @@
       };
 
       let dragState = null;
+      const clearSwapHighlights = () => {
+        container.querySelectorAll('.hand-tile.is-swap-target').forEach(node => node.classList.remove('is-swap-target'));
+      };
+
       btn.addEventListener('pointerdown', e => {
-        if (inReplayMode) return;
+        if (inReplayMode || watching) return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
-        if (!isMyTurnDiscardable()) return;
+        const cur = latestTableState || state;
+        if (!cur || cur.phase === 'ROUND_END') return;
         const rotated = isAutoLandscapeRotated();
         const rect = btn.getBoundingClientRect();
+        const tilesInDom = Array.from(container.querySelectorAll('.hand-tile'));
+        const origIdx = tilesInDom.indexOf(btn);
+        const centers = tilesInDom.map(node => {
+          const r = node.getBoundingClientRect();
+          return rotated ? (r.top + r.height / 2) : (r.left + r.width / 2);
+        });
         dragState = {
           pointerId: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
           rotated,
+          tileW: rotated ? rect.height : rect.width,
           tileH: rotated ? rect.width : rect.height,
+          origIdx,
+          tilesInDom,
+          centers,
+          swapTargetIdx: null,
           dragging: false,
           dx: 0,
           dy: 0
@@ -4539,12 +5061,36 @@
           const cur = latestTableState || state;
           if (isMyTurnDiscardable()) updateWaitPreview(cur, tile.uid);
         }
+        const canDiscardNow = isMyTurnDiscardable();
         const thresh = Math.max(44, dragState.tileH * 0.65);
+        const readyToDiscard = canDiscardNow && dy < -thresh;
         btn.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.06)`;
-        btn.classList.toggle('is-drag-ready', dy < -thresh);
+        btn.classList.toggle('is-drag-ready', readyToDiscard);
+
+        // 非自动理牌模式下，拖动到另一张手牌位置时高亮目标以便松手交换位置
+        clearSwapHighlights();
+        dragState.swapTargetIdx = null;
+        if (!readyToDiscard && !el.chkAutoSort.checked && dragState.origIdx >= 0 && Math.abs(dy) < dragState.tileH * 1.15) {
+          const curCenter = dragState.centers[dragState.origIdx] + dx;
+          let bestIdx = null;
+          let bestDist = dragState.tileW * 0.72;
+          for (let i = 0; i < dragState.centers.length; i++) {
+            if (i === dragState.origIdx) continue;
+            const dist = Math.abs(curCenter - dragState.centers[i]);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx !== null && dragState.tilesInDom[bestIdx]) {
+            dragState.swapTargetIdx = bestIdx;
+            dragState.tilesInDom[bestIdx].classList.add('is-swap-target');
+          }
+        }
       });
 
       const resetDragVisual = () => {
+        clearSwapHighlights();
         btn.classList.remove('is-dragging', 'is-drag-ready');
         btn.style.transform = '';
       };
@@ -4565,6 +5111,28 @@
           selectedTileUid = null;
           updateWaitPreview(null, null);
           sendAction({ type: 'discard', tileUid: tile.uid });
+        } else if (!el.chkAutoSort.checked && finished.swapTargetIdx !== null && finished.swapTargetIdx !== finished.origIdx) {
+          const curState = latestTableState || state;
+          const uids = finished.tilesInDom.map(node => Number(node.dataset.tileUid)).filter(Number.isFinite);
+          if (finished.origIdx >= 0 && finished.origIdx < uids.length && finished.swapTargetIdx < uids.length) {
+            const tmp = uids[finished.origIdx];
+            uids[finished.origIdx] = uids[finished.swapTargetIdx];
+            uids[finished.swapTargetIdx] = tmp;
+            prevOwnHandSnapshot = {
+              roundLabel: curState.roundLabel,
+              uids,
+              uidSet: new Set(uids),
+              drawnUid: prevOwnHandSnapshot?.drawnUid ?? null
+            };
+            lastOwnHandSig = null;
+            resetDragVisual();
+            applySameTileHighlight(null);
+            if (AudioAPI) AudioAPI.playTileSettle();
+            renderOwnHand(curState);
+          } else {
+            resetDragVisual();
+            applySameTileHighlight(null);
+          }
         } else {
           resetDragVisual();
           applySameTileHighlight(null);
@@ -4646,7 +5214,7 @@
       const prevDrawnUid = prevOwnHandSnapshot.drawnUid;
       const newUidSet = new Set(newUids);
       const lastTile = me.hand.length > 0 ? me.hand[me.hand.length - 1] : null;
-      const hasNewlyDrawn = hasDraw && lastTile && !prevUidSet.has(lastTile.uid) && prevUids.length > 0;
+      const hasNewlyDrawn = hasDraw && !state.mustDiscardAfterPon && lastTile && !prevUidSet.has(lastTile.uid) && prevUids.length > 0;
       const isHandCutInsert = prevDrawnUid !== null && me.hand.length === prevUids.length - 1 && newUidSet.has(prevDrawnUid);
 
       renderedBtns.forEach(({ btn, tile, idx }) => {
@@ -5165,6 +5733,11 @@
 
   function resetTableAnimState() {
     motionEpoch++;
+    if (consoleDiffTimer) {
+      clearTimeout(consoleDiffTimer);
+      consoleDiffTimer = null;
+    }
+    consoleDiffActive = false;
     if (AudioAPI) AudioAPI.stopTileSounds();
     stopOpeningDeal();
     clearOpponentTedashiAnim();
@@ -5287,7 +5860,7 @@
 
       if (rel !== 0) {
         const handCount = Array.isArray(p.hand) ? p.hand.length : (p.handCount || 0);
-        renderOpponentHand(el.hands[rel], handCount, rel, state.roundLabel, state.mustDiscardAfterPon && abs === state.currentSeat);
+        renderOpponentHand(el.hands[rel], handCount, rel, state.roundLabel, false);
       }
 
       const meldStrip = el.melds[rel];
@@ -5369,7 +5942,7 @@
         pendingRoundModalKey = roundKey;
         // 先弹大字「自摸 / 胡 / 抢杠 / 流局」，停顿 0.6 秒后再弹出结算界面
         if (res.type === 'win') {
-          const wLabel = res.isTsumo ? '自摸' : '胡';
+          const wLabel = res.isTsumo ? '自摸' : (res.isChankan ? '抢杠胡' : '胡');
           const winSeat = res.winners && res.winners[0] ? res.winners[0].seat : null;
           showCallSplash(wLabel, 'win', 1100, winSeat);
         } else {
@@ -5618,7 +6191,7 @@
         ? Math.max(1, (Array.isArray(playerObj.hand) ? playerObj.hand.length : (playerObj.handCount || 13)))
         : 13;
       const tedashiSlotIdx = (!isTsumogiri && relSeat !== 0)
-        ? Math.floor(Math.random() * Math.max(1, baseCount))
+        ? Math.floor(Math.random() * Math.max(1, baseCount > 1 ? baseCount - 1 : 1))
         : -1;
       const isLatest = !!(state.lastDiscardInfo && state.lastDiscardInfo.tile && state.lastDiscardInfo.tile.uid === tile.uid);
       const holdCall = state.phase === 'CALL_WAIT';
@@ -5642,6 +6215,7 @@
         relSeat,
         riverIdx,
         isTsumogiri,
+        dimTsumogiri: !!inReplayMode && isTsumogiri,
         ronDanger: false,
         isLatest,
         holdCall,
@@ -5940,7 +6514,7 @@
         if (ev.type === 'call') {
           let label = ev.label || '';
           if (ev.callType === 'kan') label = '杠';
-          else if (ev.callType === 'ron') label = '胡';
+          else if (ev.callType === 'ron') label = label.includes('抢杠') ? '抢杠胡' : '胡';
           else if (ev.callType === 'tsumo') label = '自摸';
           const isWin = ev.callType === 'ron' || ev.callType === 'tsumo';
           showCallSplash(label, isWin ? 'win' : 'call', 1050, ev.seat);
@@ -6040,9 +6614,18 @@
     return data;
   }
 
+  function ruleVariantLabel(variant) {
+    return variant === 'fuzhou' ? '抚州麻将' : '宜黄麻将';
+  }
+
   function renderWaitingRoom(roomInfo) {
     onlineLastMeta = roomInfo;
     el.waitRoomCode.textContent = roomInfo.roomId;
+    if (el.waitRuleBadge) {
+      const rv = roomInfo.ruleVariant === 'fuzhou' ? 'fuzhou' : 'yihuang';
+      el.waitRuleBadge.textContent = ruleVariantLabel(rv);
+      el.waitRuleBadge.classList.toggle('is-fuzhou', rv === 'fuzhou');
+    }
     onlineIsHost = roomInfo.hostClientId === onlineClientId;
     const slots = document.getElementById('watchSlots');
     slots.replaceChildren();
@@ -6287,8 +6870,21 @@
     });
   }
 
-  function createOnlineRoom() {
-    return enterRoom(null);
+  let selectedCreateRule = 'yihuang';
+
+  function openCreateRoomModal() {
+    const modal = document.getElementById('createRoomModal');
+    if (!modal) return createOnlineRoom('yihuang');
+    modal.querySelectorAll('.rule-choice-btn').forEach(btn => {
+      const on = btn.dataset.rule === selectedCreateRule;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    modal.classList.remove('hidden');
+  }
+
+  function createOnlineRoom(ruleVariant = selectedCreateRule) {
+    return enterRoom(null, false, false, ruleVariant);
   }
 
   function joinOnlineRoom(roomId, silent = false, watch = false) {
@@ -6301,11 +6897,11 @@
     return enterRoom(clean, silent, watch);
   }
 
-  async function enterRoom(code, silent = false, watch = false) {
+  async function enterRoom(code, silent = false, watch = false, ruleVariant = 'yihuang') {
     if (entering || appMode !== 'hall') return;
     if (!silent) tryNativeLandscapeFromGesture();
     entering = true;
-    const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin, document.getElementById('btnWatchRoom')];
+    const controls = [el.btnCreateRoom, el.btnOpenJoin, el.btnConfirmJoin, document.getElementById('btnWatchRoom'), document.getElementById('btnConfirmCreateRoom')].filter(Boolean);
     controls.forEach(b => { b.disabled = true; });
     el.joinError.classList.add('hidden');
     try {
@@ -6315,7 +6911,7 @@
       }
       const data = await apiPost(code ? '/api/room/join' : '/api/room/create', {
         clientId: onlineClientId, name: profile.nickname, avatar: profile.avatar,
-        ...(code ? { roomId: code, watch } : { createId: onlineClientId + '-' + Date.now() })
+        ...(code ? { roomId: code, watch } : { createId: onlineClientId + '-' + Date.now(), ruleVariant })
       });
       clearLocalTimer();
       stopVoiceSession(false);
@@ -6337,10 +6933,12 @@
       el.chatUnreadBadge.classList.add('hidden');
       renderChatMessages();
       el.joinModal.classList.add('hidden');
+      const createModal = document.getElementById('createRoomModal');
+      if (createModal) createModal.classList.add('hidden');
       setActiveView('waiting');
       renderWaitingRoom(data);
       connectOnlineStream(data.roomId);
-      if (!code) showToast(`房间 ${data.roomId} 已创建`);
+      if (!code) showToast(`${ruleVariantLabel(data.ruleVariant)}房间 ${data.roomId} 已创建`);
     } catch (err) {
       if (silent) {
         try { sessionStorage.removeItem(ACTIVE_ROOM_KEY); } catch (_) {}
@@ -6542,7 +7140,7 @@
           clientId: onlineClientId
         }, action));
         selectedTileUid = null;
-        el.waitBar.classList.add('hidden');
+        if (!tenpaiPinned && !tenpaiHovering) el.waitBar.classList.add('hidden');
       } catch (err) {
         showToast(err.message || '操作失败');
       }
@@ -6552,7 +7150,27 @@
   /* ------------------------ 事件绑定 ------------------------ */
 
   el.btnPlayAI.addEventListener('click', startLocalGame);
-  el.btnCreateRoom.addEventListener('click', createOnlineRoom);
+  el.btnCreateRoom.addEventListener('click', openCreateRoomModal);
+  const createRoomModalEl = document.getElementById('createRoomModal');
+  if (createRoomModalEl) {
+    createRoomModalEl.querySelectorAll('.rule-choice-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedCreateRule = btn.dataset.rule === 'fuzhou' ? 'fuzhou' : 'yihuang';
+        createRoomModalEl.querySelectorAll('.rule-choice-btn').forEach(other => {
+          const on = other === btn;
+          other.classList.toggle('active', on);
+          other.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+      });
+    });
+    const btnCancelCreate = document.getElementById('btnCancelCreateRoom');
+    const btnConfirmCreate = document.getElementById('btnConfirmCreateRoom');
+    if (btnCancelCreate) btnCancelCreate.addEventListener('click', () => createRoomModalEl.classList.add('hidden'));
+    if (btnConfirmCreate) btnConfirmCreate.addEventListener('click', () => createOnlineRoom(selectedCreateRule));
+    createRoomModalEl.addEventListener('click', e => {
+      if (e.target === createRoomModalEl) createRoomModalEl.classList.add('hidden');
+    });
+  }
   el.btnOpenJoin.addEventListener('click', () => {
     tryNativeLandscapeFromGesture();
     el.joinError.classList.add('hidden');
@@ -7093,6 +7711,13 @@
     if (!el.propMenu.classList.contains('hidden') && !el.propMenu.contains(e.target)) {
       closePropMenu();
     }
+    if (isTable3DActive() && !e.target.closest('button, a, input, select, .hand-tile, .seat-badge, .replay-bar, .action-bar, .assist-drawer, .comm-dock, .wall-overlay, .modal-backdrop, .chat-panel')) {
+      const cRect = table3d.canvas.getBoundingClientRect();
+      const pt = rectInStage({ left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY, width: 0, height: 0 }, cRect);
+      if (pt.stageW > 0 && pt.stageH > 0 && table3d.hitTestConsole(pt.left / pt.stageW, pt.top / pt.stageH)) {
+        triggerConsoleScoreDiff();
+      }
+    }
     if (tenpaiPinned && !el.btnTenpaiInfo.contains(e.target) && !el.waitBar.contains(e.target)) {
       tenpaiPinned = false;
       el.btnTenpaiInfo.classList.remove('pinned');
@@ -7113,6 +7738,20 @@
       && !e.target.closest('.seat-badge')) {
       toggleWallOverlay(false);
     }
+  });
+  el.mahjongTable.addEventListener('pointermove', e => {
+    if (!isTable3DActive()) {
+      el.mahjongTable.style.cursor = '';
+      return;
+    }
+    if (e.target.closest('button, a, input, select, .hand-tile, .seat-badge, .replay-bar, .action-bar, .assist-drawer, .comm-dock, .wall-overlay, .modal-backdrop, .chat-panel')) {
+      el.mahjongTable.style.cursor = '';
+      return;
+    }
+    const cRect = table3d.canvas.getBoundingClientRect();
+    const pt = rectInStage({ left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY, width: 0, height: 0 }, cRect);
+    const over = pt.stageW > 0 && pt.stageH > 0 && table3d.hitTestConsole(pt.left / pt.stageW, pt.top / pt.stageH);
+    el.mahjongTable.style.cursor = over ? 'pointer' : '';
   });
 
   el.btnFullscreen.addEventListener('click', async () => {
@@ -7302,6 +7941,8 @@
         id: mid,
         timestamp: rec.timestamp || Date.now(),
         names: Array.isArray(rec.names) ? rec.names.slice() : ['东家', '南家', '西家', '北家'],
+        avatars: Array.isArray(rec.avatars) ? rec.avatars.slice() : null,
+        clientIds: Array.isArray(rec.clientIds) ? rec.clientIds.slice() : null,
         rounds: [rec]
       };
       list.unshift(match);
@@ -7312,6 +7953,8 @@
       match.rounds.sort((a, b) => (a.roundNumber ?? a.timestamp ?? 0) - (b.roundNumber ?? b.timestamp ?? 0));
       match.timestamp = rec.timestamp || Date.now();
       if (Array.isArray(rec.names)) match.names = rec.names.slice();
+      if (Array.isArray(rec.avatars)) match.avatars = rec.avatars.slice();
+      if (Array.isArray(rec.clientIds)) match.clientIds = rec.clientIds.slice();
       const mIdx = list.indexOf(match);
       if (mIdx > 0) {
         list.splice(mIdx, 1);
@@ -7847,7 +8490,8 @@
   function computeReplaySeatWaits(players, seat) {
     const p = players[seat];
     if (!p || !Array.isArray(p.hand) || p.hand.length % 3 !== 1) return null;
-    const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || []);
+    const ruleVariant = replayRecord?.ruleVariant || 'yihuang';
+    const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || [], { ruleVariant });
     if (!waits || !waits.length) return null;
 
     const seen = new Int8Array(34);
@@ -7921,10 +8565,11 @@
   function computeAllTenpaiWaitIds(players) {
     const waitsSet = new Set();
     if (!Array.isArray(players)) return waitsSet;
+    const ruleVariant = replayRecord?.ruleVariant || 'yihuang';
     for (let s = 0; s < 4; s++) {
       const p = players[s];
       if (!p || !Array.isArray(p.hand) || p.hand.length % 3 !== 1) continue;
-      const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || []);
+      const waits = YH.getWaitingTiles(p.hand.map(t => t.id), p.melds || [], { ruleVariant });
       for (const wid of waits) waitsSet.add(wid);
     }
     return waitsSet;
@@ -8470,7 +9115,7 @@
         const handIds = sp.h.map(u => uidToObj(u).id);
         const melds = (sp.m || []).map(m => ({ kind: m.k, open: !!m.o, kanType: m.kt, tiles: (m.t || []).map(uidToObj) }));
         const tileId = uidToObj(s.lastDiscard.uid).id;
-        if (evaluateWin(handIds, melds, tileId, { tsumo: false })) return true;
+        if (evaluateWin(handIds, melds, tileId, { tsumo: false, ruleVariant: record?.ruleVariant || 'yihuang' })) return true;
       }
     }
     return false;
@@ -8497,7 +9142,8 @@
       const tile = uidToObj(step.lastDiscard.uid);
       const isChiihou = step.totalDiscards === 1 && fromSeat === (record.dealerSeat || 0);
       const tempFuriten = isReplayTempFuriten(record, stepIdx, seat);
-      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, tile.id, { tsumo: false, chiihou: isChiihou });
+      const ruleVariant = record?.ruleVariant || 'yihuang';
+      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, tile.id, { tsumo: false, chiihou: isChiihou, ruleVariant });
       const canCallMeld = Number.isFinite(step.wallRemain) && step.wallRemain > 0;
       const same = p.hand.filter(t => t.id === tile.id).length;
       const canPon = canCallMeld && same >= 2;
@@ -8520,7 +9166,7 @@
       const addedMeld = actor?.melds?.find(m => m.kanType === 'kakan' && m.tiles?.[0]?.id === step.tileId);
       if (!addedMeld) return null;
       const tempFuriten = isReplayTempFuriten(record, stepIdx, seat);
-      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, step.tileId, { tsumo: false, chankan: true });
+      const canRon = !tempFuriten && !!evaluateWin(p.hand.map(t => t.id), p.melds, step.tileId, { tsumo: false, chankan: true, ruleVariant: record?.ruleVariant || 'yihuang' });
       if (!canRon) return null;
       return {
         mode: 'chankan',
@@ -8763,8 +9409,12 @@
 
   function buildReplayState(record, step) {
     const names = Array.isArray(record.names) ? record.names : ['东家', '南家', '西家', '北家'];
+    const avatars = Array.isArray(record.avatars) ? record.avatars
+      : (Array.isArray(replayMatch?.avatars) ? replayMatch.avatars : null);
+    const fallbackPool = AI_DEFAULT_AVATARS.filter(a => a !== profile.avatar);
     return {
       viewerSeat: replayViewSeat,
+      ruleVariant: record.ruleVariant || 'yihuang',
       roundLabel: record.roundLabel || '回放',
       wallRemain: step.wallRemain,
       dealerSeat: record.dealerSeat || 0,
@@ -8772,25 +9422,33 @@
       mustDiscardAfterPon: step.kind === 'pon',
       phase: step.phase === 'ROUND_END' ? 'ROUND_END' : 'TURN',
       lastDiscardInfo: step.lastDiscard ? { seat: step.lastDiscard.seat, tile: uidToObj(step.lastDiscard.uid), tsumogiri: !!step.lastDiscard.tsumogiri } : null,
-      players: step.players.map((sp, s) => ({
-        seat: s,
-        name: names[s] || `玩家${s + 1}`,
-        avatar: s === 0 ? profile.avatar : AI_DEFAULT_AVATARS[(s - 1) % AI_DEFAULT_AVATARS.length],
-        micOn: false,
-        score: sp.s,
-        isHuman: false,
-        hand: sp.h.map(uidToObj),
-        handCount: sp.h.length,
-        discards: sp.d.map(([u, c, tg]) => ({ tile: uidToObj(u), called: !!c, tsumogiri: !!tg })),
-        melds: sp.m.map(m => ({
-          kind: m.k,
-          open: !!m.o,
-          kanType: m.kt,
-          tiles: m.t.map(uidToObj),
-          calledTile: m.c !== null && m.c !== undefined ? uidToObj(m.c) : null,
-          fromSeat: m.f
-        }))
-      })),
+      players: step.players.map((sp, s) => {
+        const fallbackIdx = ((s - replayViewSeat + 4) % 4) - 1;
+        const av = (avatars && avatars[s])
+          ? avatars[s]
+          : (s === replayViewSeat
+              ? profile.avatar
+              : (fallbackPool.length ? fallbackPool[fallbackIdx % fallbackPool.length] : AI_DEFAULT_AVATARS[s % AI_DEFAULT_AVATARS.length]));
+        return {
+          seat: s,
+          name: names[s] || `玩家${s + 1}`,
+          avatar: av,
+          micOn: false,
+          score: sp.s,
+          isHuman: false,
+          hand: sp.h.map(uidToObj),
+          handCount: sp.h.length,
+          discards: sp.d.map(([u, c, tg]) => ({ tile: uidToObj(u), called: !!c, tsumogiri: !!tg })),
+          melds: sp.m.map(m => ({
+            kind: m.k,
+            open: !!m.o,
+            kanType: m.kt,
+            tiles: m.t.map(uidToObj),
+            calledTile: m.c !== null && m.c !== undefined ? uidToObj(m.c) : null,
+            fromSeat: m.f
+          }))
+        };
+      }),
       turnActions: null,
       callOptions: null
     };
@@ -8843,9 +9501,9 @@
       if (!p) continue;
       if (rel !== 0) {
         if (replayOpenHands) {
-          renderOpenOpponentHand(el.hands[rel], p.hand, rel, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
+          renderOpenOpponentHand(el.hands[rel], p.hand, rel, false);
         } else {
-          renderOpponentHand(el.hands[rel], p.handCount, rel, `${fakeState.roundLabel}_rep_${replayStepIdx}`, fakeState.mustDiscardAfterPon && abs === fakeState.currentSeat);
+          renderOpponentHand(el.hands[rel], p.handCount, rel, `${fakeState.roundLabel}_rep_${replayStepIdx}`, false);
         }
       }
       const meldStrip = el.melds[rel];
@@ -8986,7 +9644,32 @@
     replayRecord = match.rounds[replayRoundIdx];
     replayStepIdx = 0;
     lastReplayRenderedStep = -1;
-    replayViewSeat = 0;
+    // 默认以当前登录玩家自己的座位作为回放视角（兼容旧牌谱按昵称匹配，找不到时回退 0 号位）
+    replayViewSeat = (() => {
+      const cids = Array.isArray(replayRecord?.clientIds) ? replayRecord.clientIds
+        : (Array.isArray(match.clientIds) ? match.clientIds : null);
+      if (cids && onlineClientId) {
+        const idx = cids.indexOf(onlineClientId);
+        if (idx >= 0 && idx < 4) return idx;
+      }
+      const parts = Array.isArray(replayRecord?.participants) ? replayRecord.participants
+        : (Array.isArray(match.participants) ? match.participants : null);
+      if (parts) {
+        const idx = parts.findIndex(p => p && (
+          (currentAuthUser?.id && p.accountId === currentAuthUser.id) ||
+          (onlineClientId && p.clientId === onlineClientId)
+        ));
+        if (idx >= 0 && idx < 4) return idx;
+      }
+      const names = Array.isArray(replayRecord?.names) ? replayRecord.names
+        : (Array.isArray(match.names) ? match.names : []);
+      const myName = (currentAuthUser?.nickname || profile?.nickname || '').trim();
+      if (myName) {
+        const idx = names.findIndex(n => String(n || '').trim() === myName);
+        if (idx >= 0 && idx < 4) return idx;
+      }
+      return 0;
+    })();
     replayToolbarOn = true;
 
     toggleWallOverlay(false);
@@ -9688,8 +10371,7 @@
       {
         name: '清一色（假胡）', pts: '4 分',
         desc: '全为同一花色即可（允许碰杠，不要求顺刻成型）',
-        melds: [['Man3','Man3','Man3'],['Man7','Man7','Man7']],
-        hand: ['Man1','Man1','Man2','Man4','Man6','Man8','Man9','Man9']
+        hand: ['Man1','Man1','Man2','Man3','Man3','Man3','Man4','Man6','Man7','Man7','Man7','Man8','Man9','Man9']
       },
       {
         name: '七星十三烂', pts: '5 分',
@@ -9699,8 +10381,7 @@
       {
         name: '对对（碰碰胡）', pts: '5 分',
         desc: '4 组刻子/杠 + 1 对将',
-        melds: [['Man1','Man1','Man1'],['Pin3','Pin3','Pin3']],
-        hand: ['Sou5','Sou5','Sou5','Hatsu','Hatsu','Hatsu','Ton','Ton']
+        hand: ['Man1','Man1','Man1','Pin3','Pin3','Pin3','Sou5','Sou5','Sou5','Hatsu','Hatsu','Hatsu','Ton','Ton']
       },
       {
         name: '七对', pts: '6 分',
@@ -9709,15 +10390,13 @@
       },
       {
         name: '清一色真胡', pts: '7 分',
-        desc: '同一花色 + 凑成 4 组顺子/刻子 + 1 对将',
-        melds: [['Man2','Man2','Man2']],
-        hand: ['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9','Man5','Man5']
+        desc: '同一花色 + 4 组顺子/刻子 + 1 对将',
+        hand: ['Man1','Man2','Man3','Man2','Man2','Man2','Man4','Man5','Man6','Man7','Man8','Man9','Man5','Man5']
       },
       {
         name: '清一色大碰碰', pts: '9 分',
         desc: '同一花色 + 4 组刻子/杠 + 1 对将',
-        melds: [['Man1','Man1','Man1'],['Man3','Man3','Man3']],
-        hand: ['Man5','Man5','Man5','Man7','Man7','Man7','Man9','Man9']
+        hand: ['Man1','Man1','Man1','Man3','Man3','Man3','Man5','Man5','Man5','Man7','Man7','Man7','Man9','Man9']
       },
       {
         name: '豪七', pts: '10 分',
@@ -9725,20 +10404,55 @@
         hand: ['Man1','Man1','Man1','Man1','Pin3','Pin3','Pin5','Pin5','Sou7','Sou7','Sou9','Sou9','Pei','Pei']
       },
       {
+        name: '清一色·七对', pts: '10 分',
+        desc: '清一色（4）+ 七对（6），门清全为同一花色 7 个对子',
+        hand: ['Man1','Man1','Man2','Man2','Man4','Man4','Man5','Man5','Man7','Man7','Man8','Man8','Man9','Man9']
+      },
+      {
         name: '字一色', pts: '11 分',
-        desc: '全是字牌即可（可假胡，可与对对/七对/豪七叠加）',
-        melds: [['Ton','Ton','Ton'],['Nan','Nan','Nan']],
-        hand: ['Shaa','Shaa','Shaa','Pei','Haku','Hatsu','Hatsu','Chun']
+        desc: '全是字牌即可（可假胡，允许碰杠）',
+        hand: ['Ton','Ton','Ton','Nan','Nan','Nan','Shaa','Shaa','Shaa','Pei','Haku','Hatsu','Hatsu','Chun']
+      },
+      {
+        name: '清一色·豪七', pts: '14 分',
+        desc: '清一色（4）+ 豪七（10），同花色七对且含 4 张相同牌',
+        hand: ['Man1','Man1','Man1','Man1','Man3','Man3','Man5','Man5','Man7','Man7','Man8','Man8','Man9','Man9']
+      },
+      {
+        name: '字一色·对对', pts: '16 分',
+        desc: '字一色（11）+ 对对（5），全字牌 4 组刻子/杠 + 1 对将',
+        hand: ['Ton','Ton','Ton','Nan','Nan','Nan','Shaa','Shaa','Shaa','Hatsu','Hatsu','Hatsu','Chun','Chun']
+      },
+      {
+        name: '字一色·七对', pts: '17 分',
+        desc: '字一色（11）+ 七对（6），门清全字牌 7 个对子',
+        hand: ['Ton','Ton','Nan','Nan','Shaa','Shaa','Pei','Pei','Haku','Haku','Hatsu','Hatsu','Chun','Chun']
+      },
+      {
+        name: '字一色·豪七', pts: '21 分',
+        desc: '字一色（11）+ 豪七（10），门清全字牌七对且含 4 张相同牌',
+        hand: ['Ton','Ton','Ton','Ton','Nan','Nan','Shaa','Shaa','Pei','Pei','Haku','Haku','Chun','Chun']
       },
       {
         name: '天胡', pts: '每家 10',
-        desc: '庄家起手 14 张直接自摸（只算天胡，共 +30 分）',
-        scene: '起手即胡 · 庄家自摸'
+        desc: '庄家限定 · 配牌时 14 张牌直接和牌（只算天胡，共 +30 分）',
+        hand: ['Man1','Man2','Man3','Pin4','Pin4','Pin4','Sou7','Sou8','Sou9','Ton','Ton','Ton','Nan','Nan']
       },
       {
         name: '地和', pts: '庄10 闲5',
-        desc: '闲家胡庄家打出的第 1 张牌（只算地和，共 +20 分）',
-        scene: '首打荣和 · 仅限闲家'
+        desc: '闲家限定 · 胡庄家打出的第 1 张牌（只算地和，共 +20 分）',
+        hand: ['Man1','Man2','Man3','Pin4','Pin4','Pin4','Sou7','Sou8','Sou9','Ton','Ton','Ton','Nan','Nan'],
+        lastGap: true
+      },
+      {
+        name: '杠上开花', pts: '×2 − 1',
+        desc: '暗杠/直杠/补杠后岭上摸牌自摸，原分值 ×2 − 1（例：平胡 3、十三烂 5、七对 11）；无杠上炮',
+        scene: '杠后岭上自摸 · 仅加倍一次'
+      },
+      {
+        name: '抢杠胡', pts: '×2 − 1',
+        desc: '他家补杠时荣和该张牌，原分值 ×2 − 1（例：平胡 3、对对 9、清一色真胡 13）；被抢杠者不收补杠分',
+        scene: '补杠瞬间荣和 · 截胡补杠分'
       }
     ];
     const mkTile = code => {
@@ -9779,17 +10493,14 @@
       } else {
         if (item.melds) {
           for (const g of item.melds) {
-            const box = document.createElement('span');
-            box.className = 'rule-meld-group';
-            const tag = document.createElement('span');
-            tag.className = 'rule-meld-tag';
-            tag.textContent = '碰';
-            box.appendChild(tag);
-            for (const c of g) box.appendChild(mkTile(c));
-            row.appendChild(box);
+            for (const c of g) row.appendChild(mkTile(c));
           }
         }
-        for (const c of item.hand) row.appendChild(mkTile(c));
+        item.hand.forEach((c, i) => {
+          const t = mkTile(c);
+          if (item.lastGap && i === item.hand.length - 1) t.classList.add('is-win-gap');
+          row.appendChild(t);
+        });
       }
       card.appendChild(row);
       grid.appendChild(card);

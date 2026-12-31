@@ -366,5 +366,61 @@ test('雀魂式 SHA-256 牌山校验与完整牌局回放记录（含篡改检�
   assert(!vTampered.ok, '篡改牌山顺序后校验必须失败');
 });
 
+test('抚州麻将规则：东南西北任三张与中发白可成顺，宜黄默认禁字顺', () => {
+  // 1) 东南西北四种任三张顺子（[27,28,29], [27,28,30], [27,29,30], [28,29,30]）
+  const baseMelds = [0, 1, 2, 9, 10, 11, 18, 19, 20, 4, 4]; // 3 组数牌顺子 + 5万将（11张）
+  const windTriples = [
+    [27, 28, 29],
+    [27, 28, 30],
+    [27, 29, 30],
+    [28, 29, 30]
+  ];
+  for (const [a, b, c] of windTriples) {
+    const hand13 = baseMelds.concat([a, b]);
+    eq(Yihuang.evaluateWin(hand13, [], c, { ruleVariant: 'yihuang' }), null, `宜黄不应允许风顺 ${a},${b},${c}`);
+    const fz = Yihuang.evaluateWin(hand13, [], c, { ruleVariant: 'fuzhou' });
+    assert(fz && fz.name === '平胡' && fz.basePoints === 2, `抚州应允许风顺 ${a},${b},${c}`);
+  }
+
+  // 2) 中发白顺子（[31,32,33]）
+  const dragonHand13 = baseMelds.concat([31, 32]);
+  eq(Yihuang.evaluateWin(dragonHand13, [], 33, { ruleVariant: 'yihuang' }), null, '宜黄不应允许中发白成顺');
+  const fzDragon = Yihuang.evaluateWin(dragonHand13, [], 33, { ruleVariant: 'fuzhou' });
+  assert(fzDragon && fzDragon.name === '平胡' && fzDragon.basePoints === 2, '抚州应允许中发白成顺');
+
+  // 3) 跨组混搭（如 东+南+中）不可成顺
+  eq(Yihuang.evaluateWin(baseMelds.concat([27, 28]), [], 33, { ruleVariant: 'fuzhou' }), null, '风牌与三元牌不可混搭成顺');
+
+  // 4) 重叠风顺：东东 南南 西 北（两组风顺）+ 123万 + 456筒 + 55万
+  const overlap13 = [0, 1, 2, 9, 10, 11, 4, 4, 27, 27, 28, 28, 29];
+  const fzOverlap = Yihuang.evaluateWin(overlap13, [], 30, { ruleVariant: 'fuzhou' });
+  assert(fzOverlap && fzOverlap.name === '平胡', '抚州应支持重叠拆解两组风顺');
+
+  // 5) 听牌计算：手持 东、南 + 3组面子 + 将，抚州应听 西(29) 与 北(30)，宜黄不听牌
+  const waitsYh = Yihuang.getWaitingTiles(baseMelds.concat([27, 28]), [], { ruleVariant: 'yihuang' });
+  const waitsFz = Yihuang.getWaitingTiles(baseMelds.concat([27, 28]), [], { ruleVariant: 'fuzhou' });
+  eq(waitsYh.length, 0, '宜黄风搭子不听牌');
+  assert(waitsFz.includes(29) && waitsFz.includes(30), '抚州东南搭子应听西北');
+
+  // 6) 字顺不算对对胡（碰碰胡仍需全刻子）
+  const toitoiCheck13 = [0, 0, 0, 9, 9, 9, 18, 18, 18, 4, 4, 31, 32];
+  const fzNotToitoi = Yihuang.evaluateWin(toitoiCheck13, [], 33, { ruleVariant: 'fuzhou' });
+  assert(fzNotToitoi && fzNotToitoi.name === '平胡', '含字顺手牌应判平胡而非对对');
+
+  // 7) 模拟 10 局完整抚州麻将四家 AI 对局：无死锁、严格零和、回放记录带 ruleVariant='fuzhou'
+  const g = new Yihuang.Game({ humanSeat: -1, ruleVariant: 'fuzhou' });
+  for (let r = 0; r < 10; r++) {
+    if (r > 0) g.nextRound();
+    let guard = 0;
+    while (g.phase !== 'ROUND_END') {
+      if (++guard > 5000) throw new Error('抚州麻将模拟超时');
+      g.stepAI();
+    }
+    const sum = g.players.reduce((acc, p) => acc + p.score, 0);
+    eq(sum, 0, '抚州麻将总分必须严格为 0');
+    eq(g.lastRoundReplay.ruleVariant, 'fuzhou', '回放记录应保存 ruleVariant=fuzhou');
+  }
+});
+
 console.log(`\n测试结果：通过 ${passed} / ${passed + failed}\n`);
 if (failed > 0) process.exit(1);

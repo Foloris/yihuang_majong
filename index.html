@@ -11,7 +11,7 @@
   <title>宜黄麻将</title>
   <link rel="preload" href="./fonts/YihuangUI-Regular.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="./fonts/YihuangUI-Medium.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./css/style.css?v=20261231o">
+  <link rel="stylesheet" href="./css/style.css?v=20270101c">
 </head>
 <body>
   <div id="appShell">
@@ -124,6 +124,7 @@
       <div class="waiting-card">
         <div class="waiting-head">
           <div class="waiting-code-wrap"><strong class="friend-title">好友房</strong>
+            <span id="waitRuleBadge" class="wait-rule-badge">宜黄麻将</span>
             <span class="waiting-code-label">房间号</span>
             <span id="waitRoomCode" class="waiting-code">------</span>
           </div>
@@ -374,7 +375,7 @@
           <div id="assistPanel" class="assist-panel">
             <label class="assist-item"><input id="chkAutoSort" type="checkbox" checked><span>自动理牌</span></label>
             <label class="assist-item"><input id="chkAutoWin" type="checkbox"><span>自动和牌</span></label>
-            <label class="assist-item"><input id="chkNoCall" type="checkbox"><span>不碰杠</span></label>
+            <label class="assist-item"><input id="chkNoCall" type="checkbox"><span>不碰不杠</span></label>
             <label class="assist-item"><input id="chkAutoTsumogiri" type="checkbox"><span>自动摸切</span></label>
           </div>
           <button id="btnAssistHandle" class="assist-handle" type="button" aria-controls="assistPanel" aria-expanded="false" aria-label="对局辅助">
@@ -434,19 +435,13 @@
           </button>
         </div>
 
-        <!-- 可收起对话大厅面板 -->
-        <aside id="chatPanel" class="chat-panel hidden" aria-label="对话大厅">
-          <div class="chat-panel-head">
-            <span class="chat-panel-title">对话大厅</span>
-            <div class="chat-head-actions">
-              <button id="btnCloseChat" class="chat-icon-btn" type="button" title="收起">×</button>
-            </div>
-          </div>
-
+        <!-- 可收起表情与聊天面板 -->
+        <aside id="chatPanel" class="chat-panel hidden" aria-label="表情与聊天">
           <div class="chat-tabs">
-            <button id="tabEmote" class="chat-tab active" type="button">动态表情</button>
+            <button id="tabEmote" class="chat-tab active" type="button">表情</button>
             <button id="tabQuick" class="chat-tab" type="button">快捷语音</button>
-            <button id="tabChat" class="chat-tab" type="button">对话记录</button>
+            <button id="tabChat" class="chat-tab" type="button">聊天</button>
+            <button id="btnCloseChat" class="chat-close-btn" type="button" title="收起" aria-label="收起">×</button>
           </div>
 
           <div id="paneEmote" class="chat-pane emote-pane"></div>
@@ -457,7 +452,7 @@
             <div id="chatMessages" class="chat-messages"></div>
           </div>
 
-          <form id="chatForm" class="chat-input-bar" autocomplete="off">
+          <form id="chatForm" class="chat-input-bar hidden" autocomplete="off">
             <input id="chatInput" class="chat-input" type="text" maxlength="80" placeholder="输入消息..." enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false">
             <button id="btnSendChat" class="chat-send-btn" type="submit">发送</button>
           </form>
@@ -577,7 +572,6 @@
               <div id="repJunPicker" class="rep-jun-picker">
                 <button id="btnRepJunSelect" class="rep-jun-badge rep-jun-trigger" type="button" aria-label="选择巡目" aria-haspopup="listbox" aria-expanded="false">
                   <span id="replayJunBadge">0巡</span>
-                  <svg class="rep-round-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
                 </button>
                 <div id="repJunMenu" class="rep-jun-menu hidden" role="listbox" aria-label="巡目列表"></div>
               </div>
@@ -819,6 +813,34 @@
       </div>
     </div>
 
+    <!-- 创建房间规则选择弹窗 -->
+    <div id="createRoomModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="createRoomModalTitle">
+      <div class="modal-card modal-sm">
+        <h2 id="createRoomModalTitle" class="modal-title">创建好友房间</h2>
+        <p class="modal-subtitle">选择本房间使用的麻将规则</p>
+        <div class="rule-choice-list" role="radiogroup" aria-label="麻将规则">
+          <button type="button" class="rule-choice-btn active" data-rule="yihuang" role="radio" aria-checked="true">
+            <span class="rule-choice-head">
+              <strong>宜黄麻将</strong>
+              <span class="rule-choice-tag">默认</span>
+            </span>
+            <span class="rule-choice-desc">经典规则 · 字牌不成顺</span>
+          </button>
+          <button type="button" class="rule-choice-btn" data-rule="fuzhou" role="radio" aria-checked="false">
+            <span class="rule-choice-head">
+              <strong>抚州麻将</strong>
+              <span class="rule-choice-tag is-new">字可成顺</span>
+            </span>
+            <span class="rule-choice-desc">东南西北任三张、中发白均算一组顺子（面子）</span>
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button id="btnCancelCreateRoom" class="btn-modal-secondary" type="button">取消</button>
+          <button id="btnConfirmCreateRoom" class="btn-modal-primary" type="button">创建房间</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 加入房间弹窗 -->
     <div id="joinModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle">
       <div class="modal-card modal-sm">
@@ -878,17 +900,16 @@
             <div class="rules-fact"><strong>计分</strong><span>点炮放铳者付 <b>X</b>，自摸其余三家各付 <b>X</b>；允许一炮多响。</span></div>
             <div class="rules-fact"><strong>振听</strong><span>放弃荣和后本巡不能再胡别人，自己摸牌或碰牌后解除；碰后须先出牌。</span></div>
             <div class="rules-fact"><strong>前烧</strong><span>庄家首打后三家连续跟打同张（无人碰杠），庄家付每家 1 分（庄 -3）。</span></div>
-            <div class="rules-fact rules-fact-wide"><strong>即时杠分（流局不退）</strong><span>暗杠每家付 <b>2</b>（+6） ｜ 直杠放杠者付 <b>2</b>（+2） ｜ 补杠每家付 <b>1</b>（+3，被抢杠不计）</span></div>
+            <div class="rules-kan-facts">
+              <div class="rules-fact"><strong>明杠</strong><span>手中有 3 张，杠他家打出的第 4 张；放杠者付 <b>2</b></span></div>
+              <div class="rules-fact"><strong>补杠</strong><span>碰牌后再摸到第 4 张；每家付 <b>1</b></span></div>
+              <div class="rules-fact"><strong>暗杠</strong><span>手中有 4 张相同牌直接杠；每家付 <b>2</b></span></div>
+            </div>
           </div>
 
           <div class="rules-section">
-            <h3>牌型分值与真牌示例（从低到高）</h3>
+            <h3>牌型分值与真牌示例（从低到高，含复合牌型与特殊胡法）</h3>
             <div id="rulesHandsGrid" class="rules-hands-grid"></div>
-          </div>
-
-          <div class="rules-extra-note">
-            <span><strong>复合叠加：</strong>清一色·七对 <b>10</b> ｜ 清一色·豪七 <b>14</b> ｜ 字一色·对对 <b>16</b> ｜ 字一色·七对 <b>17</b> ｜ 字一色·豪七 <b>21</b></span>
-            <span><strong>倍算：</strong>杠上开花 / 抢杠胡 = 原分值 <b>×2 − 1</b>（例：平胡 3、十三烂 5、七对 11）；无杠上炮。</span>
           </div>
         </div>
       </div>
@@ -997,15 +1018,15 @@
 
   <script src="./config.js?v=20261229a"></script>
   <script src="./js/fair.js?v=20261228n"></script>
-  <script src="./js/yihuang.js?v=20261229a"></script>
+  <script src="./js/yihuang.js?v=20261231a"></script>
   <script src="./js/sound.js?v=20261230x"></script>
   <script src="./training/policy.js?v=20261230y"></script>
   <script src="./training/rl/actor_browser.js?v=20261230y"></script>
   <script type="module">
-    import { MahjongTable3D } from './js/table3d.js?v=20261231m';
+    import { MahjongTable3D } from './js/table3d.js?v=20261231s';
     window.MahjongTable3D = MahjongTable3D;
     window.dispatchEvent(new CustomEvent('yihuang:table3d-ready'));
   </script>
-  <script src="./js/ui.js?v=20261231n"></script>
+  <script src="./js/ui.js?v=20270101c"></script>
 </body>
 </html>

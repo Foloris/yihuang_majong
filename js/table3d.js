@@ -40,12 +40,19 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 async function buildTileAtlas(renderer, faceAspect = 0.85) {
+  const maxTex = (renderer.capabilities && renderer.capabilities.maxTextureSize) || 2048;
+  const cellW = maxTex >= 4096 ? 512 : CELL_W;
+  const cellH = maxTex >= 4096 ? 512 : CELL_H;
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_COLS * CELL_W;
-  canvas.height = ATLAS_ROWS * CELL_H;
+  canvas.width = ATLAS_COLS * cellW;
+  canvas.height = ATLAS_ROWS * cellH;
   const ctx = canvas.getContext('2d');
   // 透明底墨迹图集：真实受光的 3D 倒角瓷体直接作为牌面顶层，消除“贴纸/贴图”分界线！
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // 提高墨迹饱和度与对比度，使万/筒/条/字在明亮瓷面上更鲜艳清晰
+  ctx.filter = 'saturate(1.38) brightness(1.08) contrast(1.12)';
 
   const imgs = await Promise.all(
     Array.from({ length: 34 }, (_, id) => loadImage(tileSvgPath(id)))
@@ -54,16 +61,16 @@ async function buildTileAtlas(renderer, faceAspect = 0.85) {
   for (let id = 0; id < 34; id++) {
     const col = id % ATLAS_COLS;
     const row = Math.floor(id / ATLAS_COLS);
-    const x = col * CELL_W;
-    const y = row * CELL_H;
+    const x = col * cellW;
+    const y = row * cellH;
 
     // 仅绘制透明背景的 SVG 牌字图形，无不透明白底与暗色边框
     const img = imgs[id];
     const svgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
     const padU = 0.055;
     const padV = 0.050;
-    const availW = CELL_W * (1 - padU * 2);
-    const availH = CELL_H * (1 - padV * 2);
+    const availW = cellW * (1 - padU * 2);
+    const availH = cellH * (1 - padV * 2);
     const targetUvRatio = svgAspect / Math.max(0.4, faceAspect);
     let dw = availW;
     let dh = dw / targetUvRatio;
@@ -71,15 +78,16 @@ async function buildTileAtlas(renderer, faceAspect = 0.85) {
       dh = availH;
       dw = dh * targetUvRatio;
     }
-    ctx.drawImage(img, x + (CELL_W - dw) / 2, y + (CELL_H - dh) / 2, dw, dh);
+    ctx.drawImage(img, x + (cellW - dw) / 2, y + (cellH - dh) / 2, dw, dh);
   }
+  ctx.filter = 'none';
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   tex.needsUpdate = true;
   return tex;
 }
@@ -239,9 +247,9 @@ function shadeJoints(material) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         float edge = 1.0 - saturate(dot(normal, geometryViewDir));
         outgoingLight += vec3(.105, .099, .083) * edge * edge * (1.0 - vJoint);
-        // 仅压缩最亮的瓷面反光，给弧形倒角留出亮度余量。
-        vec3 peak = max(outgoingLight - .80, vec3(0.0));
-        outgoingLight = min(outgoingLight, vec3(.80)) + .20 * (1.0 - exp(-5.0 * peak));
+        // 仅压缩最亮的瓷面反光，给弧形倒角留出亮度余量，同时保持整体洁白通透。
+        vec3 peak = max(outgoingLight - .91, vec3(0.0));
+        outgoingLight = min(outgoingLight, vec3(.91)) + .09 * (1.0 - exp(-6.0 * peak));
         #include <opaque_fragment>
       `);
     }
@@ -278,34 +286,31 @@ function updateJoints(items, count, cfg, attr) {
   attr.needsUpdate = true;
 }
 
-// 雀魂风格四分区深灰金属中控表盘（风车分块 + 暗沟隔断 + 大号亮金分数 + 门前高亮长灯）
-function buildConsoleTexture(info = {}) {
-  const size = 768;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+// 雀魂风格四分区恒亮金属中控表盘（1024px 复用画布 + 明亮背光液晶屏 + 大号高对比数字 + 分差绿/红着色）
+function drawConsoleCanvas(canvas, info = {}) {
+  const size = canvas.width;
   const ctx = canvas.getContext('2d');
 
   // 透明外角，避免矩形顶面四角露出黑色像素尖角
   ctx.clearRect(0, 0, size, size);
-  // 外框暗金属底槽（沟槽底色）
+  // 外框金属底槽（沟槽底色）
   const baseBg = ctx.createLinearGradient(0, 0, size, size);
-  baseBg.addColorStop(0, '#141922');
-  baseBg.addColorStop(1, '#0b0e14');
+  baseBg.addColorStop(0, '#1e2633');
+  baseBg.addColorStop(1, '#121822');
   ctx.fillStyle = baseBg;
-  roundRectPath(ctx, 0, 0, size, size, 46);
+  roundRectPath(ctx, 0, 0, size, size, 62);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(208, 184, 134, 0.56)';
-  ctx.lineWidth = 8;
-  roundRectPath(ctx, 4, 4, size - 8, size - 8, 42);
+  ctx.strokeStyle = 'rgba(224, 198, 146, 0.72)';
+  ctx.lineWidth = 10;
+  roundRectPath(ctx, 5, 5, size - 10, size - 10, 56);
   ctx.stroke();
 
-  const M = 14;
-  const B = 166;
-  const gap = 6; // 两侧各留 6px -> 12px 清晰深色凹槽分隔
+  const M = 18;
+  const B = 222;
+  const gap = 8; // 两侧各留 8px -> 16px 清晰凹槽分隔
 
-  // 四个彼此独立、绝不连通的风车分区面板（每人自带一个角落风位 + 分数条 + 门前指示灯）
+  // 四个彼此独立、绝不连通的风车分区面板（恒亮不闪烁）
   const panels = [
     { x: M, y: size - B + gap, w: size - B - gap - M, h: B - gap - M },         // 0: 自己（底 + 左下角）
     { x: size - B + gap, y: B + gap, w: B - gap - M, h: size - B - gap - M },  // 1: 下家（右 + 右下角）
@@ -314,47 +319,40 @@ function buildConsoleTexture(info = {}) {
   ];
 
   const scores = info.scores || ['0', '0', '0', '0'];
+  const rawScores = Array.isArray(info.rawScores) ? info.rawScores : null;
+  const diffMode = !!info.diffMode;
+  const myRaw = rawScores ? (Number(rawScores[0]) || 0) : 0;
   const winds = info.winds || ['东', '南', '西', '北'];
   const dealerSeat = Number.isInteger(info.dealerRelSeat) ? info.dealerRelSeat : 0;
   const activeSeat = info.activeSeat ?? -1;
 
-  panels.forEach((p, idx) => {
-    const isAct = idx === activeSeat;
+  panels.forEach((p) => {
     const pg = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
-    if (isAct) {
-      pg.addColorStop(0, '#444f60');
-      pg.addColorStop(1, '#2b3340');
-    } else {
-      pg.addColorStop(0, '#363d49');
-      pg.addColorStop(1, '#232934');
-    }
+    pg.addColorStop(0, '#54637a');
+    pg.addColorStop(1, '#3f4c61');
     ctx.fillStyle = pg;
-    roundRectPath(ctx, p.x, p.y, p.w, p.h, 18);
+    roundRectPath(ctx, p.x, p.y, p.w, p.h, 24);
     ctx.fill();
 
-    ctx.strokeStyle = isAct ? 'rgba(255, 214, 102, 0.72)' : 'rgba(165, 188, 216, 0.26)';
-    ctx.lineWidth = isAct ? 4 : 3;
-    roundRectPath(ctx, p.x + 2, p.y + 2, p.w - 4, p.h - 4, 16);
+    ctx.strokeStyle = 'rgba(218, 236, 255, 0.56)';
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, p.x + 2, p.y + 2, p.w - 4, p.h - 4, 22);
     ctx.stroke();
   });
 
-  // 显式加深 12px 分区暗沟线（确保四角和各家分数彻底切开）
-  ctx.fillStyle = '#0c1017';
-  // 底部(0) 与 右侧(1) 之间竖向沟
+  // 显式加深 16px 分区暗沟线（确保四角和各家分数彻底切开）
+  ctx.fillStyle = '#0e141e';
   ctx.fillRect(size - B - gap, size - B - gap, gap * 2, B + gap - M);
-  // 右侧(1) 与 顶部(2) 之间横向沟
   ctx.fillRect(size - B - gap, B - gap, B + gap - M, gap * 2);
-  // 顶部(2) 与 左侧(3) 之间竖向沟
   ctx.fillRect(B - gap, M, gap * 2, B + gap - M);
-  // 左侧(3) 与 底部(0) 之间横向沟
   ctx.fillRect(M, size - B - gap, B + gap - M, gap * 2);
 
-  // 各家门前位置（风位、分数框、门前大号亮灯）
+  // 各家门前位置（风位、大号分数框、门前高亮长灯）
   const seatLayouts = [
-    { rot: 0, wx: 82, wy: size - 87, sx: size / 2, sy: size - 98, lx: size / 2, ly: size - 32 },
-    { rot: -Math.PI / 2, wx: size - 87, wy: size - 82, sx: size - 98, sy: size / 2, lx: size - 32, ly: size / 2 },
-    { rot: Math.PI, wx: size - 82, wy: 87, sx: size / 2, sy: 98, lx: size / 2, ly: 32 },
-    { rot: Math.PI / 2, wx: 87, wy: 82, sx: 98, sy: size / 2, lx: 32, ly: size / 2 },
+    { rot: 0, wx: 116, wy: size - 116, sx: size / 2, sy: size - 134, lx: size / 2, ly: size - 38 },
+    { rot: -Math.PI / 2, wx: size - 116, wy: size - 116, sx: size - 134, sy: size / 2, lx: size - 38, ly: size / 2 },
+    { rot: Math.PI, wx: size - 116, wy: 116, sx: size / 2, sy: 134, lx: size / 2, ly: 38 },
+    { rot: Math.PI / 2, wx: 116, wy: 116, sx: 134, sy: size / 2, lx: 38, ly: size / 2 },
   ];
 
   ctx.textAlign = 'center';
@@ -364,97 +362,128 @@ function buildConsoleTexture(info = {}) {
     const isDealer = idx === dealerSeat;
     const isAct = idx === activeSeat;
 
-    // 1) 门前高亮回合长灯（外侧面向出牌玩家，放大加亮）
+    // 1) 门前高亮回合长灯（面板恒亮，仅灯条指示当前回合玩家）
     ctx.save();
     ctx.translate(sl.lx, sl.ly);
     ctx.rotate(sl.rot);
     if (isAct) {
-      ctx.shadowColor = '#ffca28';
-      ctx.shadowBlur = 26;
-      const lg = ctx.createLinearGradient(0, -13, 0, 13);
+      ctx.shadowColor = '#ffd43b';
+      ctx.shadowBlur = 28;
+      const lg = ctx.createLinearGradient(0, -12, 0, 12);
       lg.addColorStop(0, '#fff9c4');
       lg.addColorStop(0.5, '#ffd43b');
       lg.addColorStop(1, '#f59f00');
       ctx.fillStyle = lg;
     } else {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     }
-    roundRectPath(ctx, -132, -13, 264, 26, 12);
+    roundRectPath(ctx, -182, -12, 364, 24, 12);
     ctx.fill();
     if (isAct) {
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255, 250, 210, 0.85)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255, 252, 224, 0.92)';
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
     ctx.restore();
 
-    // 2) 分数内凹底槽 + 大号亮金高对比分值
+    // 2) 分数内凹底槽 + 大号高对比分值 / 分差着色
+    let scoreText = String(scores[idx]);
+    let scoreColor = '#fff2b2';
+    let boxStroke = 'rgba(218, 236, 255, 0.56)';
+    if (diffMode) {
+      if (idx === 0) {
+        scoreText = '0';
+        scoreColor = '#f8fafc';
+        boxStroke = 'rgba(248, 250, 252, 0.78)';
+      } else {
+        const val = rawScores ? (Number(rawScores[idx]) || 0) : (Number(String(scores[idx]).replace('+', '')) || 0);
+        const diff = val - myRaw;
+        if (diff > 0) {
+          scoreText = `+${diff}`;
+          scoreColor = '#4ade80';
+          boxStroke = 'rgba(74, 222, 128, 0.75)';
+        } else if (diff < 0) {
+          scoreText = String(diff);
+          scoreColor = '#ff5c6c';
+          boxStroke = 'rgba(255, 92, 108, 0.75)';
+        } else {
+          scoreText = '0';
+          scoreColor = '#f8fafc';
+          boxStroke = 'rgba(218, 236, 255, 0.56)';
+        }
+      }
+    }
+
     ctx.save();
     ctx.translate(sl.sx, sl.sy);
     ctx.rotate(sl.rot);
-    ctx.fillStyle = '#0f1622';
-    roundRectPath(ctx, -108, -34, 216, 68, 12);
+    ctx.fillStyle = '#18293e';
+    roundRectPath(ctx, -186, -58, 372, 116, 18);
     ctx.fill();
-    ctx.strokeStyle = isAct ? 'rgba(255, 215, 100, 0.55)' : 'rgba(180, 205, 235, 0.24)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = boxStroke;
+    ctx.lineWidth = 4.5;
     ctx.stroke();
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = isAct ? '#fff1b3' : '#ffe694';
-    ctx.font = 'bold 54px "Trebuchet MS", "Microsoft YaHei", sans-serif';
-    ctx.fillText(String(scores[idx]), 0, 2);
+    const fontPx = scoreText.length >= 6 ? 74 : (scoreText.length >= 5 ? 86 : 104);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = 7;
+    ctx.fillStyle = scoreColor;
+    ctx.font = `bold ${fontPx}px "Trebuchet MS", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(scoreText, 0, 4);
     ctx.restore();
 
     // 3) 独立角落风位方块（红底庄家）
     ctx.save();
     ctx.translate(sl.wx, sl.wy);
     ctx.rotate(sl.rot);
-    ctx.fillStyle = isDealer ? '#cf3432' : '#182230';
-    roundRectPath(ctx, -44, -44, 88, 88, 14);
+    ctx.fillStyle = isDealer ? '#d63936' : '#1b2838';
+    roundRectPath(ctx, -59, -59, 118, 118, 18);
     ctx.fill();
-    ctx.strokeStyle = isDealer ? '#ff9f8c' : '#6b829e';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = isDealer ? '#ffb0a0' : '#849db8';
+    ctx.lineWidth = 5;
     ctx.stroke();
-    ctx.fillStyle = isDealer ? '#fff8eb' : '#e1ecf8';
-    ctx.font = 'bold 50px "Microsoft YaHei", sans-serif';
-    ctx.fillText(isDealer ? '庄' : winds[idx], 0, 3);
+    ctx.fillStyle = isDealer ? '#fff8eb' : '#eaf2fc';
+    ctx.font = 'bold 76px "Microsoft YaHei", sans-serif';
+    ctx.fillText(isDealer ? '庄' : winds[idx], 0, 4);
     ctx.restore();
   });
 
-  // 4) 中央凹陷液晶屏
+  // 4) 中央恒亮背光液晶屏
   const coreM = B + 14;
   const coreSize = size - coreM * 2;
   const coreGrad = ctx.createLinearGradient(coreM, coreM, coreM, size - coreM);
-  coreGrad.addColorStop(0, '#0e2333');
-  coreGrad.addColorStop(1, '#19394f');
+  coreGrad.addColorStop(0, '#1d4e70');
+  coreGrad.addColorStop(1, '#2c6e96');
   ctx.fillStyle = coreGrad;
-  roundRectPath(ctx, coreM, coreM, coreSize, coreSize, 26);
+  roundRectPath(ctx, coreM, coreM, coreSize, coreSize, 34);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(130, 208, 245, 0.42)';
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(176, 240, 255, 0.84)';
+  ctx.lineWidth = 6;
   ctx.stroke();
 
-  ctx.fillStyle = '#78ecff';
-  ctx.font = 'bold 64px "Microsoft YaHei", sans-serif';
-  ctx.fillText(info.roundLabel || '第 1 局', size / 2, size / 2 - 64);
+  ctx.save();
+  ctx.shadowColor = 'rgba(144, 244, 255, 0.48)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#a8f7ff';
+  ctx.font = 'bold 96px "Microsoft YaHei", sans-serif';
+  ctx.fillText(info.roundLabel || '第 1 局', size / 2, size / 2 - 92);
+  ctx.restore();
 
-  ctx.strokeStyle = 'rgba(130, 205, 238, 0.28)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(176, 240, 255, 0.48)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(coreM + 44, size / 2);
-  ctx.lineTo(size - coreM - 44, size / 2);
+  ctx.moveTo(coreM + 54, size / 2);
+  ctx.lineTo(size - coreM - 54, size / 2);
   ctx.stroke();
 
-  ctx.fillStyle = '#f0f9ff';
-  ctx.font = 'bold 68px "Microsoft YaHei", sans-serif';
-  ctx.fillText(`余 ${info.wallRemain ?? 43}`, size / 2, size / 2 + 70);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.36)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 108px "Microsoft YaHei", sans-serif';
+  ctx.fillText(`余 ${info.wallRemain ?? 43}`, size / 2, size / 2 + 100);
+  ctx.restore();
 }
 
 function makeRoundedRectShape(w, h, r) {
@@ -596,12 +625,12 @@ function createAtlasFaceMaterial(atlasTex) {
       )
       .replace(
         '#include <map_fragment>',
-        `vec4 sampledDiffuseColor = texture2D( map, vAtlasUv );
+        `vec4 sampledDiffuseColor = texture2D( map, vAtlasUv, -0.65 );
         diffuseColor *= sampledDiffuseColor;
         diffuseColor.rgb *= vTileTint;`
       );
   };
-  mat.customProgramCacheKey = () => 'yh-tile-atlas-v3';
+  mat.customProgramCacheKey = () => 'yh-tile-atlas-v4';
   return mat;
 }
 
@@ -635,6 +664,8 @@ export class MahjongTable3D {
     this._matToken = 0;
     this.discardAnims = new Map();
     this.oppTedashiAnims = new Map();
+    this.oppOpenSlideAnims = new Map();
+    this._raycaster = new THREE.Raycaster();
     this._rafId = null;
     this._prevHandTilePoses = new Map();
     this._prevSeatHandMeta = [null, null, null, null];
@@ -697,8 +728,8 @@ export class MahjongTable3D {
     };
     this.ivoryMat = new THREE.MeshPhysicalMaterial({
       ...finish,
-      color: '#f4f2ea',
-      roughness: .36,
+      color: '#fcfcf9',
+      roughness: .34,
     });
     this.backMat = new THREE.MeshPhysicalMaterial({
       ...finish,
@@ -743,7 +774,7 @@ export class MahjongTable3D {
 
   async buildTableEnvironment() {
     // 宽大无缝桌布（上下超出视口，完全铺满屏幕纵向，还原雀魂大气牌桌感）
-    const innerX = 29.6;
+    const innerX = 32.4;
     const innerZ = 34.0;
     const feltGeo = new THREE.PlaneGeometry(innerX + 1.0, innerZ + 1.0);
     feltGeo.rotateX(-Math.PI / 2);
@@ -814,17 +845,28 @@ export class MahjongTable3D {
       metalness: 0.18,
     });
     this.consoleBody = new THREE.Mesh(cGeo, cSideMat);
-    this.consoleBody.position.y = 0.03;
+    this.consoleBody.position.y = 0.01;
     this.tableGroup.add(this.consoleBody);
 
     const topGeo = new THREE.PlaneGeometry(cSize - 0.12, cSize - 0.12);
     topGeo.rotateX(-Math.PI / 2);
+    this._consoleCanvas = document.createElement('canvas');
+    this._consoleCanvas.width = 1024;
+    this._consoleCanvas.height = 1024;
+    drawConsoleCanvas(this._consoleCanvas, { roundLabel: '第 1 局', wallRemain: 43, activeSeat: 0 });
+    this._consoleTex = new THREE.CanvasTexture(this._consoleCanvas);
+    this._consoleTex.colorSpace = THREE.SRGBColorSpace;
+    this._consoleTex.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     this.consoleTopMat = new THREE.MeshBasicMaterial({
-      map: buildConsoleTexture({ roundLabel: '第 1 局', wallRemain: 43, activeSeat: 0 }),
+      map: this._consoleTex,
       transparent: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     this.consoleMesh = new THREE.Mesh(topGeo, this.consoleTopMat);
-    this.consoleMesh.position.y = 0.105;
+    this.consoleMesh.position.y = 0.125;
+    this.consoleMesh.renderOrder = 1;
     this.tableGroup.add(this.consoleMesh);
 
     this.goldFrameMesh = null;
@@ -907,7 +949,7 @@ export class MahjongTable3D {
     // 较窄屏幕（aspect < 1.72）微调拉远保证左右手牌完整入画。
     const aspectComp = aspect < 1.72 ? (1.72 / aspect) ** 0.48 : 1.0;
     // 窄屏给两侧牌的外沿与头像留位置，横屏手机和常规桌面沿用原镜头。
-    const dist = Math.max(this.cfg.camDist * aspectComp, 5 + 45 / aspect);
+    const dist = Math.max(this.cfg.camDist * aspectComp, 5 + 49 / aspect);
     const elev = THREE.MathUtils.degToRad(this.cfg.camElevDeg);
     const targetZ = this.cfg.camTargetZ;
     this.camera.position.set(0, Math.sin(elev) * dist, targetZ + Math.cos(elev) * dist);
@@ -918,7 +960,7 @@ export class MahjongTable3D {
   resize() {
     const w = Math.max(1, this.canvas.clientWidth);
     const h = Math.max(1, this.canvas.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.updateCamera();
@@ -926,14 +968,22 @@ export class MahjongTable3D {
     else this.renderOnce();
   }
 
+  hitTestConsole(u, v) {
+    if (!this.consoleMesh || !this.camera || !this.tableGroup || !this.tableGroup.visible) return false;
+    this.camera.updateMatrixWorld();
+    const ndc = new THREE.Vector2(u * 2 - 1, 1 - v * 2);
+    this._raycaster.setFromCamera(ndc, this.camera);
+    const targets = this.consoleBody ? [this.consoleMesh, this.consoleBody] : [this.consoleMesh];
+    return this._raycaster.intersectObjects(targets, false).length > 0;
+  }
+
   setConsoleInfo(info) {
-    if (!this.consoleTopMat) return;
+    if (!this.consoleTopMat || !this._consoleCanvas || !this._consoleTex) return;
     const sig = JSON.stringify(info);
     if (sig === this._consoleSig) return;
     this._consoleSig = sig;
-    if (this.consoleTopMat.map) this.consoleTopMat.map.dispose();
-    this.consoleTopMat.map = buildConsoleTexture(info);
-    this.consoleTopMat.needsUpdate = true;
+    drawConsoleCanvas(this._consoleCanvas, info);
+    this._consoleTex.needsUpdate = true;
   }
 
   async setMatStyle(styleName = 'indigo', customUrl = '') {
@@ -1011,8 +1061,9 @@ export class MahjongTable3D {
         this.faceMesh.setMatrixAt(i, dummy.matrix);
       }
 
-      const col = it.id % ATLAS_COLS;
-      const row = Math.floor(it.id / ATLAS_COLS);
+      const safeId = it.id >= 0 ? it.id : 0;
+      const col = safeId % ATLAS_COLS;
+      const row = Math.floor(safeId / ATLAS_COLS);
       const uOff = col * uScale;
       const vOff = 1 - (row + 1) * vScale;
       this.uvAttr.setXYZW(i, uOff, vOff, uScale, vScale);
@@ -1039,7 +1090,7 @@ export class MahjongTable3D {
   }
 
   _handRadius(seat) {
-    return seat === 2 ? 9.35 : 11.65;
+    return seat === 2 ? 9.35 : 12.85;
   }
 
   computeRiverTransform(seat, idx) {
@@ -1101,18 +1152,20 @@ export class MahjongTable3D {
     const step = open ? W * 1.015 : W * 1.04;
     const drawGapW = W * 0.42;
     const baseSlots = Math.max(1, 13 - (melds ? melds.length : 0) * 3);
-    const startCursor = seat === 1 ? 8.30 : (seat === 2 ? 8.20 : (seat === 3 ? 7.40 : 10.6));
-    const baseAnchorLeft = seat === 1 ? -7.80 : (seat === 2 ? -6.70 : -8.00);
+    const baseStartCursor = seat === 1 ? 8.65 : (seat === 2 ? 11.20 : (seat === 3 ? 9.05 : 10.6));
+    const baseAnchorLeft = seat === 1 ? -8.40 : (seat === 2 ? -5.85 : -8.00);
     const meldSpan = this._computeMeldSpan(melds);
-    const endCursor = meldSpan > 0 ? (startCursor - meldSpan) : null;
-    // 左端固定锚点仅取决于副露数（预留最右侧摸牌位），摸牌/切牌时基础手牌绝不晃动！
-    let anchorLeft = baseAnchorLeft;
-    if (endCursor !== null) {
+    // 左端固定锚点绝不随副露或摸牌移动；若多组杠导致空间不足，仅向副露端（右端）延伸 startCursor。
+    const anchorLeft = baseAnchorLeft;
+    let startCursor = baseStartCursor;
+    if (meldSpan > 0) {
       const reservedRight = anchorLeft + baseSlots * step + drawGapW + W / 2;
-      if (reservedRight > endCursor - 0.55) {
-        anchorLeft = endCursor - 0.55 - (baseSlots * step + drawGapW + W / 2);
+      const minStartCursor = reservedRight + 0.55 + meldSpan;
+      if (minStartCursor > startCursor) {
+        startCursor = minStartCursor;
       }
     }
+    const endCursor = meldSpan > 0 ? (startCursor - meldSpan) : null;
     return { step, anchorLeft, baseSlots, open: !!open, drawGap: !!drawGap, startCursor, endCursor };
   }
 
@@ -1217,7 +1270,7 @@ export class MahjongTable3D {
     this._rafId = requestAnimationFrame(tick);
   }
 
-  startOpponentTedashi(relSeat, baseCount, gapIdx, durationMs = 340) {
+  startOpponentTedashi(relSeat, baseCount, gapIdx, durationMs = 360) {
     if (relSeat === 0 || baseCount <= 1 || gapIdx < 0 || gapIdx >= baseCount) return;
     const meta = this._prevSeatHandMeta[relSeat];
     if (!meta || meta.open) return;
@@ -1226,8 +1279,9 @@ export class MahjongTable3D {
       gapIdx,
       baseCount,
       layout: { ...meta },
-      // 出牌飞离后留出 55ms 呼吸节拍，随后整段右侧牌与摸牌一同平推合拢并同步停稳
-      startedAt: performance.now() + 55,
+      pendingSync: true,
+      // 出牌飞离后留出 90ms 呼吸节拍让空位清晰可见，随后整段右侧牌与摸牌一同平推合拢并同步停稳
+      startedAt: performance.now() + 90,
       durationMs,
     });
     this._ensureRaf();
@@ -1239,6 +1293,7 @@ export class MahjongTable3D {
     relSeat,
     riverIdx,
     isTsumogiri = false,
+    dimTsumogiri = false,
     ronDanger = false,
     isLatest = true,
     holdCall = false,
@@ -1263,17 +1318,28 @@ export class MahjongTable3D {
         start = this.screenNormToWorldPose(isTsumogiri ? 0.72 : 0.5, 0.90, 0.045, 1.15);
       }
     } else {
+      const meta = this._prevSeatHandMeta[relSeat] || this.computeHandLayoutParams(relSeat, [], baseHandCount, false, isTsumogiri);
       const prevPose = (handTileUid != null) ? this._prevHandTilePoses.get(handTileUid) : null;
       if (prevPose) {
         start = { ...prevPose, scale: 1 };
+        if (meta.open && !isTsumogiri && this._prevHandTilePoses.size > 0) {
+          this.oppOpenSlideAnims.set(relSeat, {
+            prevPoses: new Map(this._prevHandTilePoses),
+            prevCount: meta.count || baseHandCount,
+            discardUid: handTileUid,
+            pendingSync: true,
+            startedAt: performance.now() + 90,
+            durationMs: 360,
+          });
+        }
       } else {
-        const meta = this._prevSeatHandMeta[relSeat] || this.computeHandLayoutParams(relSeat, [], baseHandCount, false, isTsumogiri);
         if (isTsumogiri) {
           const p = this.computeHandSlotTransform(relSeat, meta.baseSlots, { ...meta, drawGap: true });
           start = { ...p, scale: 1 };
         } else {
           const totalCount = Math.max(1, baseHandCount);
-          const safeIdx = Math.max(0, Math.min(totalCount - 1, tedashiSlotIdx >= 0 ? tedashiSlotIdx : Math.floor(totalCount / 2)));
+          const maxInterior = totalCount > 1 ? totalCount - 2 : 0;
+          const safeIdx = Math.max(0, Math.min(maxInterior, tedashiSlotIdx >= 0 ? tedashiSlotIdx : Math.floor(totalCount / 2)));
           const p = this.computeHandSlotTransform(relSeat, safeIdx, { ...meta, drawGap: false });
           start = { ...p, scale: 1 };
           if (!meta.open && totalCount > 1) {
@@ -1292,6 +1358,7 @@ export class MahjongTable3D {
       relSeat,
       riverIdx,
       isTsumogiri: !!isTsumogiri,
+      dimTsumogiri: !!dimTsumogiri,
       ronDanger: !!ronDanger,
       isLatest: !!isLatest,
       holdCall: !!holdCall,
@@ -1372,6 +1439,7 @@ export class MahjongTable3D {
   clearAnimations() {
     this.discardAnims.clear();
     this.oppTedashiAnims.clear();
+    this.oppOpenSlideAnims.clear();
     if (this._rafId !== null) {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
@@ -1422,6 +1490,7 @@ export class MahjongTable3D {
       handSlotPoses,
       tedashiAnims,
       tedashiCount: this.oppTedashiAnims.size,
+      oppOpenSlideCount: this.oppOpenSlideAnims.size,
       goldFrameVisible: !!(this.goldFrameMesh && this.goldFrameMesh.visible),
     };
   }
@@ -1472,10 +1541,11 @@ export class MahjongTable3D {
         sw = W * 1.16;
         sd = D * 1.32;
       }
-      const finalTint = (pose !== 'facedown' && hlId !== null && id === hlId && tint[0] >= 0.8)
-        ? [1.0, 0.90, 0.50]
+      const showFace = pose === 'flat' && id >= 0;
+      const finalTint = (showFace && hlId !== null && id === hlId && !(tint[0] === 1.0 && tint[2] < 0.9))
+        ? (tint[0] < 0.7 ? [0.78, 0.72, 0.44] : [1.0, 0.90, 0.50])
         : tint;
-      items.push({ id, x, y: py, z, rx: effRx, rotY, scale, sw, sd, tint: finalTint, showFace: pose !== 'facedown' });
+      items.push({ id: id >= 0 ? id : 0, x, y: py, z, rx: effRx, rotY, scale, sw, sd, tint: finalTint, showFace });
     };
 
     const placeRiver = (seat, tileSpecs) => {
@@ -1489,7 +1559,7 @@ export class MahjongTable3D {
         }
         let tint = [1, 1, 1];
         if (spec.ronDanger) tint = [1.0, 0.80, 0.84];
-        else if (spec.tsumogiri) tint = [0.80, 0.83, 0.87];
+        else if (spec.dimTsumogiri || spec.tsumogiri) tint = [0.46, 0.50, 0.56];
         addTile({ id: spec.id, x: target.x, y: target.y, z: target.z, rx: target.rx, pose: 'flat', rotY: target.rotY, tint, latest: !!spec.latest });
       });
     };
@@ -1504,11 +1574,14 @@ export class MahjongTable3D {
       for (const g of groups) {
         const units = [];
         if (g.kind === 'ankan') {
+          const revealMid = typeof g.id === 'number' && g.id >= 0;
+          const safeId = revealMid ? g.id : 0;
+          const midPose = revealMid ? 'flat' : 'facedown';
           units.push(
-            { id: g.id, pose: 'facedown', side: false },
-            { id: g.id, pose: 'flat', side: false },
-            { id: g.id, pose: 'flat', side: false },
-            { id: g.id, pose: 'facedown', side: false }
+            { id: safeId, pose: 'facedown', side: false },
+            { id: safeId, pose: midPose, side: false },
+            { id: safeId, pose: midPose, side: false },
+            { id: safeId, pose: 'facedown', side: false }
           );
         } else {
           const totalSlots = g.kind === 'kan' ? 4 : 3;
@@ -1565,7 +1638,7 @@ export class MahjongTable3D {
 
       const layout = this.computeHandLayoutParams(rel, melds, s.open ? (s.hand || []).length : (s.handCount || 0), !!s.open, !!s.drawGap);
       if (melds.length) placeMelds(rel, melds, layout.startCursor);
-      const ids = s.open ? (s.hand || []) : new Array(Math.max(0, s.handCount || 0)).fill(0);
+      const ids = s.open ? (s.hand || []) : new Array(Math.max(0, s.handCount || 0)).fill(-1);
       const uids = s.open && Array.isArray(s.handUids) ? s.handUids : null;
       const tedashi = !s.open ? this.oppTedashiAnims.get(rel) : null;
 
@@ -1580,7 +1653,9 @@ export class MahjongTable3D {
       };
 
       const slotList = [];
+      const openSlide = s.open ? this.oppOpenSlideAnims.get(rel) : null;
       if (tedashi && ids.length === tedashi.baseCount) {
+        tedashi.pendingSync = false;
         const elapsed = now - tedashi.startedAt;
         if (elapsed >= tedashi.durationMs) {
           this.oppTedashiAnims.delete(rel);
@@ -1616,8 +1691,69 @@ export class MahjongTable3D {
             slotList.push({ x, y: dest.y, z });
           }
         }
+      } else if (tedashi && tedashi.pendingSync && ids.length === tedashi.baseCount + 1) {
+        // startDiscardAnimation 先于 syncTable3D 调用，保留动画等待下一帧 13 张状态同步
+        needMoreFrames = true;
+        ids.forEach((id, i) => {
+          const p = this.computeHandSlotTransform(rel, i, layout);
+          addTile({ id, x: p.x, y: p.y, z: p.z, rx: p.rx, pose: 'stand', rotY: p.rotY });
+          slotList.push({ x: p.x, y: p.y, z: p.z });
+        });
+      } else if (openSlide && s.open && uids) {
+        const postDiscard = uids.length < openSlide.prevCount || (openSlide.discardUid != null && !uids.includes(openSlide.discardUid));
+        if (!postDiscard && openSlide.pendingSync) {
+          needMoreFrames = true;
+          ids.forEach((id, i) => {
+            const p = this.computeHandSlotTransform(rel, i, layout);
+            addTile({ id, x: p.x, y: p.y, z: p.z, rx: p.rx, pose: 'flat', rotY: p.rotY });
+            slotList.push({ x: p.x, y: p.y, z: p.z });
+            if (uids[i] != null) {
+              newHandPoses.set(uids[i], { x: p.x, y: p.y, z: p.z, rx: p.rx, rotY: p.rotY });
+            }
+          });
+        } else {
+          openSlide.pendingSync = false;
+          const elapsed = now - openSlide.startedAt;
+          if (elapsed >= openSlide.durationMs) {
+            this.oppOpenSlideAnims.delete(rel);
+            ids.forEach((id, i) => {
+              const p = this.computeHandSlotTransform(rel, i, layout);
+              addTile({ id, x: p.x, y: p.y, z: p.z, rx: p.rx, pose: 'flat', rotY: p.rotY });
+              slotList.push({ x: p.x, y: p.y, z: p.z });
+              if (uids[i] != null) {
+                newHandPoses.set(uids[i], { x: p.x, y: p.y, z: p.z, rx: p.rx, rotY: p.rotY });
+              }
+            });
+          } else {
+            needMoreFrames = true;
+            const t = Math.max(0, Math.min(1, elapsed / openSlide.durationMs));
+            const ease = 1 - Math.pow(1 - t, 3);
+            ids.forEach((id, i) => {
+              const dest = this.computeHandSlotTransform(rel, i, layout);
+              const uid = uids[i];
+              const src = uid != null ? openSlide.prevPoses.get(uid) : null;
+              let x = dest.x;
+              let y = dest.y;
+              let z = dest.z;
+              if (src) {
+                const dist = Math.hypot(dest.x - src.x, dest.z - src.z);
+                x = src.x + (dest.x - src.x) * ease;
+                z = src.z + (dest.z - src.z) * ease;
+                if (dist > layout.step * 1.5) {
+                  y = dest.y + Math.sin(t * Math.PI) * 0.42;
+                }
+              }
+              addTile({ id, x, y, z, rx: dest.rx, pose: 'flat', rotY: dest.rotY });
+              slotList.push({ x, y, z });
+              if (uid != null) {
+                newHandPoses.set(uid, { x: dest.x, y: dest.y, z: dest.z, rx: dest.rx, rotY: dest.rotY });
+              }
+            });
+          }
+        }
       } else {
         if (tedashi) this.oppTedashiAnims.delete(rel);
+        if (openSlide) this.oppOpenSlideAnims.delete(rel);
         ids.forEach((id, i) => {
           const p = this.computeHandSlotTransform(rel, i, layout);
           addTile({ id, x: p.x, y: p.y, z: p.z, rx: p.rx, pose: s.open ? 'flat' : 'stand', rotY: p.rotY });
@@ -1687,7 +1823,7 @@ export class MahjongTable3D {
 
       let tint = [1, 1, 1];
       if (anim.ronDanger) tint = [1.0, 0.80, 0.84];
-      else if (anim.isTsumogiri) tint = [0.80, 0.83, 0.87];
+      else if (anim.dimTsumogiri) tint = [0.46, 0.50, 0.56];
       addTile({
         id: anim.tileId,
         x: anim.cur.x,
@@ -1717,6 +1853,7 @@ export class MahjongTable3D {
     }
     this.discardAnims.clear();
     this.oppTedashiAnims.clear();
+    this.oppOpenSlideAnims.clear();
     if (this._feltMesh?.material?.map) this._feltMesh.material.map.dispose();
     if (this.consoleTopMat?.map) this.consoleTopMat.map.dispose();
     if (this.atlasTex) this.atlasTex.dispose();
@@ -1803,7 +1940,7 @@ export class MahjongTable3D {
     // 对家 z=-9.35（紧贴顶部，离 3 排上牌河留足 ~2.7 空隙）
     // 上家 x=-11.65，整体略偏上（留足左下头像与工具栏空间）
     // 下家 x=+11.65，整体略偏下（留足右上对家头像空间）
-    const handRadius = (seat) => (seat === 2 ? 9.35 : 11.65);
+    const handRadius = (seat) => (seat === 2 ? 9.35 : 12.85);
 
     const placeHand = (seat, tileIds, { open = false, drawGap = false, shift = null } = {}) => {
       const seatRot = [0, Math.PI / 2, Math.PI, -Math.PI / 2][seat];

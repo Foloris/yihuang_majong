@@ -24,6 +24,21 @@ const YihuangMahjong = (() => {
     : (typeof require === 'function' ? (() => { try { return require('./fair.js'); } catch (_) { return null; } })() : null);
   const SUIT_NAMES = ['万', '筒', '索'];
   const HONOR_NAMES = ['东', '南', '西', '北', '白', '发', '中'];
+  const RULE_VARIANTS = {
+    yihuang: { id: 'yihuang', label: '宜黄麻将', honorSeq: false },
+    fuzhou:  { id: 'fuzhou',  label: '抚州麻将', honorSeq: true }
+  };
+
+  // 抚州麻将字牌顺子：东南西北(27-30)任三张、中发白(31-33)三张，按最小牌索引分组便于递归无重拆解
+  const HONOR_SEQS_BY_START = {
+    27: [[27, 28, 29], [27, 28, 30], [27, 29, 30]],
+    28: [[28, 29, 30]],
+    31: [[31, 32, 33]]
+  };
+
+  function normalizeRuleVariant(variant) {
+    return variant === 'fuzhou' ? 'fuzhou' : 'yihuang';
+  }
 
   function tileName(id) {
     if (id >= 0 && id < 27) return ((id % 9) + 1) + SUIT_NAMES[Math.floor(id / 9)];
@@ -78,8 +93,8 @@ const YihuangMahjong = (() => {
 
   /* ------------------------ 牌型判定核心 ------------------------ */
 
-  /** 检查 14 - 3*meldCount 张手牌能否拆成 (4 - meldCount) 组面子（数牌顺子或任意刻子，字牌不成顺）+ 1 对将 */
-  function isStandardShape(counts, meldCount) {
+  /** 检查 14 - 3*meldCount 张手牌能否拆成 (4 - meldCount) 组面子 + 1 对将（allowHonorSeq=true 时支持抚州字牌成顺） */
+  function isStandardShape(counts, meldCount, allowHonorSeq = false) {
     const needSets = 4 - meldCount;
 
     function canExtractSets(c, idx, remaining) {
@@ -93,7 +108,7 @@ const YihuangMahjong = (() => {
         c[idx] += 3;
         if (ok) return true;
       }
-      // 字牌 (27..33) 严禁成顺
+      // 数牌顺子 (0..26)
       if (idx < 27 && (idx % 9) <= 6 && c[idx + 1] > 0 && c[idx + 2] > 0) {
         c[idx]--;
         c[idx + 1]--;
@@ -103,6 +118,21 @@ const YihuangMahjong = (() => {
         c[idx + 1]++;
         c[idx + 2]++;
         if (ok) return true;
+      }
+      // 抚州麻将：字牌顺子（东南西北任三张 / 中发白）
+      if (allowHonorSeq && idx >= 27) {
+        const seqs = HONOR_SEQS_BY_START[idx];
+        if (seqs) {
+          for (let s = 0; s < seqs.length; s++) {
+            const [a, b, d] = seqs[s];
+            if (c[a] > 0 && c[b] > 0 && c[d] > 0) {
+              c[a]--; c[b]--; c[d]--;
+              const ok = canExtractSets(c, idx, remaining - 1);
+              c[a]++; c[b]++; c[d]++;
+              if (ok) return true;
+            }
+          }
+        }
       }
       return false;
     }
@@ -215,12 +245,13 @@ const YihuangMahjong = (() => {
       for (const t of m.tiles) allIds.push(typeof t === 'number' ? t : t.id);
     }
 
+    const allowHonorSeq = !!(opts.allowHonorSeq || opts.ruleVariant === 'fuzhou');
     const pure = isPureSuit(allIds);
     const allHonors = isAllHonors(allIds);
     const toitoi = isToitoiShape(counts, meldList);
     const seven = checkSevenPairs(counts, meldCount);
     const lan = checkShisanlan(counts, meldCount);
-    const standard = isStandardShape(counts, meldCount);
+    const standard = isStandardShape(counts, meldCount, allowHonorSeq);
 
     let name = null;
     let basePoints = 0;
@@ -333,15 +364,16 @@ const YihuangMahjong = (() => {
   }
 
   /** 计算给定 13 - 3*meldCount 张手牌的听牌列表 */
-  function getWaitingTiles(concealedIds, melds) {
+  function getWaitingTiles(concealedIds, melds, opts = {}) {
     const meldList = melds || [];
     const needHand = 13 - 3 * meldList.length;
     if (concealedIds.length !== needHand) return [];
     const counts = toCounts(concealedIds);
+    const evalOpts = Object.assign({ tsumo: false }, opts);
     const waits = [];
     for (let id = 0; id < 34; id++) {
       if (counts[id] >= 4) continue;
-      if (evaluateWin(concealedIds, meldList, id, { tsumo: false })) {
+      if (evaluateWin(concealedIds, meldList, id, evalOpts)) {
         waits.push(id);
       }
     }
@@ -350,8 +382,8 @@ const YihuangMahjong = (() => {
 
   /* ------------------------ 宜黄 AI 简明评估器 ------------------------ */
 
-  /** 估算某组手牌对一般形（不含字牌顺子）的向听数 */
-  function yihuangStandardShanten(counts, meldCount) {
+  /** 估算某组手牌对一般形的向听数（allowHonorSeq=true 时支持抚州字牌成顺） */
+  function yihuangStandardShanten(counts, meldCount, allowHonorSeq = false) {
     const maxGroups = 4 - meldCount;
     let best = 8;
     const c = Int8Array.from(counts);
@@ -382,6 +414,16 @@ const YihuangMahjong = (() => {
         removeTaatsu(idx, melds, taatsu + 1, hasPair);
         c[idx]++; c[idx + 2]++;
       }
+      if (allowHonorSeq && idx >= 27) {
+        const groupEnd = idx <= 30 ? 30 : 33;
+        for (let other = idx + 1; other <= groupEnd; other++) {
+          if (c[other] > 0) {
+            c[idx]--; c[other]--;
+            removeTaatsu(idx, melds, taatsu + 1, hasPair);
+            c[idx]++; c[other]++;
+          }
+        }
+      }
       removeTaatsu(idx + 1, melds, taatsu, hasPair);
     }
 
@@ -401,6 +443,19 @@ const YihuangMahjong = (() => {
         removeMelds(idx, melds + 1, hasPair);
         c[idx]++; c[idx + 1]++; c[idx + 2]++;
       }
+      if (allowHonorSeq && idx >= 27) {
+        const seqs = HONOR_SEQS_BY_START[idx];
+        if (seqs) {
+          for (let s = 0; s < seqs.length; s++) {
+            const [a, b, d] = seqs[s];
+            if (c[a] > 0 && c[b] > 0 && c[d] > 0) {
+              c[a]--; c[b]--; c[d]--;
+              removeMelds(idx, melds + 1, hasPair);
+              c[a]++; c[b]++; c[d]++;
+            }
+          }
+        }
+      }
       removeMelds(idx + 1, melds, hasPair);
     }
 
@@ -416,9 +471,9 @@ const YihuangMahjong = (() => {
   }
 
   /** 估算某张牌在当前手牌中的保留价值（供 AI 切牌/碰牌判断） */
-  function evalHandScore(tileIds, melds) {
+  function evalHandScore(tileIds, melds, allowHonorSeq = false) {
     const counts = toCounts(tileIds);
-    const stdS = yihuangStandardShanten(counts, melds.length);
+    const stdS = yihuangStandardShanten(counts, melds.length, allowHonorSeq);
     let score = -stdS * 1000;
 
     // 7对倾向
@@ -489,6 +544,7 @@ const YihuangMahjong = (() => {
       this.names = options.names || ['你', '雀士·南', '雀士·西', '雀士·北'];
       this.onEvent = options.onEvent || (() => {});
       this.aiPolicy = options.aiPolicy || null;
+      this.ruleVariant = normalizeRuleVariant(options.ruleVariant);
 
       this.players = [];
       for (let s = 0; s < 4; s++) {
@@ -609,6 +665,7 @@ const YihuangMahjong = (() => {
 
       const replay = {
         version: 'yihuang-replay-v1',
+        ruleVariant: this.ruleVariant,
         matchId: this.matchId,
         roundNumber: this.roundNumber,
         id: `yh_${Date.now()}_${this.roundNumber}_${(fair && fair.commitment) ? fair.commitment.slice(0, 8) : Math.floor(Math.random() * 1e6)}`,
@@ -716,7 +773,7 @@ const YihuangMahjong = (() => {
       } else {
         handIds = p.hand.map(t => t.id);
       }
-      return evaluateWin(handIds, p.melds, winTileId, opts);
+      return evaluateWin(handIds, p.melds, winTileId, Object.assign({ ruleVariant: this.ruleVariant }, opts));
     }
 
     getAvailableTurnActions(seat) {
@@ -1213,6 +1270,7 @@ const YihuangMahjong = (() => {
     /* ------------------------ AI 决策 ------------------------ */
 
     chooseWithPolicy(seat, waiter) {
+      if (this.ruleVariant === 'fuzhou') return null;
       const pol = this.aiPolicy;
       if (!pol || !pol.model || typeof pol.choose !== 'function') return null;
       try {
@@ -1229,14 +1287,15 @@ const YihuangMahjong = (() => {
       const actions = this.getAvailableTurnActions(seat);
       if (actions.canTsumo) return { type: 'tsumo' };
       const p = this.players[seat];
+      const allowHonorSeq = this.ruleVariant === 'fuzhou';
 
       // 暗杠：手牌不处于听牌拆分或杠后仍保高分时优先暗杠（赚 6 分）
       if (actions.ankanOptions.length > 0 && this.liveWall.length >= 4) {
         const kanId = actions.ankanOptions[0];
-        const before = evalHandScore(p.hand.map(t => t.id), p.melds);
+        const before = evalHandScore(p.hand.map(t => t.id), p.melds, allowHonorSeq);
         const afterIds = p.hand.filter(t => t.id !== kanId).map(t => t.id);
         const fakeMelds = p.melds.concat([{ kind: 'kan', tiles: [{ id: kanId }] }]);
-        if (evalHandScore(afterIds, fakeMelds) >= before - 200) {
+        if (evalHandScore(afterIds, fakeMelds, allowHonorSeq) >= before - 200) {
           return { type: 'ankan', tileId: kanId };
         }
       }
@@ -1257,7 +1316,7 @@ const YihuangMahjong = (() => {
           if (!skipped && x.uid === t.uid) { skipped = true; continue; }
           rem.push(x.id);
         }
-        const val = evalHandScore(rem, p.melds);
+        const val = evalHandScore(rem, p.melds, allowHonorSeq);
         if (val > bestVal) {
           bestVal = val;
           bestTile = t;
@@ -1274,26 +1333,27 @@ const YihuangMahjong = (() => {
       const p = this.players[seat];
       const tileId = this.pendingCall.tile.id;
       const handIds = p.hand.map(t => t.id);
+      const allowHonorSeq = this.ruleVariant === 'fuzhou';
 
       // 直杠：赚 2 分，通常积极杠（除非原本在走无副露十三烂/七对）
       if (waiter.canDaiminkan && this.liveWall.length >= 4) {
-        const before = evalHandScore(handIds, p.melds);
+        const before = evalHandScore(handIds, p.melds, allowHonorSeq);
         const rem = handIds.filter(id => id !== tileId);
         const fakeMelds = p.melds.concat([{ kind: 'kan', tiles: [{ id: tileId }] }]);
-        if (evalHandScore(rem, fakeMelds) >= before - 350) {
+        if (evalHandScore(rem, fakeMelds, allowHonorSeq) >= before - 350) {
           return { type: 'kan' };
         }
       }
 
       if (waiter.canPon) {
-        const before = evalHandScore(handIds, p.melds);
+        const before = evalHandScore(handIds, p.melds, allowHonorSeq);
         const rem = handIds.slice();
         let rm = 0;
         for (let i = rem.length - 1; i >= 0 && rm < 2; i--) {
           if (rem[i] === tileId) { rem.splice(i, 1); rm++; }
         }
         const fakeMelds = p.melds.concat([{ kind: 'pon', tiles: [{ id: tileId }] }]);
-        const after = evalHandScore(rem, fakeMelds);
+        const after = evalHandScore(rem, fakeMelds, allowHonorSeq);
         if (after > before + 150) {
           return { type: 'pon' };
         }
@@ -1319,6 +1379,8 @@ const YihuangMahjong = (() => {
 
   return {
     Game,
+    RULE_VARIANTS,
+    normalizeRuleVariant,
     evaluateWin,
     getWaitingTiles,
     yihuangStandardShanten,

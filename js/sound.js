@@ -79,7 +79,9 @@
     '胡':   { stemKey: 'callRon',     text: '胡啦！',   pitch: 1.4,  rate: 1.18 },
     '荣和': { stemKey: 'callRon',     text: '胡啦！',   pitch: 1.4,  rate: 1.18 },
     '抢杠': { stemKey: 'callChankan', text: '抢杠胡！', pitch: 1.38, rate: 1.2  },
-    '烧庄': { stemKey: 'callBurn',    text: '烧庄啦！', pitch: 1.3,  rate: 1.2  }
+    '抢杠胡': { stemKey: 'callChankan', text: '抢杠胡！', pitch: 1.38, rate: 1.2 },
+    '烧庄': { stemKey: 'callBurn',    text: '烧庄啦！', pitch: 1.3,  rate: 1.2  },
+    '烧庄啦': { stemKey: 'callBurn',  text: '烧庄啦！', pitch: 1.3,  rate: 1.2 }
   };
 
   let ctx = null;
@@ -659,10 +661,11 @@
 
   function playCallVoice(label, kind) {
     if (!sfxEnabled || muted || label === '流局') return;
-    const cfg = CALL_VOICE_CFG[label === '抢杠' ? '胡' : label];
+    const rawLabel = String(label || '');
+    const voiceKey = rawLabel.includes('抢杠') ? '抢杠胡'
+      : (rawLabel.includes('烧庄') ? '烧庄' : rawLabel);
+    const cfg = CALL_VOICE_CFG[voiceKey];
     if (!cfg) return;
-
-    if (label === '烧庄') return;
 
     if (activeCallAudio) {
       try { activeCallAudio.pause(); activeCallAudio.currentTime = 0; } catch (_) {}
