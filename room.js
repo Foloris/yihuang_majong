@@ -12,9 +12,23 @@ function isPlaying(room) {
   return !!room.game && room.game.phase !== 'ROUND_END';
 }
 
+function isHumanSeat(seat) {
+  return !!seat && !seat.isAI;
+}
+
 function canStart(room) {
-  return room.status === 'WAITING' && room.seats.some(Boolean) &&
-    room.seats.every(s => !s || (s.connected && (s.clientId === room.hostClientId || s.ready)));
+  if (room.status !== 'WAITING') return false;
+  if (!room.seats.some(isHumanSeat)) return false;
+  if (room.seats.filter(Boolean).length < 2) return false;
+  return room.seats.every(s => !s || s.isAI || (s.connected && (s.clientId === room.hostClientId || s.ready)));
+}
+
+function isMatchFinished(room) {
+  const max = Number(room.maxRounds) || 0;
+  const g = room.game;
+  if (max <= 0 || !g || g.phase !== 'ROUND_END') return false;
+  const played = Array.isArray(g.roundHistory) ? g.roundHistory.length : 0;
+  return played >= max;
 }
 
 function updateController(room, i) {
@@ -22,26 +36,26 @@ function updateController(room, i) {
   const p = room.game.players[i];
   const seat = room.seats[i];
   p.name = seat ? seat.name : AI_NAMES[i];
-  p.isHuman = !!seat && !seat.auto;
+  p.isHuman = isHumanSeat(seat) && !seat.auto;
 }
 
 function removeSeat(room, i) {
   const seat = room.seats[i];
   if (!seat) return;
-  if (room.game) room.returnSeats.set(seat.clientId, i);
+  if (room.game && !seat.isAI) room.returnSeats.set(seat.clientId, i);
   room.seats[i] = null;
   room.nextRoundReady.delete(i);
-  room.lastInteractAt?.delete(seat.clientId);
+  if (!seat.isAI) room.lastInteractAt?.delete(seat.clientId);
   updateController(room, i);
-  if (room.hostClientId === seat.clientId) {
-    const next = room.seats.find(s => s?.connected) || room.seats.find(Boolean);
+  if (!seat.isAI && room.hostClientId === seat.clientId) {
+    const next = room.seats.find(s => isHumanSeat(s) && s.connected) || room.seats.find(isHumanSeat);
     room.hostClientId = next?.clientId ?? null;
   }
 }
 
 function markOffline(room, i) {
   const seat = room.seats[i];
-  if (!seat) return;
+  if (!seat || seat.isAI) return;
   seat.connected = false;
   seat.offlineSince ??= Date.now();
   seat.ready = false;
@@ -51,6 +65,7 @@ function markOffline(room, i) {
 
 function markOnline(room, i) {
   const seat = room.seats[i];
+  if (!seat || seat.isAI) return;
   if (!seat.connected) {
     seat.auto = false;
     seat.offlineSince = null;
@@ -85,7 +100,7 @@ function syncDecision(room, now) {
 function updateMembership(room, now) {
   const playing = isPlaying(room);
   room.seats.forEach((seat, i) => {
-    if (!seat) return;
+    if (!seat || seat.isAI) return;
     if (!playing) seat.auto = false;
     if (!seat.connected) {
       const idle = now - seat.offlineSince;
@@ -95,12 +110,13 @@ function updateMembership(room, now) {
     updateController(room, i);
   });
   const g = room.game;
-  if (g?.phase === 'ROUND_END' && room.seats.some(Boolean) &&
-      room.seats.every((s, i) => !s || (s.connected && room.nextRoundReady.has(i)))) {
+  if (g?.phase === 'ROUND_END' && !isMatchFinished(room) &&
+      room.seats.some(isHumanSeat) &&
+      room.seats.every((s, i) => !isHumanSeat(s) || (s.connected && room.nextRoundReady.has(i)))) {
     room.nextRoundReady.clear();
     room.lastSplashEvent = null;
-    // Preserve the last four-player result if a vacant seat becomes a bot.
-    if (room.seats.some(s => !s)) room.matchAllFourHumans = false;
+    // Preserve the last four-player result if a vacant/AI seat exists.
+    if (!room.seats.every(isHumanSeat)) room.matchAllFourHumans = false;
     g.nextRound();
   }
 }
@@ -162,11 +178,11 @@ function stepAutoOrAI(room) {
       if (g.pendingCall.responses[w.seat]) continue;
       if (g.players[w.seat].isHuman) continue;
       const seat = room.seats[w.seat];
-      if (seat && seat.auto) {
+      if (seat && seat.auto && !seat.isAI) {
         // 真人托管（手动或断线）：严格自动跳过，不代碰杠荣和，确保对局公平
         g.submitCallResponse(w.seat, { type: 'skip' });
       } else {
-        // 空位电脑玩家：正常由 AI 决策
+        // AI 座位或空位电脑玩家：正常由 AI 决策
         const act = g.decideCallAction(w.seat, w);
         g.submitCallResponse(w.seat, act);
       }
@@ -178,7 +194,7 @@ function stepAutoOrAI(room) {
     const p = g.players[s];
     if (p.isHuman) return false;
     const seat = room.seats[s];
-    if (seat && seat.auto) {
+    if (seat && seat.auto && !seat.isAI) {
       // 真人托管（手动或断线）：严格自动摸切末张牌，不使用 AI 代打
       const lastTile = p.hand[p.hand.length - 1];
       return lastTile ? g.discardTile(s, lastTile.uid) : false;
@@ -209,7 +225,7 @@ function createReconciler(rooms, broadcast) {
       updateMembership(room, now);
       syncDecision(room, now);
     }
-    if (!room.seats.some(Boolean)) {
+    if (!room.seats.some(isHumanSeat)) {
       for (const w of room.spectators?.values() || []) {
         clearTimeout(w.timer);
         const stream = room.clients.get(w.clientId);
@@ -223,7 +239,7 @@ function createReconciler(rooms, broadcast) {
     }
     const due = [];
     for (const s of room.seats) {
-      if (!s || s.connected) continue;
+      if (!isHumanSeat(s) || s.connected) continue;
       if (!isPlaying(room)) due.push(s.offlineSince + GRACE_MS);
       else if (!s.auto) due.push(s.offlineSince + OFFLINE_MS);
     }
@@ -276,4 +292,4 @@ function act(room, i, body) {
   }
 }
 
-module.exports = { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act };
+module.exports = { AI_NAMES, isHumanSeat, isMatchFinished, canStart, markOnline, markOffline, removeSeat, createReconciler, act };

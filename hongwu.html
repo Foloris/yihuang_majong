@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1e7e7d">
+  <link rel="icon" type="image/png" href="./img/logo.png">
+  <title>宜黄红五 · 扑克</title>
+  <link rel="preload" href="./fonts/YihuangUI-Regular.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="./fonts/YihuangUI-Medium.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="./css/hongwu.css?v=20270102h">
+</head>
+<body>
+  <div id="hwApp" class="hw-app">
+    <!-- 顶栏 -->
+    <header class="hw-topbar">
+      <div class="hw-top-left">
+        <a id="hwBtnBack" class="hw-icon-btn" href="./index.html">‹ 大厅</a>
+        <div class="hw-round-pill">
+          <span id="hwRoundLabel">第 1 局</span>
+        </div>
+        <div id="hwFriendChip" class="hw-friend-chip hidden">
+          <span id="hwFriendMini" class="hw-friend-mini"></span>
+        </div>
+      </div>
+      <div class="hw-top-right">
+        <button id="hwBtnRules" class="hw-icon-btn" type="button" aria-expanded="false" aria-controls="hwRulesDrawer">规则</button>
+        <button id="hwBtnSound" class="hw-icon-btn" type="button" aria-pressed="true">♪ 音效</button>
+        <button id="hwBtnRestart" class="hw-icon-btn" type="button">重开</button>
+      </div>
+    </header>
+
+    <!-- 主牌桌：无弹窗、无说明性文字、局部增量刷新 -->
+    <main class="hw-table">
+      <div class="hw-table-frame" aria-hidden="true"></div>
+      <div class="hw-table-emblem" aria-hidden="true">
+        <svg viewBox="0 0 240 240" fill="none">
+          <circle cx="120" cy="120" r="108" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+          <circle cx="120" cy="120" r="88" stroke="currentColor" stroke-width="1" stroke-dasharray="4 6" opacity="0.4"/>
+        </svg>
+      </div>
+
+      <!-- 发牌动画层 -->
+      <div id="hwDealLayer" class="hw-deal-layer" aria-hidden="true"></div>
+
+      <!-- 中央桌面分（仅桌面有分牌时显示纯数值） -->
+      <div class="hw-center-hub">
+        <div id="hwPotBadge" class="hw-pot-badge hidden">
+          <span class="hw-pot-chip" aria-hidden="true">分</span>
+          <b id="hwPotVal">0</b>
+        </div>
+      </div>
+
+      <!-- 本局结束内嵌条（无全屏遮罩、无弹窗） -->
+      <section id="hwRoundSummary" class="hw-round-summary hidden" aria-label="本局结算">
+        <div class="hw-sum-head">
+          <div class="hw-sum-title-wrap">
+            <h2 id="hwResTitle">本局结束</h2>
+            <span id="hwResReason" class="hw-sum-reason"></span>
+          </div>
+          <div class="hw-sum-actions">
+            <a class="hw-sum-btn hw-sum-btn-ghost" href="./index.html">返回大厅</a>
+            <button id="hwBtnNextRound" class="hw-sum-btn hw-sum-btn-primary" type="button">再来一局</button>
+          </div>
+        </div>
+        <div id="hwResTeamBar" class="hw-sum-team hidden"></div>
+        <div id="hwResRows" class="hw-sum-rows"></div>
+      </section>
+
+      <!-- 各家出牌区 -->
+      <div id="hwPlayed2" class="hw-played hw-played-top"></div>
+      <div id="hwPlayed3" class="hw-played hw-played-left"></div>
+      <div id="hwPlayed1" class="hw-played hw-played-right"></div>
+      <div id="hwPlayed0" class="hw-played hw-played-bottom"></div>
+
+      <!-- 4 位玩家信息区（大头像 + 单一得失分） -->
+      <section id="hwBadge2" class="hw-badge hw-badge-top"></section>
+      <section id="hwBadge3" class="hw-badge hw-badge-left"></section>
+      <section id="hwBadge1" class="hw-badge hw-badge-right"></section>
+      <section id="hwBadge0" class="hw-badge hw-badge-bottom"></section>
+
+      <!-- 底部操作栏与我的 27 张手牌（无任何牌型提示） -->
+      <section class="hw-my-zone">
+        <div class="hw-action-row">
+          <div id="hwDuBar" class="hw-btn-group hw-main-btns hidden">
+            <button id="hwBtnDuNo" class="hw-act-btn hw-btn-slate" type="button">不打独</button>
+            <button id="hwBtnDuYes" class="hw-act-btn hw-btn-gold" type="button">打独</button>
+          </div>
+          <div id="hwPlayBar" class="hw-btn-group hw-main-btns hidden">
+            <button id="hwBtnPass" class="hw-act-btn hw-btn-slate" type="button">不出</button>
+            <button id="hwBtnPlay" class="hw-act-btn hw-btn-gold" type="button">出牌</button>
+          </div>
+          <div class="hw-tool-group">
+            <button id="hwBtnClearSel" class="hw-mini-btn" type="button">重选</button>
+            <button id="hwBtnSort" class="hw-mini-btn" type="button">按张数</button>
+          </div>
+        </div>
+        <div id="hwHand" class="hw-hand" aria-label="我的手牌"></div>
+      </section>
+
+      <!-- 非模态右侧滑出规则抽屉（无暗色遮罩） -->
+      <aside id="hwRulesDrawer" class="hw-rules-drawer" aria-label="宜黄红五规则" aria-hidden="true">
+        <div class="hw-drawer-head">
+          <h2>宜黄红五 · 规则</h2>
+          <button id="hwBtnCloseRules" class="hw-close-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="hw-rules-body">
+          <div class="hw-rule-block">
+            <h3>基础与流程</h3>
+            <ul>
+              <li>4 人两副牌共 <b>108 张</b>，每人 27 张；首局随机定庄，后续逆时针轮庄。</li>
+              <li>起手满足<b>六连飞机</b>（18张，不含2和王）或<b>十三对</b>（3~2各一对）直接<b>天包</b>（+9，其余各 -3）。</li>
+              <li>从庄家起询问是否<b>打独（1V3）</b>，打独成功 +9/-3，失败 -9/+3；无人打独进入<b>找朋友（2V2）</b>，随机亮出庄家一张仅持有一张的牌（<b>淡黄色高亮</b>），另一张持有者为庄家队友，打出该牌前身份保密，打出时亮友。</li>
+            </ul>
+          </div>
+          <div class="hw-rule-block">
+            <h3>单牌大小与红五</h3>
+            <p><b>红桃5 &gt; 大王 &gt; 小王 &gt; 2 &gt; A &gt; K &gt; Q &gt; J &gt; 10 &gt; 9 &gt; 8 &gt; 7 &gt; 6 &gt; 普通5 &gt; 4 &gt; 3</b></p>
+            <p>红桃5 单出全场最大；参与对子、顺子、连对、三带二、飞机或普通炸弹时按普通 5 计算。</p>
+          </div>
+          <div class="hw-rule-block">
+            <h3>炸弹大小与实时奖励</h3>
+            <p>大小顺序：<b>双红五 &gt; 四王 &gt; 八炸 &gt; 七炸 &gt; 六炸 &gt; 五炸 &gt; 三王 &gt; 四炸 &gt; 双大王 &gt; 双小王</b>（一大一小不算炸弹）。</p>
+            <p>奖励由其余三家（含队友）实时支付，被更大炸弹压制后仍保留：</p>
+            <ul>
+              <li><b>1分</b>：双红五、四红、四黑、五炸、双大王、双小王</li>
+              <li><b>2分</b>：三王、四红一黑/四黑一红、双红五+三黑5</li>
+              <li><b>3分</b>：三红三黑 ｜ <b>4分</b>：四王、四红5、四红二黑/四黑二红</li>
+              <li><b>5分</b>：四红5+一黑5、双红五+四黑5 ｜ <b>6分</b>：七炸、四红5+二黑5</li>
+              <li><b>8分</b>：四红5+三黑5 ｜ <b>10分</b>：八炸 ｜ <b>12分</b>：八张5</li>
+            </ul>
+          </div>
+          <div class="hw-rule-block">
+            <h3>抓分与找朋友胜负</h3>
+            <p><b>5=5分，10=10分，K=10分</b>（共 200 分），每墩最大者抓走本墩全部分牌。本轮不要后仍可重新压牌。</p>
+            <ul>
+              <li>A第一、B第二 → <b>AB双边 +2</b></li>
+              <li>A第一、C第二：AB≥105 → <b>AB单边 +1</b>；C≥105 → <b>CD单边 +1</b>（均立即结束）</li>
+              <li>继续打到第三名：B第三且C为0分 → <b>AB双边 +2</b>；C&gt;0分 → <b>AB单边 +1</b></li>
+              <li>D第三：AB≥105 → <b>AB单边 +1</b>；否则 <b>CD单边 +1</b></li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="./js/hongwu.js?v=20270101a"></script>
+  <script src="./js/hongwu-ui.js?v=20270102e"></script>
+</body>
+</html>

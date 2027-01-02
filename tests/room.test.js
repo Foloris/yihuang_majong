@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { Game } = require('../js/yihuang');
 const { server, rooms, syncRoom } = require('../server');
-const { createReconciler, markOnline, markOffline, removeSeat, act, canStart } = require('../room');
+const { createReconciler, markOnline, markOffline, removeSeat, act, canStart, isMatchFinished } = require('../room');
 
 function fixture(t, waiting = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 123456 });
@@ -42,10 +42,36 @@ test('等待室离线立即取消准备，重连需重新准备，30 秒转移�
   assert.equal(room.hostClientId, 'p0');
   tick(1);
   assert.equal(room.hostClientId, 'p1');
+  // 2-4 个已占座位（无论真人或 AI）即可开局
   assert.ok(canStart(room));
   [1, 2, 3].forEach(offline);
   tick(30000);
   assert.equal(registry.size, 0);
+});
+
+test('手动添加 AI、2-4 座开局与局数上限判定', t => {
+  const { room } = fixture(t, true);
+  room.seats[1] = null;
+  room.seats[2] = null;
+  room.seats[3] = null;
+  assert.equal(canStart(room), false); // 仅 1 座不可开局
+  room.seats[1] = { clientId: 'ai-seat-1', isAI: true, name: 'AI·南', ready: true, connected: true };
+  assert.equal(canStart(room), true); // 2 座（1 真人 + 1 AI）可开局
+  room.seats[2] = { clientId: 'ai-seat-2', isAI: true, name: 'AI·西', ready: true, connected: true };
+  assert.equal(canStart(room), true); // 3 座可开局
+  room.seats[3] = { clientId: 'ai-seat-3', isAI: true, name: 'AI·北', ready: true, connected: true };
+  assert.equal(canStart(room), true); // 4 座可开局
+
+  room.status = 'PLAYING';
+  room.maxRounds = 4;
+  room.game = new Game({ humanSeats: [0] });
+  room.game.phase = 'ROUND_END';
+  room.game.roundHistory = [1, 2, 3];
+  assert.equal(isMatchFinished(room), false);
+  room.game.roundHistory = [1, 2, 3, 4];
+  assert.equal(isMatchFinished(room), true);
+  room.maxRounds = 0;
+  assert.equal(isMatchFinished(room), false);
 });
 
 test('每巡先用五秒，仅扣本人超时部分，换局重置', t => {

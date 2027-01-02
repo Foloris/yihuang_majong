@@ -51,8 +51,7 @@ async function buildTileAtlas(renderer, faceAspect = 0.85) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  // 提高墨迹饱和度与对比度，使万/筒/条/字在明亮瓷面上更鲜艳清晰
-  ctx.filter = 'saturate(1.38) brightness(1.08) contrast(1.12)';
+  ctx.filter = 'none';
 
   const imgs = await Promise.all(
     Array.from({ length: 34 }, (_, id) => loadImage(tileSvgPath(id)))
@@ -80,7 +79,29 @@ async function buildTileAtlas(renderer, faceAspect = 0.85) {
     }
     ctx.drawImage(img, x + (cellW - dw) / 2, y + (cellH - dh) / 2, dw, dh);
   }
-  ctx.filter = 'none';
+
+  // 与 2D #tileInkVivid 完全一致的像素级提色：先 saturate(2.15) 去灰，再 gamma(1.06, 0.68) 提亮彩色墨迹（保持纯黑=0、纯白=1）
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const px = imgData.data;
+  const s = 2.15;
+  const m00 = 0.213 + 0.787 * s, m01 = 0.715 - 0.715 * s, m02 = 0.072 - 0.072 * s;
+  const m10 = 0.213 - 0.213 * s, m11 = 0.715 + 0.285 * s, m12 = 0.072 - 0.072 * s;
+  const m20 = 0.213 - 0.213 * s, m21 = 0.715 - 0.715 * s, m22 = 0.072 + 0.928 * s;
+  const lut = new Uint8Array(256);
+  for (let i = 1; i < 256; i++) {
+    lut[i] = Math.min(255, Math.round(Math.min(1, 1.06 * Math.pow(i / 255, 0.68)) * 255));
+  }
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] === 0) continue;
+    const r0 = px[i], g0 = px[i + 1], b0 = px[i + 2];
+    const r1 = m00 * r0 + m01 * g0 + m02 * b0;
+    const g1 = m10 * r0 + m11 * g0 + m12 * b0;
+    const b1 = m20 * r0 + m21 * g0 + m22 * b0;
+    px[i] = lut[r1 <= 0 ? 0 : (r1 >= 255 ? 255 : Math.round(r1))];
+    px[i + 1] = lut[g1 <= 0 ? 0 : (g1 >= 255 ? 255 : Math.round(g1))];
+    px[i + 2] = lut[b1 <= 0 ? 0 : (b1 >= 255 ? 255 : Math.round(b1))];
+  }
+  ctx.putImageData(imgData, 0, 0);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -248,8 +269,8 @@ function shadeJoints(material) {
         float edge = 1.0 - saturate(dot(normal, geometryViewDir));
         outgoingLight += vec3(.105, .099, .083) * edge * edge * (1.0 - vJoint);
         // 仅压缩最亮的瓷面反光，给弧形倒角留出亮度余量，同时保持整体洁白通透。
-        vec3 peak = max(outgoingLight - .91, vec3(0.0));
-        outgoingLight = min(outgoingLight, vec3(.91)) + .09 * (1.0 - exp(-6.0 * peak));
+        vec3 peak = max(outgoingLight - .96, vec3(0.0));
+        outgoingLight = min(outgoingLight, vec3(.96)) + .04 * (1.0 - exp(-6.0 * peak));
         #include <opaque_fragment>
       `);
     }
@@ -261,17 +282,19 @@ function updateJoints(items, count, cfg, attr) {
   a.fill(10, 0, count * 4);
   for (let i = 0; i < count; i++) {
     const t = items[i];
+    const sc = t.scale ?? 1;
     const standing = t.rx === 0;
     const side = Math.abs(Math.sin(t.rotY)) > .7;
-    const length = standing ? cfg.tileD : cfg.tileH;
-    t.hx = (side ? length : cfg.tileW) / 2;
-    t.hz = (side ? cfg.tileW : length) / 2;
-    t.grounded = Math.abs(t.y - (standing ? cfg.tileH : cfg.tileD) / 2) < .01;
+    const length = (standing ? cfg.tileD : cfg.tileH) * sc;
+    const width = cfg.tileW * sc;
+    t.hx = (side ? length : width) / 2;
+    t.hz = (side ? width : length) / 2;
+    t.grounded = Math.abs(t.y - (standing ? cfg.tileH : cfg.tileD) * sc / 2) < .015;
     if (!t.grounded) continue;
     for (let j = 0; j < i; j++) {
       const other = items[j];
       const dx = other.x - t.x, dz = other.z - t.z;
-      if (!other.grounded || Math.abs(dx) > 1.5 || Math.abs(dz) > 1.5) continue;
+      if (!other.grounded || Math.abs(dx) > 1.8 || Math.abs(dz) > 1.8) continue;
       const gapX = Math.abs(dx) - t.hx - other.hx;
       const gapZ = Math.abs(dz) - t.hz - other.hz;
       if (Math.abs(gapX) < .065 && gapZ < -.24) {
@@ -641,6 +664,7 @@ export class MahjongTable3D {
       tileW: 1.0,
       tileH: 1.26,
       tileD: 0.56,
+      riverScale: 1.10,
       ivoryRatio: 0.60,
       bevel: 0.048,
       cornerRatio: 0.098,
@@ -687,10 +711,10 @@ export class MahjongTable3D {
     this.camera = new THREE.PerspectiveCamera(this.cfg.camFov, 16 / 9, 0.5, 160);
 
     // 一体成型白瓷光照：顶面受光通透洁白与自己手牌接近，圆角倒角自然过渡到冷灰侧面
-    this.ambientLight = new THREE.AmbientLight('#fffaf2', 0.45);
+    this.ambientLight = new THREE.AmbientLight('#fffaf2', 0.52);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight('#ffffff', '#a2bbd5', 0.61);
+    this.hemiLight = new THREE.HemisphereLight('#ffffff', '#a2bbd5', 0.68);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight('#ffffff', this.cfg.lightIntensity);
@@ -728,8 +752,10 @@ export class MahjongTable3D {
     };
     this.ivoryMat = new THREE.MeshPhysicalMaterial({
       ...finish,
-      color: '#fcfcf9',
-      roughness: .34,
+      color: '#ffffff',
+      roughness: 0.28,
+      emissive: '#ffffff',
+      emissiveIntensity: 0.08,
     });
     this.backMat = new THREE.MeshPhysicalMaterial({
       ...finish,
@@ -827,8 +853,11 @@ export class MahjongTable3D {
       this.tableGroup.add(trim);
     }
 
-    // 中央平贴桌面的紧凑雀魂四分区深灰金属表盘（5.56 x 5.56）
-    const cSize = 5.56;
+    // 中央平贴桌面的紧凑雀魂四分区深灰金属表盘（随 riverScale 联动，保持与牌河内沿 ~0.30 留白）
+    const rScale = this.cfg.riverScale || 1;
+    const rStepX = this.cfg.tileW * rScale * 1.008;
+    const rInnerEdge = Math.max(3.06, 3 * rStepX + 0.06);
+    const cSize = Math.max(5.56, Number(((rInnerEdge - 0.30) * 2).toFixed(2)));
     const cShape = makeRoundedRectShape(cSize - 0.16, cSize - 0.16, 0.30);
     const cGeo = new THREE.ExtrudeGeometry(cShape, {
       depth: 0.04,
@@ -1069,7 +1098,7 @@ export class MahjongTable3D {
       this.uvAttr.setXYZW(i, uOff, vOff, uScale, vScale);
       this.tintAttr.setXYZ(i, it.tint[0], it.tint[1], it.tint[2]);
 
-      const lift = Math.max(0, it.y - (it.rx === 0 ? H / 2 : D / 2));
+      const lift = Math.max(0, it.y - (it.rx === 0 ? H / 2 : D / 2) * sc);
       sDummy.position.set(it.x + 0.045 + lift * 0.14, 0.012, it.z - 0.035 - lift * 0.14);
       sDummy.rotation.set(0, it.rotY, 0);
       const spread = sc * (1 + lift * .14);
@@ -1094,14 +1123,16 @@ export class MahjongTable3D {
   }
 
   computeRiverTransform(seat, idx) {
-    const W = this.cfg.tileW;
-    const H = this.cfg.tileH;
-    const D = this.cfg.tileD;
+    const sc = this.cfg.riverScale || 1;
+    const W = this.cfg.tileW * sc;
+    const H = this.cfg.tileH * sc;
+    const D = this.cfg.tileD * sc;
     const row = idx < 6 ? 0 : (idx < 12 ? 1 : 2);
     const col = row < 2 ? (idx % 6) : (idx - 12);
     const stepX = W * 1.008;
     const stepRow = H * 1.012;
-    const startOffset = 3.06 + H / 2;
+    const innerEdge = Math.max(3.06, 3 * stepX + 0.06);
+    const startOffset = innerEdge + H / 2;
     const seatRot = [0, Math.PI / 2, Math.PI, -Math.PI / 2][seat];
     const cos = Math.cos(seatRot);
     const sin = Math.sin(seatRot);
@@ -1109,16 +1140,17 @@ export class MahjongTable3D {
     const lz = startOffset + row * stepRow;
     const wx = lx * cos + lz * sin;
     const wz = -lx * sin + lz * cos;
-    return { x: wx, y: D / 2, z: wz, rx: -Math.PI / 2, rotY: seatRot };
+    return { x: wx, y: D / 2, z: wz, rx: -Math.PI / 2, rotY: seatRot, scale: sc };
   }
 
   computeStagedTransform(seat, target) {
     const seatRot = [0, Math.PI / 2, Math.PI, -Math.PI / 2][seat];
     const cos = Math.cos(seatRot);
     const sin = Math.sin(seatRot);
-    const localDx = 0.26;
-    const localDz = 0.28;
-    const liftY = 0.08;
+    const sc = target.scale ?? 1;
+    const localDx = 0.26 * sc;
+    const localDz = 0.28 * sc;
+    const liftY = 0.08 * sc;
     const dx = localDx * cos + localDz * sin;
     const dz = -localDx * sin + localDz * cos;
     return {
@@ -1127,6 +1159,7 @@ export class MahjongTable3D {
       z: target.z + dz,
       rx: -Math.PI / 2,
       rotY: target.rotY,
+      scale: sc,
     };
   }
 
@@ -1412,13 +1445,14 @@ export class MahjongTable3D {
     if (anim.stage === 'flying') {
       const rawT = Math.min(1, Math.max(0, (now - anim.startedAt) / anim.flyMs));
       const ease = 1 - Math.pow(1 - rawT, 3);
+      const targetScale = anim.target.scale ?? 1;
       anim.cur = {
         x: anim.start.x + (anim.staged.x - anim.start.x) * ease,
         y: anim.start.y + (anim.staged.y - anim.start.y) * ease + Math.sin(rawT * Math.PI) * anim.arcHeight,
         z: anim.start.z + (anim.staged.z - anim.start.z) * ease,
         rx: anim.start.rx + (anim.staged.rx - anim.start.rx) * ease,
         rotY: this._lerpAngle(anim.start.rotY, anim.staged.rotY, ease),
-        scale: (anim.start.scale ?? 1) + (1 - (anim.start.scale ?? 1)) * ease,
+        scale: (anim.start.scale ?? 1) + (targetScale - (anim.start.scale ?? 1)) * ease,
       };
     }
     anim.settleFrom = { ...anim.cur };
@@ -1560,7 +1594,7 @@ export class MahjongTable3D {
         let tint = [1, 1, 1];
         if (spec.ronDanger) tint = [1.0, 0.80, 0.84];
         else if (spec.dimTsumogiri || spec.tsumogiri) tint = [0.46, 0.50, 0.56];
-        addTile({ id: spec.id, x: target.x, y: target.y, z: target.z, rx: target.rx, pose: 'flat', rotY: target.rotY, tint, latest: !!spec.latest });
+        addTile({ id: spec.id, x: target.x, y: target.y, z: target.z, rx: target.rx, pose: 'flat', rotY: target.rotY, scale: target.scale ?? 1, tint, latest: !!spec.latest });
       });
     };
 
@@ -1773,6 +1807,7 @@ export class MahjongTable3D {
     const deferredCallbacks = [];
 
     for (const anim of this.discardAnims.values()) {
+      const targetScale = anim.target.scale ?? 1;
       if (anim.stage === 'flying') {
         const rawT = Math.min(1, Math.max(0, (now - anim.startedAt) / anim.flyMs));
         const ease = 1 - Math.pow(1 - rawT, 3);
@@ -1782,7 +1817,7 @@ export class MahjongTable3D {
           z: anim.start.z + (anim.staged.z - anim.start.z) * ease,
           rx: anim.start.rx + (anim.staged.rx - anim.start.rx) * ease,
           rotY: this._lerpAngle(anim.start.rotY, anim.staged.rotY, ease),
-          scale: (anim.start.scale ?? 1) + (1 - (anim.start.scale ?? 1)) * ease,
+          scale: (anim.start.scale ?? 1) + (targetScale - (anim.start.scale ?? 1)) * ease,
         };
         if (rawT >= 0.98 && !anim.contactFired) {
           anim.contactFired = true;
@@ -1790,13 +1825,13 @@ export class MahjongTable3D {
         }
         if (rawT >= 1) {
           anim.stage = anim.holdCall ? 'holding_call' : 'holding_pause';
-          anim.cur = { ...anim.staged, scale: 1 };
+          anim.cur = { ...anim.staged, scale: targetScale };
           if (typeof anim.onLanded === 'function') deferredCallbacks.push(anim.onLanded);
         } else {
           needMoreFrames = true;
         }
       } else if (anim.stage === 'holding_pause' || anim.stage === 'holding_call') {
-        anim.cur = { ...anim.staged, scale: 1 };
+        anim.cur = { ...anim.staged, scale: targetScale };
       } else if (anim.stage === 'settling') {
         const rawT = Math.min(1, Math.max(0, (now - anim.settleStartedAt) / anim.settleMs));
         const ease = 1 - Math.pow(1 - rawT, 3);
@@ -1807,10 +1842,10 @@ export class MahjongTable3D {
           z: from.z + (anim.target.z - from.z) * ease,
           rx: from.rx + (anim.target.rx - from.rx) * ease,
           rotY: this._lerpAngle(from.rotY, anim.target.rotY, ease),
-          scale: (from.scale ?? 1) + (1 - (from.scale ?? 1)) * ease,
+          scale: (from.scale ?? targetScale) + (targetScale - (from.scale ?? targetScale)) * ease,
         };
         if (rawT >= 1) {
-          anim.cur = { ...anim.target, scale: 1 };
+          anim.cur = { ...anim.target, scale: targetScale };
           if (typeof anim.onDone === 'function') {
             const cb = anim.onDone;
             anim.onDone = null;
@@ -1878,6 +1913,7 @@ export class MahjongTable3D {
       id = 0, x = 0, y = null, z = 0,
       pose = 'flat', // 'flat' | 'stand' | 'facedown'
       rotY = 0,
+      scale = 1,
       tint = [1, 1, 1],
       latest = false,
     }) => {
@@ -1888,48 +1924,37 @@ export class MahjongTable3D {
 
       if (pose === 'flat') {
         rx = -Math.PI / 2;
-        if (py === null) py = D / 2;
+        if (py === null) py = (D * scale) / 2;
       } else if (pose === 'facedown') {
         rx = Math.PI / 2;
-        if (py === null) py = D / 2;
+        if (py === null) py = (D * scale) / 2;
       } else if (pose === 'stand') {
         rx = 0;
-        if (py === null) py = H / 2;
+        if (py === null) py = (H * scale) / 2;
         sw = W * 1.14;
         sd = D * 1.28;
       }
 
-      items.push({ id, x, y: py, z, rx, rotY, sw, sd, tint, showFace: pose !== 'facedown' });
-      if (latest) latestPos = { x, z, y: py + D / 2 + 0.02, rotY };
+      items.push({ id, x, y: py, z, rx, rotY, scale, sw, sd, tint, showFace: pose !== 'facedown' });
+      if (latest) latestPos = { x, z, y: py + (D * scale) / 2 + 0.02, rotY };
     };
 
-    // 四家牌河：与中控表盘保持干净的呼吸留白（0.34），相邻牌紧贴形成利落 1px 暗缝
+    // 四家牌河：复用 computeRiverTransform，确保预览模式与实时牌桌比例一致
     const placeRiver = (seat, tileSpecs) => {
-      const stepX = W * 1.008;
-      const stepRow = H * 1.012;
-      const startOffset = 3.06 + H / 2;
-      const seatRot = [0, Math.PI / 2, Math.PI, -Math.PI / 2][seat];
-
       tileSpecs.forEach((spec, idx) => {
-        const row = Math.floor(idx / 6);
-        const col = idx % 6;
-        const lx = (col - 2.5) * stepX;
-        const lz = startOffset + row * stepRow;
-        const cos = Math.cos(seatRot);
-        const sin = Math.sin(seatRot);
-        const wx = lx * cos + lz * sin;
-        const wz = -lx * sin + lz * cos;
-
+        const target = this.computeRiverTransform(seat, idx);
         let tint = [1, 1, 1];
         if (spec.ronDanger) tint = [1.0, 0.84, 0.87];
         else if (spec.tsumogiri) tint = [0.83, 0.85, 0.88];
 
         addTile({
           id: spec.id,
-          x: wx,
-          z: wz,
+          x: target.x,
+          y: target.y,
+          z: target.z,
           pose: 'flat',
-          rotY: seatRot,
+          rotY: target.rotY,
+          scale: target.scale ?? 1,
           tint,
           latest: !!spec.latest,
         });

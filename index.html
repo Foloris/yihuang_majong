@@ -11,9 +11,21 @@
   <title>宜黄麻将</title>
   <link rel="preload" href="./fonts/YihuangUI-Regular.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="./fonts/YihuangUI-Medium.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./css/style.css?v=20270101c">
+  <link rel="stylesheet" href="./css/style.css?v=20270102g">
 </head>
 <body>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;pointer-events:none">
+    <defs>
+      <filter id="tileInkVivid" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="2.15"/>
+        <feComponentTransfer>
+          <feFuncR type="gamma" amplitude="1.06" exponent="0.68" offset="0"/>
+          <feFuncG type="gamma" amplitude="1.06" exponent="0.68" offset="0"/>
+          <feFuncB type="gamma" amplitude="1.06" exponent="0.68" offset="0"/>
+        </feComponentTransfer>
+      </filter>
+    </defs>
+  </svg>
   <div id="appShell">
     <!-- 所有视图共用原有控件，菜单浮在可用区域内，不占用牌桌高度。 -->
     <button id="btnQuickFullscreen" type="button" aria-label="横屏全屏" title="横屏全屏">
@@ -115,6 +127,7 @@
         <div class="hall-sub-links">
           <button id="btnHallReplays" class="hall-replay-link" type="button">牌谱回放 ›</button>
           <button id="btnHallLeaderboard" class="hall-replay-link hall-rank-link" type="button">积分榜 ›</button>
+          <a id="btnHallHongwu" class="hall-replay-link" href="./hongwu.html">宜黄红五 ›</a>
         </div>
       </div>
     </main>
@@ -125,6 +138,7 @@
         <div class="waiting-head">
           <div class="waiting-code-wrap"><strong class="friend-title">好友房</strong>
             <span id="waitRuleBadge" class="wait-rule-badge">宜黄麻将</span>
+            <span id="waitRoundsBadge" class="wait-rounds-badge">8 局</span>
             <span class="waiting-code-label">房间号</span>
             <span id="waitRoomCode" class="waiting-code">------</span>
           </div>
@@ -134,7 +148,20 @@
           </div>
         </div>
 
-        <div class="watch-row"><strong>观战席</strong><div id="watchSlots"></div></div>
+        <div class="watch-row" aria-label="观战席">
+          <div class="watch-head">
+            <span class="watch-eye-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="2.8"/>
+              </svg>
+            </span>
+            <strong>观战席</strong>
+            <span id="watchCountBadge" class="watch-count-badge">0/12</span>
+          </div>
+          <div id="watchSlots" class="watch-slots-list"></div>
+          <span id="watchEmptyHint" class="watch-empty-hint">暂无观战</span>
+        </div>
         <div class="wait-seats">
           <div id="waitSeat0" class="wait-seat"></div>
           <div id="waitSeat1" class="wait-seat"></div>
@@ -145,6 +172,7 @@
         <p id="waitingStatus" class="waiting-status">所有真人准备后，房主即可开局</p>
 
         <div class="waiting-foot">
+          <button id="btnFillAI" class="hall-btn hall-btn-slate wait-fill-ai-btn hidden" type="button">一键补 AI</button>
           <button id="btnReadyRoom" class="hall-btn hall-btn-jade wait-start-btn hidden" type="button">准备</button>
           <button id="btnStartRoom" class="hall-btn hall-btn-primary wait-start-btn" type="button">开始对局</button>
           <button id="btnLeaveRoom" class="hall-btn hall-btn-slate wait-leave-btn" type="button">退出房间</button>
@@ -188,100 +216,8 @@
     <!-- 牌桌视图 -->
     <main id="tableView" class="view-panel hidden">
       <button id="watchExit" class="wait-btn hidden" type="button">退出观战 · 延迟5分钟</button>
-      <div id="mahjongTable" class="mahjong-table" data-mat="indigo" data-mat-fit="cover">
-        <!-- 牌桌桌布背景层（支持多款预设图案与自定义图片独立模糊/压暗/适配） -->
-        <div id="tableMatBg" class="table-mat-bg" aria-hidden="true">
-          <div id="tableMatAmbient" class="table-mat-ambient"></div>
-          <div id="tableMatLayer" class="table-mat-layer"></div>
-          <div id="tableMatVeil" class="table-mat-veil"></div>
-        </div>
+      <div id="mahjongTable" class="mahjong-table is-3d-mode" data-mat="indigo" data-mat-fit="cover">
         <canvas id="table3dCanvas" class="table3d-canvas" aria-hidden="true"></canvas>
-
-        <!-- 对家（relSeat = 2） -->
-        <section id="seat2" class="seat-area seat-top">
-          <div class="seat-top-row">
-            <div id="melds2" class="meld-strip melds-top" aria-label="对家副露"></div>
-            <div id="hand2" class="hand-top" aria-label="对家手牌"></div>
-          </div>
-        </section>
-
-        <!-- 上家（relSeat = 3） -->
-        <section id="seat3" class="seat-area seat-left">
-          <div id="hand3" class="hand-left" aria-label="上家手牌"></div>
-          <div id="melds3" class="meld-strip melds-left" aria-label="上家副露"></div>
-        </section>
-
-        <!-- 中央牌河与正方形自动麻将机表盘 -->
-        <section id="centerArena" class="center-arena">
-          <div id="river2" class="river-zone river-top" aria-label="对家牌河"></div>
-          <div id="river3" class="river-zone river-left" aria-label="上家牌河"></div>
-
-          <!-- 正方形自动麻将机中控表盘 -->
-          <div id="machineConsole" class="machine-console" aria-label="麻将机计分表盘">
-            <span class="console-bolt bolt-tl" aria-hidden="true"></span>
-            <span class="console-bolt bolt-tr" aria-hidden="true"></span>
-            <span class="console-bolt bolt-bl" aria-hidden="true"></span>
-            <span class="console-bolt bolt-br" aria-hidden="true"></span>
-
-            <!-- 四边 LED 回合指示灯 -->
-            <div id="led2" class="console-led led-top" aria-hidden="true"></div>
-            <div id="led1" class="console-led led-right" aria-hidden="true"></div>
-            <div id="led0" class="console-led led-bottom" aria-hidden="true"></div>
-            <div id="led3" class="console-led led-left" aria-hidden="true"></div>
-
-            <!-- 对家（top） -->
-            <div id="slot2" class="console-slot slot-top">
-              <div class="slot-meta">
-                <span id="wind2" class="slot-wind">西</span>
-                <span id="name2" class="slot-name">雀士·西</span>
-              </div>
-              <div id="score2" class="console-score score-zero">0</div>
-            </div>
-
-            <!-- 上家（left） -->
-            <div id="slot3" class="console-slot slot-left">
-              <div class="slot-meta">
-                <span id="wind3" class="slot-wind">北</span>
-                <span id="name3" class="slot-name">雀士·北</span>
-              </div>
-              <div id="score3" class="console-score score-zero">0</div>
-            </div>
-
-            <!-- 中央凹陷数码屏 -->
-            <div id="consoleCore" class="console-core">
-              <div id="roundLabel" class="core-round">第 1 局</div>
-              <div class="core-divider"></div>
-              <div id="wallRemain" class="core-wall">余 70</div>
-            </div>
-
-            <!-- 下家（right） -->
-            <div id="slot1" class="console-slot slot-right">
-              <div class="slot-meta">
-                <span id="wind1" class="slot-wind">南</span>
-                <span id="name1" class="slot-name">雀士·南</span>
-              </div>
-              <div id="score1" class="console-score score-zero">0</div>
-            </div>
-
-            <!-- 自己（bottom） -->
-            <div id="slot0" class="console-slot slot-bottom">
-              <div id="score0" class="console-score score-zero">0</div>
-              <div class="slot-meta">
-                <span id="wind0" class="slot-wind">东</span>
-                <span id="name0" class="slot-name">你</span>
-              </div>
-            </div>
-          </div>
-
-          <div id="river1" class="river-zone river-right" aria-label="下家牌河"></div>
-          <div id="river0" class="river-zone river-bottom" aria-label="自己牌河"></div>
-        </section>
-
-        <!-- 下家（relSeat = 1） -->
-        <section id="seat1" class="seat-area seat-right">
-          <div id="melds1" class="meld-strip melds-right" aria-label="下家副露"></div>
-          <div id="hand1" class="hand-right" aria-label="下家手牌"></div>
-        </section>
 
         <!-- 自己（relSeat = 0） -->
         <section id="seat0" class="seat-area seat-bottom">
@@ -293,7 +229,6 @@
           </div>
           <div class="seat-bottom-row">
             <div id="hand0" class="hand-bottom" aria-label="你的手牌"></div>
-            <div id="melds0" class="meld-strip melds-bottom" aria-label="你的副露"></div>
           </div>
         </section>
 
@@ -834,6 +769,16 @@
             <span class="rule-choice-desc">东南西北任三张、中发白均算一组顺子（面子）</span>
           </button>
         </div>
+        <div class="create-section">
+          <span class="create-section-label">对局局数</span>
+          <div class="round-choice-group" role="radiogroup" aria-label="选择局数">
+            <button type="button" class="round-choice-btn" data-rounds="4" role="radio" aria-checked="false">4 局</button>
+            <button type="button" class="round-choice-btn active" data-rounds="8" role="radio" aria-checked="true">8 局</button>
+            <button type="button" class="round-choice-btn" data-rounds="12" role="radio" aria-checked="false">12 局</button>
+            <button type="button" class="round-choice-btn" data-rounds="16" role="radio" aria-checked="false">16 局</button>
+            <button type="button" class="round-choice-btn" data-rounds="0" role="radio" aria-checked="false">不限</button>
+          </div>
+        </div>
         <div class="modal-actions">
           <button id="btnCancelCreateRoom" class="btn-modal-secondary" type="button">取消</button>
           <button id="btnConfirmCreateRoom" class="btn-modal-primary" type="button">创建房间</button>
@@ -1023,10 +968,10 @@
   <script src="./training/policy.js?v=20261230y"></script>
   <script src="./training/rl/actor_browser.js?v=20261230y"></script>
   <script type="module">
-    import { MahjongTable3D } from './js/table3d.js?v=20261231s';
+    import { MahjongTable3D } from './js/table3d.js?v=20270102b';
     window.MahjongTable3D = MahjongTable3D;
     window.dispatchEvent(new CustomEvent('yihuang:table3d-ready'));
   </script>
-  <script src="./js/ui.js?v=20270101c"></script>
+  <script src="./js/ui.js?v=20270102g"></script>
 </body>
 </html>

@@ -31,7 +31,7 @@ test('ICE 配置：默认 STUN、可配 STUN/TURN、短期 HMAC 凭证且不泄�
     const ice = buildVoiceIceServers('user-1');
     assert.equal(ice.turnEnabled, false);
     assert.equal(ice.ttlSeconds, 3600);
-    assert.deepEqual(ice.servers, [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]);
+    assert.deepEqual(ice.servers, [{ urls: ['stun:stun.miwifi.com:3478', 'stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]);
   });
 
   withEnv({

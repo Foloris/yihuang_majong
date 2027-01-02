@@ -39,6 +39,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT_DIR = __dirname;
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://121.199.173.93',
   'https://yihuangmajong.web.app',
   'https://yihuangmajong.firebaseapp.com',
   'https://yihuang-mahjong-play.web.app',
@@ -55,10 +56,18 @@ const ALLOWED_ORIGIN_SET = new Set(
 const ALLOW_ALL_ORIGINS = ALLOWED_ORIGIN_SET.has('*');
 const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
+function getRequestProto(req) {
+  const xf = String((req && req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim().toLowerCase();
+  if (xf === 'https' || xf === 'http') return xf;
+  return req && req.socket && req.socket.encrypted ? 'https' : 'http';
+}
+
 function getCorsHeaders(req) {
   const origin = String((req && req.headers && req.headers.origin) || '').trim().replace(/\/+$/, '');
   if (!origin) return {};
-  if (!ALLOW_ALL_ORIGINS && !ALLOWED_ORIGIN_SET.has(origin) && !LOCAL_ORIGIN_RE.test(origin)) {
+  const host = String((req && req.headers && req.headers.host) || '').trim();
+  const sameHostOrigin = host ? `${getRequestProto(req)}://${host}` : '';
+  if (!ALLOW_ALL_ORIGINS && !ALLOWED_ORIGIN_SET.has(origin) && !LOCAL_ORIGIN_RE.test(origin) && origin !== sameHostOrigin) {
     return {};
   }
   return {
@@ -70,7 +79,12 @@ function getCorsHeaders(req) {
   };
 }
 const { randomUUID, createHmac, createHash } = require('node:crypto');
-const { AI_NAMES, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
+const { AI_NAMES, isHumanSeat, isMatchFinished, canStart, markOnline, markOffline, removeSeat, createReconciler, act } = require('./room');
+const ALLOWED_MAX_ROUNDS = new Set([0, 4, 8, 12, 16]);
+function normalizeMaxRounds(val) {
+  const n = Number(val);
+  return ALLOWED_MAX_ROUNDS.has(n) ? n : 8;
+}
 const { createLeaderboard } = require('./leaderboard');
 const { createAccountStore } = require('./accounts');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -125,7 +139,7 @@ function syncRoomParticipants(room) {
   if (!room || !room.matchParticipants) return;
   for (let i = 0; i < 4; i++) {
     const s = room.seats[i];
-    if (s && s.clientId) {
+    if (isHumanSeat(s) && s.clientId) {
       room.matchParticipants.set(i, {
         clientId: s.clientId,
         name: s.name,
@@ -286,7 +300,7 @@ function buildVoiceIceServers(clientId = 'client') {
   const stunUrls = parseUrlList(process.env.STUN_URLS);
   const effectiveStun = process.env.STUN_URLS !== undefined
     ? stunUrls
-    : ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
+    : ['stun:stun.miwifi.com:3478', 'stun:stun.qq.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
   if (effectiveStun.length) servers.push({ urls: effectiveStun.length === 1 ? effectiveStun[0] : effectiveStun });
 
   const turnUrls = parseUrlList(process.env.TURN_URLS);
@@ -348,6 +362,7 @@ function serializeRoomMeta(room) {
   return {
     roomId: room.roomId,
     ruleVariant: Yihuang.normalizeRuleVariant(room.ruleVariant),
+    maxRounds: Number(room.maxRounds) || 0,
     status: room.status,
     canStart: canStart(room),
     spectators: Array.from(room.spectators?.values() || [], w => ({ name: w.name, avatar: w.avatar })),
@@ -357,18 +372,19 @@ function serializeRoomMeta(room) {
       initiatorSeat: room.returnVote.initiatorSeat,
       initiatorName: room.seats[room.returnVote.initiatorSeat]?.name || '玩家',
       votes: room.returnVote.votes,
-      requiredSeats: [0, 1, 2, 3].filter(i => room.seats[i] && room.seats[i].connected),
+      requiredSeats: [0, 1, 2, 3].filter(i => isHumanSeat(room.seats[i]) && room.seats[i].connected),
       expiresAt: room.returnVote.expiresAt
     } : null,
     seats: room.seats.map(s => (s ? {
       clientId: s.clientId,
+      isAI: !!s.isAI,
       name: s.name,
       avatar: s.avatar || './img/avatars/av1.svg',
       micOn: !!s.micOn,
       recvOn: s.recvOn !== false,
-      ready: s.connected && (s.clientId === room.hostClientId || !!s.ready),
+      ready: s.isAI ? true : (s.connected && (s.clientId === room.hostClientId || !!s.ready)),
       auto: !!s.auto,
-      connected: !!s.connected
+      connected: s.isAI ? true : !!s.connected
     } : null))
   };
 }
@@ -420,12 +436,17 @@ function serializeGameForSeat(room, viewerSeat) {
     }
   }
 
-  const activeHumanSeats = [0, 1, 2, 3].filter(i => room.seats[i]);
+  const activeHumanSeats = [0, 1, 2, 3].filter(i => isHumanSeat(room.seats[i]));
+  const maxRounds = Number(room.maxRounds) || 0;
+  const roundsPlayed = Array.isArray(g.roundHistory) ? g.roundHistory.length : 0;
 
   return {
     spectator: viewerSeat < 0,
     viewerSeat: Math.max(0, viewerSeat),
     ruleVariant: Yihuang.normalizeRuleVariant(g.ruleVariant || room.ruleVariant),
+    maxRounds,
+    roundsPlayed,
+    matchFinished: isMatchFinished(room),
     decisionId: room.decisionId,
     turnBankMs: viewerSeat >= 0 ? room.banks?.[viewerSeat] : undefined,
     remainingMs: room.deadline == null ? null : Math.max(0, room.deadline - Date.now()),
@@ -558,7 +579,7 @@ function endMatchToWaiting(room, noticeText = '') {
   } else {
     room.lastBannerEvent = null;
   }
-  for (const seat of room.seats) if (seat) seat.ready = seat.auto = false;
+  for (const seat of room.seats) if (seat && !seat.isAI) seat.ready = seat.auto = false;
   syncRoom(room);
 }
 
@@ -615,7 +636,7 @@ function assignSeat(room, index, body, clientId) {
 /* ------------------------ HTTP 路由 ------------------------ */
 
 const server = http.createServer(async (req, res) => {
-  const parsed = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const parsed = new URL(req.url || '/', `${getRequestProto(req)}://${req.headers.host || 'localhost'}`);
   const pathname = parsed.pathname;
   const corsHeaders = getCorsHeaders(req);
   res._corsHeaders = corsHeaders;
@@ -899,8 +920,9 @@ const server = http.createServer(async (req, res) => {
       }
       const roomId = generateRoomId();
       const ruleVariant = Yihuang.normalizeRuleVariant(body.ruleVariant);
+      const maxRounds = normalizeMaxRounds(body.maxRounds);
       const room = {
-        roomId, createId: body.createId, ruleVariant, status: 'WAITING', hostClientId: clientId,
+        roomId, createId: body.createId, ruleVariant, maxRounds, status: 'WAITING', hostClientId: clientId,
         seats: [null, null, null, null], returnSeats: new Map(), spectators: new Map(),
         game: null, clients: new Map(), chatHistory: [], nextRoundReady: new Set(),
         eventSeq: 0, lastSplashEvent: null, lastBannerEvent: null
@@ -919,7 +941,7 @@ const server = http.createServer(async (req, res) => {
       const previous = room.spectators.get(clientId);
       if (body.watch === true) {
         if (index >= 0) return sendJson(res, 409, { error: '请先退出对局座位' });
-        if (!previous && room.spectators.size >= 4) return sendJson(res, 409, { error: '观战席已满' });
+        if (!previous && room.spectators.size >= 12) return sendJson(res, 409, { error: '观战席已满' });
         if (previous) {
           clearTimeout(previous.timer);
           closeStream(room, clientId, 'replaced');
@@ -928,13 +950,17 @@ const server = http.createServer(async (req, res) => {
           sessionId: randomUUID(), connected: false };
         room.spectators.set(clientId, watcher);
         expireWatcher(room, watcher);
+        broadcastRoom(room);
         return sendJson(res, 200, { ...watchPayload(room, watcher), seat: -1, sessionId: watcher.sessionId });
       }
       if (previous) return sendJson(res, 409, { error: '请先退出观战' });
       if (index < 0) {
         if (room.status === 'WAITING') {
           index = room.seats.indexOf(null);
-          if (index < 0) return sendJson(res, 409, { error: '房间已满' });
+          if (index < 0) {
+            const hasAI = room.seats.some(s => s?.isAI);
+            return sendJson(res, 409, { error: hasAI ? '房间已满（房主可先移除 AI 空出座位）' : '房间已满' });
+          }
         } else {
           index = room.returnSeats.get(clientId);
           if (index == null || room.seats[index]) return sendJson(res, 409, { error: '对局已开始，无法加入' });
@@ -1122,12 +1148,54 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true });
       }
 
+      if (pathname === '/api/room/add-ai') {
+        if (room.hostClientId !== clientId) return sendJson(res, 403, { error: '只有房主可以添加 AI' });
+        if (room.status !== 'WAITING') return sendJson(res, 409, { error: '对局已开始' });
+        if (body.fillAll === true) {
+          let added = 0;
+          for (let i = 0; i < 4; i++) {
+            if (!room.seats[i]) {
+              room.seats[i] = {
+                clientId: `ai-seat-${i}`, isAI: true, sessionId: null,
+                name: AI_NAMES[i], avatar: DEFAULT_AI_AVATARS[i % DEFAULT_AI_AVATARS.length],
+                connected: true, micOn: false, recvOn: true, ready: true, auto: false
+              };
+              added++;
+            }
+          }
+          if (added > 0) broadcastRoom(room);
+          return sendJson(res, 200, { ok: true, added });
+        }
+        const idx = Number.isInteger(body.seat) && body.seat >= 0 && body.seat < 4
+          ? body.seat : room.seats.indexOf(null);
+        if (idx < 0 || room.seats[idx]) return sendJson(res, 409, { error: '该座位已被占用' });
+        room.seats[idx] = {
+          clientId: `ai-seat-${idx}`, isAI: true, sessionId: null,
+          name: AI_NAMES[idx], avatar: DEFAULT_AI_AVATARS[idx % DEFAULT_AI_AVATARS.length],
+          connected: true, micOn: false, recvOn: true, ready: true, auto: false
+        };
+        broadcastRoom(room);
+        return sendJson(res, 200, { ok: true, seat: idx });
+      }
+
+      if (pathname === '/api/room/remove-ai') {
+        if (room.hostClientId !== clientId) return sendJson(res, 403, { error: '只有房主可以移除 AI' });
+        if (room.status !== 'WAITING') return sendJson(res, 409, { error: '对局已开始' });
+        const idx = Number(body.seat);
+        if (!Number.isInteger(idx) || idx < 0 || idx > 3 || !room.seats[idx]?.isAI) {
+          return sendJson(res, 409, { error: '该座位不是 AI' });
+        }
+        room.seats[idx] = null;
+        broadcastRoom(room);
+        return sendJson(res, 200, { ok: true, seat: idx });
+      }
+
       if (pathname === '/api/room/return-vote') {
         if (room.status !== 'PLAYING' || !room.game) {
           return sendJson(res, 409, { error: '当前不在对局中' });
         }
         const vote = body.vote === 'reject' ? 'reject' : 'agree';
-        const requiredSeats = [0, 1, 2, 3].filter(i => room.seats[i] && room.seats[i].connected);
+        const requiredSeats = [0, 1, 2, 3].filter(i => isHumanSeat(room.seats[i]) && room.seats[i].connected);
         const endToWaiting = () => {
           endMatchToWaiting(room, '全员同意，已返回房间');
         };
@@ -1200,16 +1268,16 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/room/start') {
         if (room.hostClientId !== clientId) return sendJson(res, 403, { error: '只有房主可以开始对局' });
         if (room.status !== 'WAITING') return sendJson(res, 409, { error: '对局已开始' });
-        if (!canStart(room)) return sendJson(res, 409, { error: '请等待所有真人在线并准备' });
+        if (!canStart(room)) return sendJson(res, 409, { error: '请确保至少有 2 个座位（好友或 AI）且所有真人在线并准备' });
 
         const humanSeats = [];
         const names = [];
         for (let i = 0; i < 4; i++) {
-          if (room.seats[i]) {
+          if (isHumanSeat(room.seats[i])) {
             humanSeats.push(i);
             names.push(room.seats[i].name);
           } else {
-            names.push(AI_NAMES[i]);
+            names.push(room.seats[i]?.name || AI_NAMES[i]);
           }
         }
 
@@ -1217,7 +1285,7 @@ const server = http.createServer(async (req, res) => {
         if (room.returnVoteTimer) { clearTimeout(room.returnVoteTimer); room.returnVoteTimer = null; }
         room.returnVote = null;
         room.matchStartedAt = Date.now();
-        room.matchAllFourHumans = room.seats.every(s => !!(s && s.clientId));
+        room.matchAllFourHumans = room.seats.every(isHumanSeat);
         room.matchParticipants = new Map();
         room.matchRoundStats = [];
         syncRoomParticipants(room);
@@ -1362,8 +1430,13 @@ const server = http.createServer(async (req, res) => {
         const ext = path.extname(fullPath).toLowerCase();
         const headers = {
           'Content-Type': MIME[ext] || 'application/octet-stream',
-          'Cache-Control': STATIC_CACHE_EXT.has(ext) ? 'public, max-age=604800' : 'no-cache'
+          'Cache-Control': STATIC_CACHE_EXT.has(ext) ? 'public, max-age=604800' : 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'strict-origin-when-cross-origin'
         };
+        if (ext === '.html') {
+          headers['Permissions-Policy'] = 'microphone=(self)';
+        }
         const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
         if (COMPRESSIBLE_EXT.has(ext) && data.length >= 512 && acceptGzip) {
           let cached = staticGzipCache.get(fullPath);
