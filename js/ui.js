@@ -484,9 +484,9 @@
         return [x - x0, y - y0];
       }
       place(el.waitBar, rect(el.waitBar));
-      const shifts = badges.map((badge, i) => place(badge, original[i]));
+      // 头像徽章坐标已按多分辨率 0 碰撞校验固定，不在出牌飞行/悬停等瞬态下反复抬升抖动。
       waits.forEach((box, i) => {
-        if (waitRects[i].width) place(box, waitRects[i], ...shifts[i]);
+        if (waitRects[i].width) place(box, waitRects[i], 0, 0);
       });
     });
   }
@@ -1217,8 +1217,105 @@
   const fullscreenHelp = document.getElementById('fullscreenHelp');
   const fullscreenUrl = document.getElementById('fullscreenUrl');
   const dismissHelp = document.getElementById('dismissFullscreenHelp');
+  const btnInstallApp = document.getElementById('btnInstallApp');
+  const fullscreenPromptModal = document.getElementById('fullscreenPromptModal');
+  const btnSkipFullscreenPrompt = document.getElementById('btnSkipFullscreenPrompt');
+  const btnConfirmFullscreenPrompt = document.getElementById('btnConfirmFullscreenPrompt');
+  let deferredInstallPrompt = null;
+  let fullscreenPromptShown = false;
   const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   const installed = () => navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
+  function syncInstallAppButton() {
+    if (!btnInstallApp) return;
+    if (installed()) {
+      btnInstallApp.textContent = '已添加到桌面';
+      btnInstallApp.disabled = true;
+    } else {
+      btnInstallApp.textContent = '添加到桌面';
+      btnInstallApp.disabled = false;
+    }
+  }
+
+  function showManualInstallGuide() {
+    const ua = navigator.userAgent || '';
+    if (isWeChatBrowser()) {
+      showToast('请点右上角「···」→「在浏览器中打开」，再添加到主屏幕', 3800);
+    } else if (/iphone|ipad|ipod/i.test(ua)) {
+      showToast('请点底部「分享」按钮 →「添加到主屏幕」，即可全屏启动', 3800);
+    } else if (window.isSecureContext) {
+      showToast('请点浏览器菜单（⋮ 或 ⋯）→「添加到主屏幕 / 安装应用」', 3800);
+    } else {
+      showToast('请先使用 https:// 地址打开后再添加到桌面', 3600);
+    }
+  }
+
+  function maybePromptFullscreenAfterAuth() {
+    if (!fullscreenPromptModal || fullscreenPromptShown) return;
+    if (isFullscreen() || installed()) return;
+    fullscreenPromptShown = true;
+    fullscreenPromptModal.classList.remove('hidden');
+  }
+
+  if (btnSkipFullscreenPrompt) {
+    btnSkipFullscreenPrompt.addEventListener('click', () => {
+      if (fullscreenPromptModal) fullscreenPromptModal.classList.add('hidden');
+    });
+  }
+  if (btnConfirmFullscreenPrompt) {
+    btnConfirmFullscreenPrompt.addEventListener('click', () => {
+      if (fullscreenPromptModal) fullscreenPromptModal.classList.add('hidden');
+      enterLandscapeFullscreen({ silent: false });
+    });
+  }
+  if (fullscreenPromptModal) {
+    fullscreenPromptModal.addEventListener('click', e => {
+      if (e.target === fullscreenPromptModal) fullscreenPromptModal.classList.add('hidden');
+    });
+  }
+
+  if (btnInstallApp) {
+    btnInstallApp.addEventListener('click', async () => {
+      const menu = document.getElementById('settingsMenu');
+      if (menu) menu.open = false;
+      if (installed()) {
+        showToast('已在桌面应用模式中打开');
+        return;
+      }
+      if (deferredInstallPrompt) {
+        const promptEv = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        try {
+          await promptEv.prompt();
+          const choice = await promptEv.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            showToast('正在添加到桌面…');
+          }
+        } catch (_) {
+          showManualInstallGuide();
+        }
+        syncInstallAppButton();
+        return;
+      }
+      showManualInstallGuide();
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    syncInstallAppButton();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    syncInstallAppButton();
+    showToast('已成功添加到桌面，点击图标即可全屏进入');
+  });
+
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  }
+  syncInstallAppButton();
 
   function syncFullscreen() {
     const on = isFullscreen();
@@ -6596,19 +6693,89 @@
       if (e.target === createRoomModalEl) createRoomModalEl.classList.add('hidden');
     });
   }
+  const joinCodeBoxes = Array.from(document.querySelectorAll('#joinCodeBoxes .code-box'));
+  function setJoinCodeValue(raw) {
+    const digits = String(raw || '').replace(/\D/g, '').slice(0, 6);
+    if (el.joinCodeInput) el.joinCodeInput.value = digits;
+    joinCodeBoxes.forEach((box, idx) => {
+      const ch = digits[idx] || '';
+      box.value = ch;
+      box.classList.toggle('is-filled', !!ch);
+    });
+    return digits;
+  }
+  function focusJoinCodeBox(index) {
+    if (!joinCodeBoxes.length) {
+      if (el.joinCodeInput) el.joinCodeInput.focus();
+      return;
+    }
+    const clamped = Math.max(0, Math.min(joinCodeBoxes.length - 1, index));
+    joinCodeBoxes[clamped].focus();
+    joinCodeBoxes[clamped].select();
+  }
+  function syncJoinCodeFromBoxes() {
+    const digits = joinCodeBoxes.map(b => b.value.replace(/\D/g, '').slice(0, 1)).join('');
+    if (el.joinCodeInput) el.joinCodeInput.value = digits;
+    joinCodeBoxes.forEach(b => b.classList.toggle('is-filled', !!b.value));
+    return digits;
+  }
+  joinCodeBoxes.forEach((box, idx) => {
+    box.addEventListener('input', () => {
+      const clean = box.value.replace(/\D/g, '');
+      if (clean.length > 1) {
+        const nextDigits = setJoinCodeValue(clean);
+        focusJoinCodeBox(Math.min(nextDigits.length, 5));
+        el.joinError.classList.add('hidden');
+        return;
+      }
+      box.value = clean;
+      box.classList.toggle('is-filled', !!clean);
+      syncJoinCodeFromBoxes();
+      el.joinError.classList.add('hidden');
+      if (clean && idx < joinCodeBoxes.length - 1) focusJoinCodeBox(idx + 1);
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Backspace') {
+        if (!box.value && idx > 0) {
+          e.preventDefault();
+          joinCodeBoxes[idx - 1].value = '';
+          joinCodeBoxes[idx - 1].classList.remove('is-filled');
+          syncJoinCodeFromBoxes();
+          focusJoinCodeBox(idx - 1);
+        }
+        el.joinError.classList.add('hidden');
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault();
+        focusJoinCodeBox(idx - 1);
+      } else if (e.key === 'ArrowRight' && idx < joinCodeBoxes.length - 1) {
+        e.preventDefault();
+        focusJoinCodeBox(idx + 1);
+      } else if (e.key === 'Enter') {
+        joinOnlineRoom(syncJoinCodeFromBoxes());
+      }
+    });
+    box.addEventListener('paste', e => {
+      e.preventDefault();
+      const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      const nextDigits = setJoinCodeValue(pasted);
+      focusJoinCodeBox(Math.min(nextDigits.length, 5));
+      el.joinError.classList.add('hidden');
+    });
+    box.addEventListener('focus', () => box.select());
+  });
+
   el.btnOpenJoin.addEventListener('click', () => {
     tryNativeLandscapeFromGesture();
     el.joinError.classList.add('hidden');
+    setJoinCodeValue(el.joinCodeInput.value);
     el.joinModal.classList.remove('hidden');
-    el.joinCodeInput.focus();
+    const cur = el.joinCodeInput.value.length;
+    focusJoinCodeBox(cur < 6 ? cur : 5);
   });
   el.btnCancelJoin.addEventListener('click', () => el.joinModal.classList.add('hidden'));
   el.btnConfirmJoin.addEventListener('click', () => {
     tryNativeLandscapeFromGesture();
     joinOnlineRoom(el.joinCodeInput.value);
-  });
-  el.joinCodeInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') joinOnlineRoom(el.joinCodeInput.value);
   });
 
   // 个人中心
@@ -9272,7 +9439,7 @@
     const roomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
     if (roomParam.length === 6) {
       hasRoomParam = true;
-      el.joinCodeInput.value = roomParam;
+      setJoinCodeValue(roomParam);
       el.joinModal.classList.remove('hidden');
     }
   } catch (_) {}
@@ -9542,6 +9709,7 @@
       authEl.password.value = '';
       applyAuthUser(data.user, data.token, autoLogin);
       showToast(`欢迎回来，${data.user.name}`);
+      maybePromptFullscreenAfterAuth();
       syncCloudReplaysMerge();
       for (const m of loadMatchesFromStorage().slice(0, 3)) syncCloudReplayUpload(m);
     } catch (_) {
@@ -9586,6 +9754,7 @@
       authEl.regPassword.value = '';
       applyAuthUser(data.user, data.token, autoLogin);
       showToast(`注册成功，欢迎 ${data.user.name}`);
+      maybePromptFullscreenAfterAuth();
       for (const m of loadMatchesFromStorage().slice(0, 3)) syncCloudReplayUpload(m);
     } catch (_) {
       showAuthMsg(authEl.regError, '网络异常，请检查服务器连接');
@@ -9615,6 +9784,7 @@
       const data = await resp.json();
       if (data && data.user) {
         applyAuthUser(data.user, authToken, authAutoLoginPref);
+        maybePromptFullscreenAfterAuth();
         syncCloudReplaysMerge();
       } else {
         openAuthModal('login');

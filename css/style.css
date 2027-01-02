@@ -4373,7 +4373,57 @@ button, input, select, textarea {
 
 .code-input:focus { border-color: #d97706; }
 
-.modal-error { font-size: 13px; color: #be123c; text-align: center; }
+/* 验证码式 6 位房间号输入框 */
+.code-box-group {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.code-box {
+  width: 100%;
+  height: 48px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+  caret-color: #0f172a;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.code-box:focus {
+  border-color: #0f172a;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.12);
+}
+
+.code-box.is-filled {
+  border-color: #334155;
+  background: #ffffff;
+}
+
+.modal-error {
+  font-size: 13px;
+  color: #be123c;
+  text-align: center;
+  min-height: 20px;
+  line-height: 20px;
+  margin: 6px 0 10px;
+}
+
+#joinModal #joinError.hidden {
+  display: block !important;
+  visibility: hidden;
+}
 
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
@@ -6177,9 +6227,32 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
   cursor: wait;
 }
 .account-error {
-  margin-top: 6px;
+  margin: 4px 0 2px;
   font-size: 12px;
   color: #b91c1c;
+  min-height: 18px;
+  line-height: 18px;
+}
+#authModal .account-error.hidden,
+#profileModal .account-error.hidden {
+  display: block !important;
+  visibility: hidden;
+}
+#hallView .hall-card {
+  position: relative;
+}
+#hallView .server-wake-banner {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 10px);
+  bottom: auto;
+  transform: translateX(-50%);
+  margin: 0;
+  white-space: nowrap;
+  z-index: 5;
+}
+#waitingView .waiting-status {
+  min-height: 1.5em;
 }
 .account-logged {
   display: flex;
@@ -7104,7 +7177,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 
 /* Profile navigation stays visible while longer editors scroll. */
 #appShell #profileModal .profile-modal-card {
-  width:min(750px,96%);max-width:none;height:min(500px,100%);max-height:100%;padding:28px 40px;
+  width:min(750px,96%);max-width:none;height:min(540px,94%);max-height:100%;padding:28px 40px;
   display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;
   gap:0;border:0;border-radius:22px
 }
@@ -7160,9 +7233,8 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #profileModal #btnProfileLogout {text-align:left}
 #profileModal:not(:has(#profileTabAccount.hidden)) #btnCancelProfile,
 #profileModal:has(#profileTabAccount.hidden) #btnProfileLogout,
-#profileModal:has(#profileTabStats:not(.hidden)) .profile-sticky-actions {display:none}
+#profileModal:has(#profileTabStats:not(.hidden)) .profile-sticky-actions {visibility:hidden;pointer-events:none}
 #profileModal .mat-style-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-#profileModal:has(#profileTabMat:not(.hidden)) .profile-modal-card {height:min(620px,94%)}
 #profileModal #profileTabMat {padding:10px 0 14px;gap:10px}
 #profileModal .mat-swatch {background:none;border:2px solid transparent;color:var(--ink);border-radius:12px;padding:6px;gap:6px;font-size:13px;font-weight:600}
 #profileModal .mat-swatch:hover {border-color:#d6dce1;background:#f8fafb}
@@ -7175,10 +7247,7 @@ body:has(.is-replay-mode) .toast-tip { bottom: auto; top: 3px; padding-block: 4p
 #profileModal .stat-yaku-card {border:0;background:none;padding:6px 0}
 #profileModal #profileTabStats {padding-bottom:8px}
 @container (max-height:550px) {
-  #appShell #profileModal .profile-modal-card {width:min(660px,97%);height:min(396px,100%);padding:16px 28px;border-radius:18px}
-  #profileModal:has(#profileTabMat:not(.hidden)) .profile-modal-card {height:min(396px,98%);padding:10px 24px}
-  #profileModal:has(#profileTabMat:not(.hidden)) .profile-tab {padding:7px 0}
-  #profileModal:has(#profileTabMat:not(.hidden)) .profile-sticky-actions {padding-top:8px}
+  #appShell #profileModal .profile-modal-card {width:min(660px,97%);height:min(396px,98%);padding:14px 28px;border-radius:18px}
   #profileModal #profileTabMat {padding:6px 0 10px;gap:6px}
   #profileModal .mat-style-grid {gap:8px 12px;max-width:420px;width:100%;margin-inline:auto}
   #profileModalTitle {font-size:20px}

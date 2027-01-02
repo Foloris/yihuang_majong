@@ -11,7 +11,7 @@
   <title>宜黄麻将</title>
   <link rel="preload" href="./fonts/YihuangUI-Regular.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="./fonts/YihuangUI-Medium.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./css/style.css?v=20270102g">
+  <link rel="stylesheet" href="./css/style.css?v=20270102i">
 </head>
 <body>
   <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;pointer-events:none">
@@ -48,6 +48,7 @@
         <button id="btnBgmToggle" class="top-btn top-btn-bgm" type="button" title="开关背景音乐" aria-pressed="true">♪ 音乐</button>
         <button id="btnRules" class="top-btn" type="button">规则</button>
         <button id="btnFullscreen" class="top-btn" type="button">全屏</button>
+        <button id="btnInstallApp" class="top-btn" type="button">添加到桌面</button>
         <button id="btnBackHall" class="top-btn top-btn-warn hidden" type="button">返回大厅</button>
         <div id="inGameSettingsPane" class="ingame-settings-pane" aria-label="对局设置">
           <button id="btnInGameRules" class="top-btn ingame-rules-btn" type="button">规则速查</button>
@@ -790,7 +791,15 @@
       <div class="modal-card modal-sm">
         <h2 id="joinModalTitle" class="modal-title">加入好友房间</h2>
         <p class="modal-subtitle">请输入 6 位数字房间号</p>
-        <input id="joinCodeInput" class="code-input" type="text" inputmode="numeric" maxlength="6" placeholder="例如 123456" autocomplete="off">
+        <div id="joinCodeBoxes" class="code-box-group" role="group" aria-label="6 位房间号">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="房间号第 1 位">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="房间号第 2 位">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="房间号第 3 位">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="房间号第 4 位">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="房间号第 5 位">
+          <input class="code-box" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="房间号第 6 位">
+        </div>
+        <input id="joinCodeInput" type="hidden" value="">
         <p id="joinError" class="modal-error hidden"></p>
         <div class="modal-actions">
           <button id="btnCancelJoin" class="btn-modal-secondary" type="button">取消</button>
@@ -953,6 +962,18 @@
       </div>
     </div>
 
+    <!-- 登录后全屏建议弹窗 -->
+    <div id="fullscreenPromptModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fullscreenPromptTitle">
+      <div class="modal-card modal-sm">
+        <h2 id="fullscreenPromptTitle" class="modal-title">建议全屏使用</h2>
+        <p class="modal-subtitle">开启全屏可隐藏浏览器地址栏，获得更宽敞舒适的牌桌体验。</p>
+        <div class="modal-actions">
+          <button id="btnSkipFullscreenPrompt" class="btn-modal-secondary" type="button">暂不全屏</button>
+          <button id="btnConfirmFullscreenPrompt" class="btn-modal-primary" type="button">进入全屏</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 轻提示 Toast（置于 #appShell 内以跟随手机自动横屏旋转） -->
     <div id="toastTip" class="toast-tip hidden" role="status" aria-live="polite"></div>
   </div>
@@ -967,10 +988,10 @@
   <script src="./training/policy.js?v=20261230y"></script>
   <script src="./training/rl/actor_browser.js?v=20261230y"></script>
   <script type="module">
-    import { MahjongTable3D } from './js/table3d.js?v=20270102b';
+    import { MahjongTable3D } from './js/table3d.js?v=20270102c';
     window.MahjongTable3D = MahjongTable3D;
     window.dispatchEvent(new CustomEvent('yihuang:table3d-ready'));
   </script>
-  <script src="./js/ui.js?v=20270102h"></script>
+  <script src="./js/ui.js?v=20270102j"></script>
 </body>
 </html>

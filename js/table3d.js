@@ -664,7 +664,7 @@ export class MahjongTable3D {
       tileW: 1.0,
       tileH: 1.26,
       tileD: 0.56,
-      riverScale: 1.10,
+      riverScale: 1.056,
       ivoryRatio: 0.60,
       bevel: 0.048,
       cornerRatio: 0.098,
@@ -1262,6 +1262,7 @@ export class MahjongTable3D {
     const vp = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const bounds = [];
     for (let i = 0; i < this.activeCount; i++) {
+      if (this.transientIndices?.has(i)) continue;
       this.ivoryMesh.getMatrixAt(i, m);
       const ownMeld = this.ownMeldIndices?.has(i);
       m.premultiply(vp);
@@ -1557,6 +1558,7 @@ export class MahjongTable3D {
     let needMoreFrames = false;
     this._riverTilePoses.clear();
     this.ownMeldIndices = new Set();
+    this.transientIndices = new Set();
 
     const addTile = ({ id = 0, x = 0, y = null, z = 0, rx = null, pose = 'flat', rotY = 0, scale = 1, tint = [1, 1, 1] }) => {
       let effRx = rx;
@@ -1859,6 +1861,7 @@ export class MahjongTable3D {
       let tint = [1, 1, 1];
       if (anim.ronDanger) tint = [1.0, 0.80, 0.84];
       else if (anim.dimTsumogiri) tint = [0.46, 0.50, 0.56];
+      const transientIdx = items.length;
       addTile({
         id: anim.tileId,
         x: anim.cur.x,
@@ -1870,6 +1873,7 @@ export class MahjongTable3D {
         scale: anim.cur.scale,
         tint,
       });
+      this.transientIndices.add(transientIdx);
     }
 
     this._commitInstances(items);
