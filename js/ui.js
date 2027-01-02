@@ -10101,9 +10101,12 @@
     confirm: document.getElementById('btnConfirmExitLocal')
   };
   function performLocalExit() {
-    clearTimeout(localAiTimer);
+    clearLocalTimer();
+    stopOpeningDeal();
     clearTimeout(roundModalDelayTimer);
+    roundModalDelayTimer = null;
     clearTimeout(splashTimer);
+    splashTimer = null;
     stopTurnClock();
     closeChatPanel();
     closePropMenu();
@@ -10116,6 +10119,13 @@
     localGame = null;
     latestTableState = null;
     latestRawState = null;
+    lastMatchSnapshot = null;
+    pendingRoundModalKey = null;
+    lastShownRoundKey = null;
+    selectedTileUid = null;
+    hoveredTileId = null;
+    matchHistoryPushed = false;
+    appMode = 'hall';
     setActiveView('hall');
     showToast('已退出人机对局');
   }
